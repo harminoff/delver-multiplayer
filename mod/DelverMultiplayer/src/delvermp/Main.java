@@ -9,6 +9,7 @@ import com.interrupt.dungeoneer.GameManager;
 import com.interrupt.dungeoneer.entities.Entity;
 import com.interrupt.dungeoneer.entities.Player;
 import com.interrupt.dungeoneer.entities.Sprite;
+import com.interrupt.dungeoneer.entities.items.Weapon;
 import com.interrupt.dungeoneer.game.Game;
 import com.interrupt.dungeoneer.game.Level;
 import com.interrupt.dungeoneer.screens.GameScreen;
@@ -34,7 +35,9 @@ import java.util.concurrent.atomic.AtomicReference;
  * place of its own level. From then on each sends where its player is twenty times a second, and shows
  * the other as a sprite. When the host changes level it sends the new one and the joiner follows.
  *
- * Nothing else is shared yet: each game still runs its own monsters, doors and loot.
+ * The host's monsters go for whichever player is nearer (Monsters), and what they do to the joiner is
+ * sent there to be worked out. The joiner's own monsters are held still. Nothing else is shared yet: the
+ * joiner does not see the host's monsters, and each game still runs its own doors and loot.
  */
 public final class Main implements Runnable {
     static final int PORT = 47800;
@@ -65,6 +68,10 @@ public final class Main implements Runnable {
     private int theirLevel;
     private float theirX, theirY, theirZ, theirRot;
     private Sprite standIn;
+
+    final Monsters monsters = new Monsters();
+    /** What the host's monsters did to this player, waiting to be worked out here. */
+    private final Array<RemotePlayer.Hit> hitsWaiting = new Array<RemotePlayer.Hit>();
 
     private float sendClock;
     private final boolean[] wasDown = new boolean[3];
@@ -130,6 +137,7 @@ public final class Main implements Runnable {
             link = null;
             theirsKnown = false;
             removeStandIn();
+            monsters.stop();
             tell("The other player left");
         }
         if (link != null) receive();
@@ -153,7 +161,46 @@ public final class Main implements Runnable {
             }
         }
         sendPosition(game);
-        showStandIn(game);
+        boolean together = together(game);
+        showStandIn(game, together);
+        if (hosting) {
+            if (together) {
+                monsters.host(game, theirX, theirY, theirZ);
+                sendHits();
+            }
+        } else {
+            if (together) monsters.hold(game);
+            takeHits(game, together);
+        }
+    }
+
+    /** Whether both players are in the same level, each knowing where the other is. */
+    private boolean together(Game game) {
+        return theirsKnown && sharedId != 0 && theirLevel == sharedId && game.level == shared;
+    }
+
+    private void sendHits() {
+        for (RemotePlayer.Hit hit : monsters.other.hits) {
+            ByteBuffer body = ByteBuffer.allocate(9);
+            body.put((byte) (hit.roll ? 1 : 0)).putInt(hit.amount).putInt(hit.type == null ? -1 : hit.type.ordinal());
+            link.send(Link.HIT, body.array());
+            log("a monster " + (hit.roll ? "attacked the other player with strength " : "did the other player damage of ") + hit.amount);
+        }
+        monsters.other.hits.clear();
+    }
+
+    /** Works out, with this player's own armour and luck, what the host's monsters did. */
+    private void takeHits(Game game, boolean together) {
+        if (together) {
+            Player player = game.player;
+            for (RemotePlayer.Hit hit : hitsWaiting) {
+                int before = player.hp;
+                int dealt = hit.roll ? player.damageRoll(hit.amount, hit.type, null) : player.takeDamage(hit.amount, hit.type, null);
+                if (dealt > 0) player.hitEffect(game.level, hit.type);
+                log("hit by the host's monster: health " + before + " to " + player.hp);
+            }
+        }
+        hitsWaiting.clear();
     }
 
     /** The game, when a level is being played; null in menus and on the screens between levels. */
@@ -267,6 +314,8 @@ public final class Main implements Runnable {
         shared = null;
         sharedId = 0;
         removeStandIn();
+        monsters.stop();
+        hitsWaiting.clear();
     }
 
     private void receive() {
@@ -279,6 +328,12 @@ public final class Main implements Runnable {
                 theirZ = body.getFloat();
                 theirRot = body.getFloat();
                 theirsKnown = true;
+            } else if (message.type == Link.HIT && message.body.length == 9 && !hosting) {
+                ByteBuffer body = ByteBuffer.wrap(message.body);
+                boolean roll = body.get() != 0;
+                int amount = body.getInt(), type = body.getInt();
+                Weapon.DamageType[] types = Weapon.DamageType.values();
+                hitsWaiting.add(new RemotePlayer.Hit(roll, amount, type < 0 || type >= types.length ? Weapon.DamageType.PHYSICAL : types[type]));
             } else if (message.type == Link.LEVEL && !hosting) {
                 // Loaded once this game is in a level of its own to swap it for.
                 levelWaiting = message;
@@ -412,8 +467,7 @@ public final class Main implements Runnable {
         link.send(Link.POSITION, body.array());
     }
 
-    private void showStandIn(Game game) {
-        boolean together = theirsKnown && sharedId != 0 && theirLevel == sharedId && game.level == shared;
+    private void showStandIn(Game game, boolean together) {
         if (!together) {
             removeStandIn();
             return;

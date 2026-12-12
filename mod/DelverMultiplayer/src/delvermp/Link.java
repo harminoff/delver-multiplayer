@@ -16,7 +16,7 @@ import java.util.concurrent.LinkedBlockingQueue;
  */
 final class Link {
     /** Message types. */
-    static final byte LEVEL = 1, POSITION = 2;
+    static final byte LEVEL = 1, POSITION = 2, HIT = 3;
 
     /** Levels run to a few megabytes; anything far past that is not ours. */
     private static final int LARGEST = 64 * 1024 * 1024;

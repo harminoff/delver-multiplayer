@@ -6,6 +6,7 @@ import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.PixmapIO;
 import com.badlogic.gdx.utils.ScreenUtils;
 import com.interrupt.dungeoneer.GameApplication;
+import com.interrupt.dungeoneer.entities.Monster;
 import com.interrupt.dungeoneer.entities.Player;
 import com.interrupt.dungeoneer.entities.Stairs;
 import com.interrupt.dungeoneer.game.Game;
@@ -22,20 +23,32 @@ import com.interrupt.dungeoneer.tiles.Tile;
  *   spin        turn the player slowly, so a picture catches whatever is around
  *   walk        move the player round a small circle, so the other game has movement to show
  *   descend=N   take the stairs down after N seconds in a level
+ *   dungeon     keep taking the stairs down, eight seconds a level, until in a dungeon level (the first
+ *               levels of a new game are the camp and the way in)
+ *   arena       in a dungeon level, stand in a flat, open, straight run of it: the host at its start
+ *               (it looks for one), the joiner two tiles along from the host
+ *   monster     host: once the other player is shown, put a skeleton three tiles beyond them (with
+ *               arena: further along the run)
+ *   tough       give the player 200 health, to outlast a test
  *   shot=DIR    save a picture of the screen to DIR every two seconds
- *   quit=N      close the game after N seconds in a level
+ *   quit=N      close the game N seconds after it starts
  */
 final class Dev {
     private final Main main;
     private int slot = -1;
-    private boolean host, join, apart, spin, walk;
+    private boolean host, join, apart, spin, walk, monster, tough, dungeon, arena;
+    private Level arenaLevel;
+    private int[] run;
+    private Level lastLevel;
+    private float levelClock;
+    private Monster spawned;
     private float descendAfter = -1f, walked;
     private String shotFolder;
     private float quitAfter = -1f;
 
     private int framesWithScreen, framesPlaying;
     private boolean started, connected;
-    private float shotClock, playClock, reportClock;
+    private float shotClock, playClock, reportClock, runClock;
     private int shots;
 
     static Dev ifWanted(Main main) {
@@ -55,6 +68,10 @@ final class Dev {
             else if (word.equals("apart")) apart = true;
             else if (word.equals("spin")) spin = true;
             else if (word.equals("walk")) walk = true;
+            else if (word.equals("monster")) monster = true;
+            else if (word.equals("dungeon")) dungeon = true;
+            else if (word.equals("arena")) arena = true;
+            else if (word.equals("tough")) tough = true;
             else if (word.startsWith("descend=")) descendAfter = Float.parseFloat(word.substring(8));
         }
         Main.log("test helper on: " + wanted);
@@ -68,20 +85,25 @@ final class Dev {
                 Main.log("test helper: starting slot " + slot);
             }
         }
+        float delta = Gdx.graphics.getDeltaTime();
+        // Counted in menus and on a game-over screen too, so a test game always closes.
+        runClock += delta;
+        if (quitAfter > 0f && runClock > quitAfter) {
+            Gdx.app.exit();
+            return;
+        }
         Game game = Main.playing();
         if (game == null) return;
-        float delta = Gdx.graphics.getDeltaTime();
         if (!connected && ++framesPlaying > 60) {
             connected = true;
             if (host) main.host();
             if (join) main.join(Main.address());
         }
         if (spin) game.player.rot += delta * 0.8f;
-        if (walk) {
-            // Round a circle 0.4 across, by its own steps so it starts and ends where the player stands.
-            game.player.x += (float) (Math.cos(walked + delta * 2f) - Math.cos(walked)) * 0.4f;
-            game.player.y += (float) (Math.sin(walked + delta * 2f) - Math.sin(walked)) * 0.4f;
-            walked += delta * 2f;
+        if (tough) {
+            tough = false;
+            game.player.maxHp = 200;
+            game.player.hp = 200;
         }
         reportClock += delta;
         if (reportClock > 2f) {
@@ -89,27 +111,160 @@ final class Dev {
             float[] other = main.standInAt();
             Player me = game.player;
             Main.log("me " + me.x + ", " + me.y + ", " + me.z + " in " + game.level.levelName
-                    + (other == null ? "; other player not shown" : "; other player shown at " + other[0] + ", " + other[1] + ", " + other[2]));
+                    + (other == null ? "; other player not shown" : "; other player shown at " + other[0] + ", " + other[1] + ", " + other[2])
+                    + "; health " + me.hp);
+            if (spawned != null && other != null) {
+                Main.log("skeleton at " + spawned.x + ", " + spawned.y + (spawned.isAlive() ? "" : " (dead)") + (spawned.alerted ? ", alerted" : ", not alerted")
+                        + ", " + away(spawned, other[0], other[1]) + " from the other player, " + away(spawned, me.x, me.y) + " from me; "
+                        + main.monsters.tookOver + " monster(s) on the other player;" + inside(spawned));
+            }
+        }
+        // After any descent asked for, and again every two seconds until there is somewhere to put it.
+        boolean arrived = !dungeon || inDungeon(game);
+        if (arena && arrived && main.hosting() && arenaLevel != game.level) {
+            arenaLevel = game.level;
+            run = run(game);
+            if (run != null) stand(game, run[0], run[1]);
+            Main.log("test helper: " + (run == null ? "no flat run in this level" : "flat run from " + run[0] + ", " + run[1]));
+        }
+        if (monster && arrived && descendAfter < 0f && main.standInAt() != null && reportClock == 0f) {
+            monster = !spawnMonster(game, main.standInAt());
+        }
+        if (walk) {
+            // Round a circle 0.4 across, by its own steps so it starts and ends where the player stands.
+            game.player.x += (float) (Math.cos(walked + delta * 2f) - Math.cos(walked)) * 0.4f;
+            game.player.y += (float) (Math.sin(walked + delta * 2f) - Math.sin(walked)) * 0.4f;
+            walked += delta * 2f;
         }
         if (shotFolder != null) takeShots(delta);
         playClock += delta;
-        if (descendAfter > 0f && playClock > descendAfter) {
+        if (game.level != lastLevel) {
+            lastLevel = game.level;
+            levelClock = 0f;
+        }
+        levelClock += delta;
+        boolean onward = dungeon && !inDungeon(game) && levelClock > 8f;
+        if (onward || (descendAfter > 0f && playClock > descendAfter)) {
             descendAfter = -1f;
+            levelClock = 0f;
             Main.log("test helper: taking the stairs down");
             GameApplication.ShowLevelChangeScreen(new Stairs(Stairs.StairDirection.down));
             return;
         }
-        if (quitAfter > 0f && playClock > quitAfter) Gdx.app.exit();
+    }
+
+    private static boolean inDungeon(Game game) {
+        String name = game.level.levelName;
+        return name != null && name.startsWith("Dungeon");
+    }
+
+    private static float away(Monster monster, float x, float y) {
+        return Math.round(Math.hypot(monster.x - x, monster.y - y) * 100f) / 100f;
+    }
+
+    /** A skeleton on flat, open ground near the other player and nearer them than this one. */
+    private boolean spawnMonster(Game game, float[] other) {
+        Player me = game.player;
+        Level level = game.level;
+        if (arena) {
+            // Only once the other player has taken their place two tiles along.
+            if (run == null || Math.hypot(other[0] - (run[0] + 2.5f), other[1] - (run[1] + 0.5f)) > 0.5) return false;
+            return put(level, run[0] + 5.5f, run[1] + 0.5f, "five tiles along the run, three past the other player");
+        }
+        int ox = (int) other[0], oy = (int) other[1];
+        float floor = level.getTile(ox, oy).floorHeight;
+        int[][] ways = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {-1, 1}, {1, -1}, {-1, -1}};
+        for (int far = 3; far >= 2; far--) {
+            for (int[] way : ways) {
+                boolean clear = true;
+                for (int step = 1; step <= far && clear; step++) {
+                    Tile tile = level.getTile(ox + way[0] * step, oy + way[1] * step);
+                    clear = tile.IsFree() && Math.abs(tile.floorHeight - floor) < 0.26f;
+                }
+                float x = ox + way[0] * far + 0.5f, y = oy + way[1] * far + 0.5f;
+                if (!clear || Math.hypot(x - other[0], y - other[1]) >= Math.hypot(x - me.x, y - me.y)) continue;
+                return put(level, x, y, far + " tiles from the other player over flat ground");
+            }
+        }
+        Main.log("test helper: no flat ground near the other player to put a monster on");
+        return false;
+    }
+
+    private boolean put(Level level, float x, float y, String where) {
+        Monster skeleton = Game.GetMonsterManager().GetMonster("UNDEAD", "SKELETON");
+        if (skeleton == null) skeleton = Game.GetMonsterManager().GetRandomMonster("DUNGEON");
+        if (skeleton == null) return false;
+        skeleton.x = x;
+        skeleton.y = y;
+        skeleton.z = level.getTile((int) x, (int) y).getFloorHeight(x, y) + 0.5f;
+        level.SpawnEntity(skeleton);
+        spawned = skeleton;
+        Main.log("test helper: " + skeleton.name + " put at " + x + ", " + y + ", " + where);
+        return true;
+    }
+
+    /**
+     * A run of six open tiles in a row going up in x, near enough level, with nothing standing in it, and
+     * not far above or below where the player is now.
+     */
+    private static int[] run(Game game) {
+        Level level = game.level;
+        float here = level.getTile((int) game.player.x, (int) game.player.y).floorHeight;
+        for (int y = 1; y < level.height - 1; y++) {
+            for (int x = 1; x < level.width - 6; x++) {
+                float floor = level.getTile(x, y).floorHeight;
+                boolean good = Math.abs(floor - here) < 3f;
+                for (int i = 0; i < 6 && good; i++) {
+                    Tile tile = level.getTile(x + i, y);
+                    good = tile.IsFree() && !tile.isWater() && Math.abs(tile.floorHeight - floor) < 0.26f && tile.ceilHeight - tile.floorHeight >= 1f
+                            && level.checkEntityCollision(x + i + 0.5f, y + 0.5f, tile.floorHeight + 0.5f, 0.3f) == null;
+                }
+                if (good) return new int[] {x, y};
+            }
+        }
+        return null;
+    }
+
+    private static void stand(Game game, int x, int y) {
+        Player player = game.player;
+        player.x = x + 0.5f;
+        player.y = y + 0.5f;
+        player.z = game.level.getTile(x, y).floorHeight + 0.5f;
+        player.xa = 0f;
+        player.ya = 0f;
+    }
+
+    /** A monster's private workings, for the log. */
+    private static String inside(Monster monster) {
+        StringBuilder out = new StringBuilder();
+        for (String name : new String[] {"playerdist", "foundPath", "attacktimer", "stuckWanderTimer", "targetx", "targety", "canSafelyNavigateToTarget"}) {
+            try {
+                java.lang.reflect.Field field = Monster.class.getDeclaredField(name);
+                field.setAccessible(true);
+                out.append(' ').append(name).append('=').append(field.get(monster));
+            } catch (Throwable hidden) {
+                out.append(' ').append(name).append("=?");
+            }
+        }
+        return out.toString();
     }
 
     /** Called when the host's level has just been loaded in place of this game's. */
     void levelTaken(Game game) {
+        if (arena) {
+            // The host stands at the start of its run before it sends the level, and runs go up in x.
+            if (inDungeon(game)) {
+                stand(game, (int) game.player.x + 2, (int) game.player.y);
+                Main.log("test helper: standing two tiles along from the host at " + game.player.x + ", " + game.player.y);
+            }
+            return;
+        }
         if (!apart) return;
         Level level = game.level;
         Player player = game.player;
         int px = (int) player.x, py = (int) player.y;
         float floor = level.getTile(px, py).floorHeight;
-        int[][] steps = {{0, 2}, {2, 0}, {0, -2}, {-2, 0}, {1, 1}, {-1, 1}, {1, -1}, {-1, -1}, {0, 1}, {1, 0}, {0, -1}, {-1, 0}};
+        int[][] steps = {{0, 3}, {3, 0}, {0, -3}, {-3, 0}, {0, 2}, {2, 0}, {0, -2}, {-2, 0}, {1, 1}, {-1, 1}, {1, -1}, {-1, -1}, {0, 1}, {1, 0}, {0, -1}, {-1, 0}};
         for (int[] step : steps) {
             Tile tile = level.getTile(px + step[0], py + step[1]);
             if (tile.IsFree() && Math.abs(tile.floorHeight - floor) < 0.3f) {
@@ -120,6 +275,7 @@ final class Dev {
                 return;
             }
         }
+        Main.log("test helper: nowhere free to stand apart");
     }
 
     private void takeShots(float delta) {
