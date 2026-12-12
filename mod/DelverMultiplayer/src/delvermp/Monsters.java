@@ -33,12 +33,16 @@ final class Monsters extends Feature {
     int tookOver;
     /** Joiner: what the host's monsters did to this player, waiting to be worked out here. */
     private final Array<RemotePlayer.Hit> hitsWaiting = new Array<RemotePlayer.Hit>();
+    /** The monsters that took their last turn here, against the other player. */
+    private final java.util.Set<Monster> here = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<Monster, Boolean>());
+    private final HazardTest test = HazardTest.ifWanted(this);
 
     @Override
     void frame(Game game, boolean together) {
         if (main.hosting()) {
             if (!together) return;
             host(game, main.otherX(), main.otherY(), main.otherZ());
+            if (test != null) test.frame(game, main.otherX(), main.otherY());
             sendHits();
         } else {
             if (together) hold(game);
@@ -55,6 +59,16 @@ final class Monsters extends Feature {
         Weapon.DamageType[] kinds = Weapon.DamageType.values();
         hitsWaiting.add(new RemotePlayer.Hit(roll, amount, kind < 0 || kind >= kinds.length ? Weapon.DamageType.PHYSICAL : kinds[kind]));
         return true;
+    }
+
+    @Override
+    void levelShared(Game game) {
+        if (test != null) test.levelShared(game, main.hosting());
+    }
+
+    /** Whether the monster's last turn was taken here, against the other player. */
+    boolean tookTurnHere(Monster monster) {
+        return here.contains(monster);
     }
 
     @Override
@@ -111,6 +125,7 @@ final class Monsters extends Feature {
         }
 
         tookOver = 0;
+        here.clear();
         if (game.gameOver || (OverlayManager.instance != null && OverlayManager.instance.shouldPauseGame())) return;
         // The game's own measure of a turn: sixtieths of a second, never more than five at once.
         float delta = Math.min(Gdx.graphics.getDeltaTime(), 0.083f) * 60f * game.GetGameTimeScale();
@@ -131,6 +146,7 @@ final class Monsters extends Feature {
                 if (distance2(monster, other) >= distance2(monster, mine)) continue;
                 monster.skipTick = true;
                 monster.tick(level, delta);
+                here.add(monster);
                 tookOver++;
             }
         } finally {
