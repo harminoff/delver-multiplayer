@@ -27,6 +27,13 @@ final class Link {
     static final byte READY = 48, GO = 49, RESEND = 50, DOWNED = 52, REVIVE = 53, ALL_DOWN = 54;
     /** 40 to 47: Monsters. HURT is damage already decided (a monster's arrow or spell, an explosion). */
     static final byte HURT = 40;
+    /**
+     * 96 to 111: Loot, the items lying in the shared level. TAKE is the joiner asking for one, GIVE and
+     * REFUSE the host's answer; DROP is an item the joiner put down, PLACED and RETURNED the host's answer.
+     */
+    static final byte LOOT_MANIFEST = 96, LOOT_REPORT = 97, LOOT_SPAWN = 98, LOOT_DESPAWN = 99, LOOT_STATE = 100, LOOT_ASK = 101,
+            LOOT_TAKE = 102, LOOT_GIVE = 103, LOOT_REFUSE = 104, LOOT_DROP = 105, LOOT_PLACED = 106, LOOT_RETURNED = 107,
+            LOOT_GOLD = 108, LOOT_TEST = 111;
 
     /** Levels run to a few megabytes; anything far past that is not ours. */
     private static final int LARGEST = 64 * 1024 * 1024;
