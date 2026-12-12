@@ -85,12 +85,15 @@ public final class Main implements Runnable {
     final PartyStairs stairs = new PartyStairs();
     /** The items lying in the shared level: the host's, first come, gold split. */
     final Loot loot = new Loot();
+    /** The level's doors, buttons, movers and breakables, the host's in both games, and their numbers. */
+    final Fixtures fixtures = new Fixtures();
     /** Each piece of shared play; see Feature. New ones go on this list, one a line. */
     private final Feature[] features = {
         monsters,
         mirror,
         new CoopTest(),
         loot,
+        fixtures,
         stairs,
         downed,   // last: it must see a fall to zero health from anything above before the game's tick does
     };
