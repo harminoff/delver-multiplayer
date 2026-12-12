@@ -43,6 +43,8 @@ final class RemotePlayer extends Player {
     final Array<Hit> hits = new Array<Hit>();
     /** Whose turn it is, set by Monsters before each entity it runs; only used to label hits. */
     String turnOf = "";
+    /** The host's own player, who gets the experience for a monster that dies in a turn taken against this one. */
+    Player credit;
 
     RemotePlayer() {
         maxHp = 100;
@@ -75,6 +77,12 @@ final class RemotePlayer extends Player {
     }
 
     // Bumped into, stood on, pushed or blown about: none of it moves the real player.
+
+    /** A kill in a turn taken against this player: the host's player gets it (and the joiner's game its own). */
+    @Override
+    public void addExperience(int e) {
+        if (credit != null && credit != this) credit.addExperience(e);
+    }
 
     @Override
     public void encroached(Entity hit) {
