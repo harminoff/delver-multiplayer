@@ -3,9 +3,14 @@
 # with its output in test/<name>.log, and waits for it to close. The game's Windows process id is in
 # test/<name>.pid while it runs (run-pair.sh's --kill-join uses it). DELVERMP_ID_FILE, if set, names the
 # identity file the game uses (see Identity.java). See "Testing without two people" in the README.
+#
+# Each game gets a temp folder of its own (test/tmp-<name>): with Steam on, two games sharing one would
+# collide on the Steam library steamworks4j unpacks there. The mod's own log file is
+# test/game/multiplayer-log-<name>.txt.
 cd "$(dirname "$0")/../test/game" || exit 1
 if [ -n "$3" ]; then export DELVERMP_PORT="$3"; fi
-DELVERMP_TEST="$2" ./jre-x64-windows/bin/java.exe -Xmx884m -jar delver.jar > "../$1.log" 2>&1 &
+mkdir -p "../tmp-$1"
+DELVERMP_LOG="multiplayer-log-$1.txt" DELVERMP_TEST="$2" ./jre-x64-windows/bin/java.exe -Xmx884m "-Djava.io.tmpdir=../tmp-$1" -jar delver.jar > "../$1.log" 2>&1 &
 pid=$!
 cat "/proc/$pid/winpid" > "../$1.pid" 2>/dev/null
 wait $pid

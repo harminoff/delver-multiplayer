@@ -29,8 +29,12 @@ import java.nio.ByteBuffer;
  *
  *   F9        host the co-op run: continue it if one is saved, else start a new one with a new character
  *   Shift+F9  host a new co-op run; the saved one, if any, is moved aside, not deleted
- *   F10       join the host named in multiplayer-join.txt (or this PC)
+ *   F10       join: the host named in multiplayer-join.txt (or DELVERMP_HOST) by socket; with no address named
+ *             and Steam running, a Steam friend's run (Steam); with neither, this PC
  *   F11       stop: the host saves the run and goes to the menu; the joiner leaves and goes to the menu
+ *   F8        host: invite your online Steam friends to the run's lobby
+ *
+ * Accepting a friend's Steam invite, or "Join Game" on a friend in Steam while the game runs, joins as F10 does.
  *
  * Each works from the main menu and from inside a game. A game being played is first left the way the game
  * leaves one (its LoadingScreen hides the game, and the game saves it), so a single-player game is saved to
@@ -55,17 +59,18 @@ import java.nio.ByteBuffer;
  * game deletes the save of the slot it plays: the co-op run, and the scratch game.
  */
 final class Session {
-    static final int PROTOCOL = 1;
+    /** 2: HELLO also carries the player's file id, so a run recorded under it knows them by their Steam id. */
+    static final int PROTOCOL = 2;
     /** The camp's level number. A first run begins above it, in the wilderness (-1); the dungeon is below. */
     private static final int CAMP = 0;
-    private static final float ASK_TIMEOUT = 15f, HELLO_TIMEOUT = 10f;
+    private static final float ASK_TIMEOUT = 15f, HELLO_TIMEOUT = 10f, CONNECT_TIMEOUT = 60f;
     private static final float SEND_EVERY = 10f, CHANGE_CHECK = 0.5f, CHANGE_GAP = 1f, AFTER_LEVEL = 1f;
 
     enum State { IDLE, STARTING_HOST, HOSTING, CONNECTING, ASKING, STARTING_JOIN, JOINED }
 
     private final Main main;
     private State state = State.IDLE;
-    private final boolean[] wasDown = new boolean[3];
+    private final boolean[] wasDown = new boolean[4];
 
     // Host
     private CoopSave.Run run;
@@ -79,7 +84,7 @@ final class Session {
 
     // Joiner
     private Link asking;
-    private float askClock;
+    private float askClock, connectClock;
     private volatile String connectFailure;
     /** The last refusal, for the test helper (it does not try again after one). */
     String refusedBecause;
@@ -133,6 +138,12 @@ final class Session {
             main.tell(connectFailure);
             connectFailure = null;
             state = State.IDLE;
+            main.leave();
+        }
+        if (state == State.CONNECTING && (connectClock += Gdx.graphics.getDeltaTime()) > CONNECT_TIMEOUT) {
+            main.tell("Could not join: nothing came of it in " + (int) CONNECT_TIMEOUT + " seconds");
+            state = State.IDLE;
+            main.leave();
         }
         if (state == State.ASKING) askFrame();
         if (state == State.STARTING_JOIN) startedJoining();
@@ -145,6 +156,7 @@ final class Session {
         if (pressed(0, Input.Keys.F9)) hostKey(shift);
         if (pressed(1, Input.Keys.F10)) joinKey();
         if (pressed(2, Input.Keys.F11)) stopKey();
+        if (pressed(3, Input.Keys.F8)) inviteKey();
     }
 
     /** A key is down on the keyboard, or in the game's own input (where the test helper presses it). */
@@ -163,7 +175,7 @@ final class Session {
     }
 
     /** Where the keys can act: in a game being played, or in the menus before one. Not mid-load or on a game-over screen. */
-    private static boolean canAct() {
+    static boolean canAct() {
         if (Main.playing() != null) return true;
         GameApplication app = GameApplication.instance;
         Object screen = app == null ? null : app.getScreen();
@@ -212,7 +224,44 @@ final class Session {
         refusedBecause = null;
         connectFailure = null;
         state = State.CONNECTING;
-        main.connect(Main.address());
+        connectClock = 0f;
+        String named = Main.namedAddress();
+        if (named != null) {
+            main.connect(named);
+        } else if (main.canJoinByPackets()) {
+            main.joinByPackets();
+        } else {
+            main.tell("Steam is not running and multiplayer-join.txt names no host: trying this PC");
+            main.connect("127.0.0.1");
+        }
+    }
+
+    /** Steam: the player accepted a friend's invite, chose "Join Game" on a friend, or started the game for a lobby. */
+    void steamJoinRequested(long lobby, long friend) {
+        Main.log("Steam join asked for (lobby " + lobby + ") in state " + state);
+        if (joined() || state == State.CONNECTING || state == State.ASKING) {
+            main.tell("Already joining or joined (F11 leaves first)");
+            return;
+        }
+        if (busy() || !canAct()) {
+            main.tell("Not now: wait until the game or the menu is up, then accept the invite again");
+            return;
+        }
+        if (state == State.HOSTING) endSession("The host is going to join another run");
+        refusedBecause = null;
+        connectFailure = null;
+        state = State.CONNECTING;
+        connectClock = 0f;
+        main.joinSteamLobby(lobby, friend);
+    }
+
+    void inviteKey() {
+        Main.log("invite key in state " + state);
+        if (state != State.HOSTING) {
+            main.tell("Only the host can invite (F9 hosts the co-op run)");
+            return;
+        }
+        main.invite();
     }
 
     void stopKey() {
@@ -261,8 +310,8 @@ final class Session {
         if (game == null || game.getSaveSlot() != CoopSave.RUN_SLOT) return;
         state = State.HOSTING;
         adoptRunGame(game);
+        main.tell((continuing ? "Continuing the co-op run" : "A new co-op run") + ": hosting");
         main.listen();
-        main.tell((continuing ? "Continuing the co-op run" : "A new co-op run") + ": hosting on port " + Main.PORT);
     }
 
     /** The run's own records for the game now playing it: read back, or begun with this game. */
@@ -320,11 +369,12 @@ final class Session {
                 out.writeInt(PROTOCOL);
                 out.writeUTF(Identity.id());
                 out.writeUTF(Identity.name());
+                out.writeUTF(Identity.alias());
                 link.send(Link.HELLO, bytes.toByteArray());
             } catch (IOException impossible) {
                 throw new IllegalStateException(impossible);
             }
-            main.tell("Connected; asking the host to join its run");
+            main.tell(link instanceof SocketLink ? "Connected; asking the host to join its run" : "Asking the host " + link.carrierName() + " to let you join its run");
             return;
         }
         if (state != State.HOSTING) {
@@ -356,32 +406,43 @@ final class Session {
 
     private void answer(Link link, byte[] hello) {
         int protocol = -1;
-        String id = null, name = "";
+        String id = null, name = "", alias = "";
         try {
             DataInputStream in = new DataInputStream(new ByteArrayInputStream(hello));
             protocol = in.readInt();
             id = in.readUTF();
             name = Identity.cleanName(in.readUTF());
+            alias = in.readUTF();
         } catch (IOException unreadable) {
             // refused below
         }
-        String who = (name.isEmpty() ? "a player" : name) + " (" + id + ")";
+        // Over Steam, Steam itself says who is at the other end: a Steam id claimed must be that one.
+        String vouched = link.verifiedId();
+        String who = (name.isEmpty() ? "a player" : name) + " (" + id + ", " + link.carrierName() + (vouched != null ? " as " + vouched : "") + ")";
         String refusal = null;
         Game game = Game.instance;
         boolean returning = false;
+        String knownAs = null;
         if (protocol != PROTOCOL) refusal = "The host has a different version of the multiplayer mod";
         else if (!Identity.valid(id)) refusal = "Your game did not say who you are";
+        else if (vouched != null && Identity.isSteam(id) && !id.equals(vouched)) refusal = "Your game said it was another Steam player";
         else if (game == null || game.gameOver || game.getSaveSlot() != CoopSave.RUN_SLOT || run == null) refusal = "The host is not playing its co-op run right now";
         else if (main.connected() && joinerId != null && !joinerId.equals(id)) refusal = "The party is full (two players for now)";
         else if (run.member(id)) returning = true;
-        else if (run.descended) refusal = "This run has gone below the camp: new players can join only at the camp, before the first descent";
+        else if (Identity.isSteam(id) && !Identity.isSteam(alias) && Identity.valid(alias) && run.member(alias)) {
+            // In the run under the id of their file (before Steam, or by socket): known by their Steam id from now on.
+            returning = true;
+            knownAs = alias;
+        } else if (run.descended) refusal = "This run has gone below the camp: new players can join only at the camp, before the first descent";
         if (refusal != null) {
             Main.log("refused " + who + ": " + refusal);
             send(link, Link.REFUSE, refusal);
             link.finish(1000);
             return;
         }
-        if (!returning) {
+        if (knownAs != null) {
+            CoopSave.renameMember(run, knownAs, id, name);
+        } else if (!returning) {
             run.members.put(id, name);
             run.save();
         }
@@ -444,6 +505,7 @@ final class Session {
                 asking.close();
                 asking = null;
                 state = State.IDLE;
+                main.leave();
                 return;
             }
             if (message.type == Link.WELCOME) {
@@ -452,10 +514,11 @@ final class Session {
             }
         }
         if (!asking.open() || askClock > ASK_TIMEOUT) {
-            main.tell("The host did not answer");
+            main.tell("The host did not answer" + (asking.why() != null ? ": " + asking.why() : ""));
             asking.close();
             asking = null;
             state = State.IDLE;
+            main.leave();
         }
     }
 
@@ -478,6 +541,7 @@ final class Session {
             asking.close();
             asking = null;
             state = State.IDLE;
+            main.leave();
             return;
         }
         Game current = Game.instance;
@@ -487,6 +551,7 @@ final class Session {
             asking.close();
             asking = null;
             state = State.IDLE;
+            main.leave();
             return;
         }
         if (!CoopSave.prepareScratch(character, tutorial)) {
@@ -495,6 +560,7 @@ final class Session {
             asking.finish(500);
             asking = null;
             state = State.IDLE;
+            main.leave();
             return;
         }
         Main.log("welcomed by " + host + (character != null ? "; my character from the run: " + Characters.describe(Characters.read(character)) : "; with a new character"));
@@ -616,14 +682,14 @@ final class Session {
     }
 
     /** Main's connection closed. */
-    void linkLost() {
+    void linkLost(String lostWhy) {
         if (state == State.HOSTING) {
             Main.log((joinerName == null ? "the joiner" : joinerName) + " is gone; their character stays in the run as last kept (" + charactersKept + " kept this session)");
             joinerId = null;
             return;
         }
         if (joined()) {
-            String why = endReason != null ? endReason : "The connection to the host was lost";
+            String why = endReason != null ? endReason : lostWhy != null ? lostWhy : "The connection to the host was lost";
             Main.log("the session is over: " + why);
             state = State.IDLE;
             main.leave();

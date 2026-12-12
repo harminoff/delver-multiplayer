@@ -5,13 +5,19 @@ import java.nio.file.Files;
 import java.util.UUID;
 
 /**
- * Who this game's player is, so a host knows a returning joiner. Until Steam is in, it is a random id made
- * once and kept in a small file beside the game ("multiplayer-id.txt": the id on the first line, a name to
- * show on the second, which the player may change). A Steam id can replace this class's two answers later;
- * nothing else in the mod knows where they come from.
+ * Who this game's player is, so a host knows a returning joiner.
+ *
+ * With Steam running, the player is their SteamID ("steam-" and the SteamID64) and their name is their Steam
+ * name. Without Steam, it is a random id made once and kept in a small file beside the game
+ * ("multiplayer-id.txt": the id on the first line, a name to show on the second, which the player may change).
+ * Nothing else in the mod knows where the answers come from.
  *
  * Two games run from one folder (as the tests do) would share the file, so DELVERMP_ID_FILE names another
- * file in the same folder (a plain file name, no folders).
+ * file in the same folder (a plain file name, no folders). Naming one also makes the file's id win over Steam's,
+ * so two test games on one Steam account are still two players.
+ *
+ * The file id also goes along as an alias (alias()): a run that knew this player by it before (played by socket,
+ * or before Steam was in) takes them as the same player and knows them by their Steam id from then on.
  */
 final class Identity {
     static final String DEFAULT_FILE = "multiplayer-id.txt";
@@ -21,13 +27,34 @@ final class Identity {
     }
 
     static String id() {
+        String steam = steam();
+        if (steam != null) return steam;
         load();
         return id;
     }
 
     static String name() {
+        if (steam() != null) return Steam.identityName();
         load();
         return name;
+    }
+
+    /** The file's id when the player is known by Steam's, so a run that knew them by the file's still does; else "". */
+    static String alias() {
+        if (steam() == null) return "";
+        load();
+        return id;
+    }
+
+    static boolean isSteam(String candidate) {
+        return candidate != null && candidate.startsWith("steam-");
+    }
+
+    /** The Steam identity, when Steam is up and no identity file was named (tests on one Steam account name one). */
+    private static String steam() {
+        String named = System.getenv("DELVERMP_ID_FILE");
+        if (named != null && !named.trim().isEmpty()) return null;
+        return Steam.identity();
     }
 
     /** What a host accepts as an id: letters, digits and dashes, 8 to 64 of them (a UUID, or later a Steam id). */

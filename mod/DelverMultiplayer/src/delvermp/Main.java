@@ -61,6 +61,10 @@ public final class Main implements Runnable {
     private ServerSocket server;
     private boolean hosting;
     private Link link;
+    /** Steam: lobbies, friends, and the P2P carrier, once Steam is up. */
+    final Steam steam = new Steam(this);
+    /** The links over packets (Steam P2P, or in tests its stand-in); null until one is wanted. */
+    private Packets packets;
     /** A connection made on another thread, waiting for the game's thread to take it up. */
     private final AtomicReference<Link> arrived = new AtomicReference<Link>();
     /** Something to tell the player, from another thread. */
@@ -103,12 +107,16 @@ public final class Main implements Runnable {
 
     private float sendClock;
     private int failures;
-    private boolean closingWatched;
+    private boolean closingWatched, modsLogged;
+    /** The game is closing (Steam stops right after): a last word is waited for. */
+    static volatile boolean closingDown;
 
     @Override
     public void run() {
         if (System.getProperty("delvermp.started") != null) return;
         System.setProperty("delvermp.started", "1");
+        LogFile.start();
+        log("Delver Multiplayer, protocol " + Session.PROTOCOL + ", on Java " + System.getProperty("java.version") + " (" + System.getProperty("os.name") + ")");
         for (Feature feature : features) feature.attach(this);
         // Mods are loaded before the game's window opens; wait until there is one.
         Thread waiter = new Thread(new Runnable() {
@@ -132,10 +140,15 @@ public final class Main implements Runnable {
         public void run() {
             try {
                 frame();
+                // What this frame queued goes now rather than a frame later.
+                if (packets != null) packets.flush();
                 failures = 0;
             } catch (Throwable problem) {
                 // One bad frame is not the end; the same failure every frame is.
-                if (++failures == 1) problem.printStackTrace();
+                if (++failures == 1) {
+                    problem.printStackTrace();
+                    LogFile.problem("a frame failed", problem);
+                }
                 if (failures > 120) {
                     log("stopping after repeated failures: " + problem);
                     leave();
@@ -149,7 +162,13 @@ public final class Main implements Runnable {
 
     private void frame() {
         if (!closingWatched) watchClosing();
+        if (!modsLogged && Game.modManager != null && Game.modManager.modsFound != null) {
+            modsLogged = true;
+            log("mods in use: " + Game.modManager.modsFound);
+        }
         if (dev != null) dev.everyFrame();
+        steam.frame();
+        if (packets != null) packets.frame();
         String say = notice;
         if (say != null) {
             notice = null;
@@ -161,13 +180,17 @@ public final class Main implements Runnable {
         if (newcomer != null) session.arrived(newcomer);
         if (link != null) receive();
         if (link != null && !link.open()) {
+            Link lost = link;
             link = null;
             theirsKnown = false;
             mail.clear();
             removeStandIn();
             for (Feature feature : features) feature.stopped();
-            if (hosting) tell("The other player left");
-            session.linkLost();
+            if (hosting) {
+                tell(lost.why() != null ? "The other player is gone: " + lost.why() : "The other player left");
+                steam.partyFull(false);
+            }
+            session.linkLost(lost.why());
         }
 
         Game game = playing();
@@ -218,8 +241,8 @@ public final class Main implements Runnable {
         return game;
     }
 
-    /** Who to join: DELVERMP_HOST, or the first line of multiplayer-join.txt beside the game, or this PC. */
-    static String address() {
+    /** The address the player named to join: DELVERMP_HOST, or the first line of multiplayer-join.txt beside the game; else null. */
+    static String namedAddress() {
         String named = System.getenv("DELVERMP_HOST");
         if (named != null && !named.trim().isEmpty()) return named.trim();
         try {
@@ -229,28 +252,99 @@ public final class Main implements Runnable {
                 if (!first.isEmpty()) return first;
             }
         } catch (Throwable unreadable) {
-            // falls through to this PC
+            // nothing named
         }
-        return "127.0.0.1";
+        return null;
+    }
+
+    /**
+     * The links over packets, made the first time they can be: over the test stand-in when a test asks for it,
+     * otherwise over Steam once Steam is up. Null without either.
+     */
+    private Packets packets() {
+        if (packets == null) {
+            Carrier carrier = StandInCarrier.wanted() ? new StandInCarrier() : steam.ready() ? steam.carrier() : null;
+            if (carrier == null) return null;
+            packets = new Packets(carrier, new Packets.Arrivals() {
+                @Override
+                public void arrived(Link newcomer) {
+                    Link old = Main.this.arrived.getAndSet(newcomer);
+                    if (old != null) old.close();
+                }
+            });
+        }
+        return packets;
+    }
+
+    boolean packetsAccepting() {
+        return packets != null && packets.accepting();
+    }
+
+    /** Whether F10 with no address named can join over packets: Steam is up, or a test uses the stand-in. */
+    boolean canJoinByPackets() {
+        return StandInCarrier.wanted() || steam.ready();
+    }
+
+    /** Joins with no address named: the test stand-in's host, or a Steam friend's lobby (Steam finds it first). */
+    void joinByPackets() {
+        leave();
+        if (StandInCarrier.wanted()) {
+            tell("Joining the host over the test stand-in");
+            Link old = arrived.getAndSet(packets().connect(StandInCarrier.HOST));
+            if (old != null) old.close();
+            return;
+        }
+        steam.search();
+    }
+
+    /** Joins a Steam lobby named by Steam (an invite accepted, "Join Game", or the game started for one). */
+    void joinSteamLobby(long lobby, long friend) {
+        leave();
+        steam.joinLobby(lobby, friend);
+    }
+
+    /** Steam: this game is in the host's lobby; the connection to its owner goes to Session as any new one does. */
+    void joinOverSteam(String peer) {
+        Packets hub = packets();
+        if (hub == null) {
+            session.connectFailed("Steam is not ready");
+            return;
+        }
+        Link old = arrived.getAndSet(hub.connect(peer));
+        if (old != null) old.close();
+    }
+
+    /** F8: the host invites its online Steam friends to the lobby. */
+    void invite() {
+        steam.invite();
     }
 
     /** Listens for a joiner (Session decides who may join). */
     void listen() {
         leave();
         hosting = true;
+        Packets hub = packets();
+        if (hub != null) hub.accept(true);
+        if (hub != null && hub.carrier == steam.carrier()) {
+            steam.host();
+            log("hosting on Steam (a lobby is being made) and on port " + PORT);
+        } else if (hub != null) {
+            log("hosting " + hub.carrier.name() + " and on port " + PORT);
+        }
         try {
             server = new ServerSocket(PORT);
         } catch (IOException problem) {
-            tell("Could not host: " + problem.getMessage());
+            tell("Could not host on port " + PORT + ": " + problem.getMessage() + (hub != null ? "" : " (and Steam is not running)"));
             return;
         }
+        if (hub == null) tell("Steam is not running: friends can join only by address (port " + PORT + ")");
         final ServerSocket listening = server;
         Thread accepter = new Thread(new Runnable() {
             @Override
             public void run() {
                 try {
                     while (!listening.isClosed()) {
-                        Link old = arrived.getAndSet(new Link(listening.accept()));
+                        Link old = arrived.getAndSet(new SocketLink(listening.accept()));
                         if (old != null) old.close();
                     }
                 } catch (IOException closed) {
@@ -260,11 +354,10 @@ public final class Main implements Runnable {
         }, "Delver Multiplayer host");
         accepter.setDaemon(true);
         accepter.start();
-        tell("Hosting on port " + PORT);
     }
 
     boolean listening() {
-        return server != null && !server.isClosed();
+        return (server != null && !server.isClosed()) || packetsAccepting();
     }
 
     /** Connects to a host; Session says who this is once connected. */
@@ -280,7 +373,7 @@ public final class Main implements Runnable {
                     int port = colon < 0 ? PORT : Integer.parseInt(address.substring(colon + 1));
                     Socket socket = new Socket();
                     socket.connect(new InetSocketAddress(name, port), 5000);
-                    arrived.set(new Link(socket));
+                    arrived.set(new SocketLink(socket));
                 } catch (Throwable problem) {
                     session.connectFailed("Could not join " + address + ": " + problem.getMessage());
                 }
@@ -304,6 +397,8 @@ public final class Main implements Runnable {
         link = null;
         Link unused = arrived.getAndSet(null);
         if (unused != null) unused.close();
+        if (packets != null) packets.closeAll();
+        steam.leave();
         mail.clear();
         theirsKnown = false;
         shared = null;
@@ -323,6 +418,8 @@ public final class Main implements Runnable {
         theirsKnown = false;
         mail.clear();
         levelOwed = hosting;
+        if (hosting) steam.partyFull(true);
+        log("the other player's connection is " + newcomer.carrierName());
         if (!hosting) {
             shared = null;
             sharedId = 0;
@@ -358,6 +455,7 @@ public final class Main implements Runnable {
 
             @Override
             public void dispose() {
+                closingDown = true;
                 try {
                     session.closing();
                 } catch (Throwable problem) {
@@ -605,5 +703,6 @@ public final class Main implements Runnable {
 
     static void log(String text) {
         System.out.println("[Delver Multiplayer] " + text);
+        LogFile.write(text);
     }
 }

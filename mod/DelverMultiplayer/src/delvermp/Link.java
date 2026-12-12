@@ -1,20 +1,14 @@
 package delvermp;
 
-import java.io.DataInputStream;
-import java.io.DataOutputStream;
-import java.io.IOException;
-import java.net.Socket;
-import java.util.concurrent.ConcurrentLinkedQueue;
-import java.util.concurrent.LinkedBlockingQueue;
-
 /**
- * One connection to the other player. Reading and writing happen on two threads of its own, so the
- * game's thread never waits on the network: it queues messages to send and polls for ones received.
+ * One connection to the other player, whatever carries it. The game's thread never waits on the network:
+ * it queues messages to send and polls for ones received. A message is a type and a body.
  *
- * On the wire a message is its length (type and body together), its type, then its body. This is the
- * only class that knows the connection is a TCP socket; Steam P2P can stand in for it later.
+ * Two kinds exist: SocketLink, a TCP socket (LAN, a forwarded port, and most tests), and PacketLink, the same
+ * messages cut into packets for Steam P2P (or, in tests, a stand-in carrier with Steam's shape). Nothing outside
+ * them knows which one it has.
  */
-final class Link {
+abstract class Link {
     /**
      * Message types. 1 to 15 are Main's and the first features'; each later feature takes a range of its
      * own and says so here, so two never pick the same number.
@@ -51,18 +45,25 @@ final class Link {
      * These are dealt with at once, in menus too, not held until a level is being played.
      */
     static final byte HELLO = 112, WELCOME = 113, REFUSE = 114, CHARACTER = 115, SAVED = 116, BYE = 117, END = 118;
+    /**
+     * 120 to 127: PacketLink's own packets, never handed to the game as messages. They are the first byte of a
+     * packet, not of a message: OPEN starts a connection, DATA carries messages, ALIVE says "still here" when
+     * there is nothing else to send, CLOSE says this side is closing (CLOSED answers it, so finish() knows
+     * everything before it arrived).
+     */
+    static final byte PACKET_OPEN = 120, PACKET_DATA = 121, PACKET_ALIVE = 122, PACKET_CLOSE = 123, PACKET_CLOSED = 124;
 
     static boolean isSession(byte type) {
         return type >= 112 && type <= 119;
     }
 
     /** Levels run to a few megabytes; anything far past that is not ours. */
-    private static final int LARGEST = 64 * 1024 * 1024;
+    static final int LARGEST = 64 * 1024 * 1024;
 
     static final class Message {
         final byte type;
         final byte[] body;
-        /** For finish(): not sent, only counted down when everything queued before it has gone. */
+        /** For SocketLink.finish(): not sent, only counted down when everything queued before it has gone. */
         final java.util.concurrent.CountDownLatch sent;
 
         Message(byte type, byte[] body) {
@@ -76,102 +77,35 @@ final class Link {
         }
     }
 
-    private final Socket socket;
-    private final ConcurrentLinkedQueue<Message> received = new ConcurrentLinkedQueue<Message>();
-    private final LinkedBlockingQueue<Message> toSend = new LinkedBlockingQueue<Message>();
-    private volatile boolean open = true;
+    /** Queues a message to send; quietly does nothing once closed. Game thread only. */
+    abstract void send(byte type, byte[] body);
 
-    Link(Socket socket) throws IOException {
-        this.socket = socket;
-        socket.setTcpNoDelay(true);
-        final DataInputStream in = new DataInputStream(socket.getInputStream());
-        final DataOutputStream out = new DataOutputStream(socket.getOutputStream());
-        start("reader", new Runnable() {
-            @Override
-            public void run() {
-                try {
-                    while (open) {
-                        int length = in.readInt();
-                        if (length < 1 || length > LARGEST) throw new IOException("a message of " + length + " bytes");
-                        byte type = in.readByte();
-                        byte[] body = new byte[length - 1];
-                        in.readFully(body);
-                        received.add(new Message(type, body));
-                    }
-                } catch (IOException ended) {
-                    close();
-                }
-            }
-        });
-        start("writer", new Runnable() {
-            @Override
-            public void run() {
-                try {
-                    while (open) {
-                        Message next = toSend.take();
-                        if (next.sent != null) {
-                            out.flush();
-                            next.sent.countDown();
-                            continue;
-                        }
-                        out.writeInt(next.body.length + 1);
-                        out.writeByte(next.type);
-                        out.write(next.body);
-                        out.flush();
-                    }
-                } catch (IOException ended) {
-                    close();
-                } catch (InterruptedException stopped) {
-                    close();
-                }
-            }
-        });
-    }
+    /** The next message received, or null when there is none waiting. Messages received before a close stay. */
+    abstract Message poll();
 
-    private void start(String name, Runnable work) {
-        Thread thread = new Thread(work, "Delver Multiplayer " + name);
-        thread.setDaemon(true);
-        thread.start();
-    }
+    abstract boolean open();
 
-    void send(byte type, byte[] body) {
-        if (open) toSend.add(new Message(type, body));
-    }
+    /**
+     * Closes once everything already queued has gone (for a PacketLink: has arrived), waiting on this thread at
+     * most this long: for a last word (a character, "the session is over") before a game closes or leaves.
+     */
+    abstract void finish(long millis);
 
-    /** The next message received, or null when there is none waiting. */
-    Message poll() {
-        return received.poll();
-    }
+    abstract void close();
 
-    boolean open() {
-        return open;
+    /** Why it closed, in words for the player, when something other than this game closed it; else null. */
+    String why() {
+        return null;
     }
 
     /**
-     * Closes once everything already queued has been written, waiting on this thread at most this long: for
-     * a last word (a character, "the session is over") before a game closes or leaves.
+     * Who is at the other end as the carrier itself vouches for it (a Steam id, as an Identity id), or null
+     * when the carrier can't say (a socket, the test stand-in).
      */
-    void finish(long millis) {
-        if (open) {
-            java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
-            toSend.add(new Message((byte) 0, new byte[0], done));
-            try {
-                if (!done.await(millis, java.util.concurrent.TimeUnit.MILLISECONDS)) Main.log("the last messages were not all sent in " + millis + " ms");
-            } catch (InterruptedException stopped) {
-                Thread.currentThread().interrupt();
-            }
-        }
-        close();
+    String verifiedId() {
+        return null;
     }
 
-    void close() {
-        open = false;
-        try {
-            socket.close();
-        } catch (IOException alreadyClosed) {
-            // nothing to do
-        }
-        // Wakes the writer if it is waiting for something to send.
-        toSend.add(new Message((byte) 0, new byte[0]));
-    }
+    /** For the log and the player: "over Steam", "by socket"... */
+    abstract String carrierName();
 }
