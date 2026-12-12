@@ -13,7 +13,7 @@ import com.interrupt.dungeoneer.game.Level;
 import com.interrupt.dungeoneer.tiles.Tile;
 
 /**
- * Test-only behaviour for Mirror, in the host's game, for the first dungeon level a test reaches. Off unless
+ * Test-only behaviour for Mirror, mostly for the first dungeon level a test reaches. Off unless
  * DELVERMP_TEST names these options (see Dev for the rest):
  *
  *   lure=S     S seconds into the level, once the other player is shown, move the level's own monster
@@ -23,6 +23,10 @@ import com.interrupt.dungeoneer.tiles.Tile;
  *              after it was sent (the skeleton "monster" puts there)
  *   onward=S   S seconds into the level, take the stairs down, to see the numbering in step again after
  *              a level change
+ *   drop=N     (joiner) in the first dungeon level, take N monsters out of this game's copy of the level
+ *              before the host's list arrives: they should be reported missing and sent again
+ *   stray      (joiner) in the first dungeon level, put a skeleton of this game's own beside the player
+ *              before the host's list arrives and another ten seconds later: both should be taken away
  *   face       (joiner) keep the player turned to the nearest mirrored monster in sight, so shot=DIR
  *              pictures show one
  *
@@ -57,10 +61,36 @@ final class MirrorTest {
     void levelShared(Game game) {
         level = game.level;
         clock = 0f;
-        lured = killed = finished = went = false;
+        lured = killed = finished = went = strayed = false;
         lure = null;
         doomed.clear();
         if (inDungeon(game)) dungeons++;
+        if (mirror.main.hosting() || !inDungeon(game) || dungeons != 1) return;
+        // Joiner, before the host's list arrives: make the two games disagree, to see it noticed and mended.
+        int drop = (int) seconds("drop");
+        for (int i = 0; i < level.entities.size && drop > 0; i++) {
+            Entity entity = level.entities.get(i);
+            if (!(entity instanceof Monster)) continue;
+            EntityBytes.remove(level, entity);
+            Main.log("mirror test: took " + Ids.describe(entity) + " at " + Mirror.round(entity.x) + ", " + Mirror.round(entity.y)
+                    + " out of this game's level before the host's list arrived");
+            drop--;
+            i--;
+        }
+        if (Dev.has("stray")) stray(game, "before the host's list arrived");
+    }
+
+    private boolean strayed;
+
+    /** Joiner: a skeleton of this game's own making, beside the player, that the host knows nothing of. */
+    private void stray(Game game, String when) {
+        Monster skeleton = Game.GetMonsterManager().GetMonster("UNDEAD", "SKELETON");
+        if (skeleton == null) return;
+        skeleton.x = game.player.x;
+        skeleton.y = game.player.y + 1f;
+        skeleton.z = game.level.getTile((int) skeleton.x, (int) skeleton.y).getFloorHeight(skeleton.x, skeleton.y) + 0.5f;
+        game.level.SpawnEntity(skeleton);
+        Main.log("mirror test: put a skeleton of this game's own at " + skeleton.x + ", " + skeleton.y + ", " + when);
     }
 
     void frame(Game game, boolean together) {
@@ -105,6 +135,13 @@ final class MirrorTest {
 
     /** Joiner, with "face": turns the player to the nearest mirrored monster in sight, for pictures. */
     void joinFrame(Game game) {
+        if (game.level == level && inDungeon(game) && dungeons == 1) {
+            clock += Gdx.graphics.getDeltaTime();
+            if (!strayed && Dev.has("stray") && clock > 10f) {
+                strayed = true;
+                stray(game, "ten seconds into the level");
+            }
+        }
         if (!Dev.has("face")) return;
         Player me = game.player;
         Entity best = null;

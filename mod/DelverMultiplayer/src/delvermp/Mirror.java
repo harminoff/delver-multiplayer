@@ -393,7 +393,8 @@ final class Mirror extends Feature {
             }
             float step = (float) Math.hypot(x - s.x, y - s.y);
             if (step < 3f) s.travelled += step;
-            if (all) {
+            // A jump (a teleport) is shown at once, not walked, so it is no measure of keeping up.
+            if (all && step < 3f) {
                 // How far behind the host this game's copy is drawn, as the host's word arrives.
                 float off = (float) Math.hypot(entity.x - x, entity.y - y);
                 s.checks++;
