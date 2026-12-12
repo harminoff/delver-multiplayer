@@ -119,6 +119,9 @@ play is a new `Feature` on the list in `Main`, with message types from a range o
 | `PartyStairs` | the stairs rule |
 | `Downed` | downed and revive; last on the list, so it sees a fall to zero health before the game does |
 
+Shared helpers: `Use` (the player's Use press, seen and taken before the game acts on it), `Ids` (numbers
+both games know a level's entities by) and `EntityBytes` (one entity as the game would save it).
+
 ## Found along the way
 
 - Two games run side by side on one PC without trouble, and neither pauses when its window is not in front.

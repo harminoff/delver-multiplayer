@@ -78,13 +78,15 @@ public final class Main implements Runnable {
     private Sprite standIn;
 
     final Monsters monsters = new Monsters();
+    /** The host's monsters as the joiner shows them, and the numbers both games know them by. */
+    final Mirror mirror = new Mirror();
     /** Who is down (Downed); the stairs rule and the monsters ask it. */
     final Downed downed = new Downed();
     final PartyStairs stairs = new PartyStairs();
     /** Each piece of shared play; see Feature. New ones go on this list, one a line. */
     private final Feature[] features = {
         monsters,
-        new Mirror(),
+        mirror,
         new CoopTest(),
         stairs,
         downed,   // last: it must see a fall to zero health from anything above before the game's tick does

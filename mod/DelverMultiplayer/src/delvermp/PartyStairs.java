@@ -2,7 +2,6 @@ package delvermp;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.utils.Array;
-import com.interrupt.dungeoneer.GameInput;
 import com.interrupt.dungeoneer.entities.Entity;
 import com.interrupt.dungeoneer.entities.Player;
 import com.interrupt.dungeoneer.entities.Stairs;
@@ -10,12 +9,8 @@ import com.interrupt.dungeoneer.entities.triggers.Trigger;
 import com.interrupt.dungeoneer.entities.triggers.TriggeredWarp;
 import com.interrupt.dungeoneer.game.Game;
 import com.interrupt.dungeoneer.game.Level;
-import com.interrupt.dungeoneer.game.Options;
-import com.interrupt.dungeoneer.input.Actions;
-import com.interrupt.dungeoneer.overlays.OverlayManager;
 
 import java.lang.reflect.Field;
-import java.lang.reflect.Method;
 import java.nio.ByteBuffer;
 
 /**
@@ -61,8 +56,6 @@ final class PartyStairs extends Feature {
     private float sayClock, showClock;
     private byte saidKind = -1;
     private String lastStatus = "";
-    private Method pickEntity;
-    private boolean pickFailed;
     private Field triggerStatus;
     /** For the test helper: the last stairs (or warp) a Use press was caught on. */
     Entity lastCaught;
@@ -234,70 +227,14 @@ final class PartyStairs extends Feature {
     /** A Use press on stairs (or a warp) is taken from the game's input; the player is at them instead. */
     private void catchUse(Game game) {
         Player player = game.player;
-        GameInput input = game.input;
-        if (input == null || player.isDead || main.downed.meDown() || OverlayManager.instance == null) return;
-        if (OverlayManager.instance.shouldPauseGame()) return;
-        if (OverlayManager.instance.current() != null && OverlayManager.instance.current().catchInput) return;
-        if (!input.doUseAction() && !(Player.controllerState != null && Player.controllerState.buttonEvents.contains(Actions.Action.USE, true))) return;
-        Entity centered = picked(game);
+        if (main.downed.meDown() || !Use.pressed(game)) return;
+        Entity centered = Use.picked(game);
         boolean stairs = centered instanceof Stairs && distance(player, centered) <= USE_REACH;
         boolean warp = centered instanceof TriggeredWarp && centered.isActive;
         if (!stairs && !warp) return;
-        consumeUse(input);
+        Use.consume(game);
         lastCaught = centered;
         ready(centered, "Use");
-    }
-
-    /** What the game's Use would act on: the entity in the middle of the screen (Player.pickEntity). */
-    private Entity picked(Game game) {
-        if (pickFailed) return null;
-        try {
-            if (pickEntity == null) {
-                pickEntity = Player.class.getDeclaredMethod("pickEntity", Level.class, int.class, int.class, float.class);
-                pickEntity.setAccessible(true);
-            }
-            return (Entity) pickEntity.invoke(game.player, game.level, Gdx.graphics.getWidth() / 2, Gdx.graphics.getHeight() / 2, 0.7f);
-        } catch (Throwable problem) {
-            pickFailed = true;
-            Main.log("cannot see what the player is using, so the stairs are not held back: " + problem);
-            return null;
-        }
-    }
-
-    /** Takes this frame's Use press out of the game's input, from the keyboard, mouse and gamepad. */
-    private static void consumeUse(GameInput input) {
-        Integer key = Actions.keyBindings.get(Actions.Action.USE);
-        if (key != null) {
-            while (input.keyEvents.removeValue(key)) {
-                // every copy
-            }
-        }
-        Options options = Options.instance;
-        if (options != null) {
-            if (options.mouseButton1Action == Actions.Action.USE) clearFlag(input, "newlyPressedMouse1");
-            if (options.mouseButton2Action == Actions.Action.USE) clearFlag(input, "newlyPressedMouse2");
-            if (options.mouseButton3Action == Actions.Action.USE) clearFlag(input, "newlyPressedMouse3");
-        }
-        if (Player.controllerState != null) {
-            while (Player.controllerState.buttonEvents.removeValue(Actions.Action.USE, true)) {
-                // every copy
-            }
-        }
-        if (input.gamepadManager != null && input.gamepadManager.controllerState != null) {
-            while (input.gamepadManager.controllerState.buttonEvents.removeValue(Actions.Action.USE, true)) {
-                // every copy
-            }
-        }
-    }
-
-    private static void clearFlag(GameInput input, String name) {
-        try {
-            Field field = GameInput.class.getDeclaredField(name);
-            field.setAccessible(true);
-            field.setBoolean(input, false);
-        } catch (Throwable problem) {
-            Main.log("could not clear " + name + ": " + problem);
-        }
     }
 
     /** A fired warp goes back to waiting, so it does not go when it next ticks. */
