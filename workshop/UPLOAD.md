@@ -20,7 +20,7 @@ id into `README.txt` and the description (`{ITEM_ID}`), and uploads with `worksh
 so every later upload updates the same item. If Steam says the Workshop agreement is to be accepted, accept it
 on the page it names and run `.\tools\upload-workshop.ps1` (no `-Create`).
 
-The preview is `workshop\modPreview.png` (`java tools\workshop\MakePreview.java workshop\modPreview.png` draws it).
+The preview is `workshop\modPreview.png`: a picture of the screen from a test game, the host's view of a skeleton going for the other player (taken with `size=800:800,shot=DIR`; the tools want it square and under 1 MB). If the file is missing, `java tools\workshop\MakePreview.java workshop\modPreview.png` draws a stand-in.
 
 ## Test it as a subscriber (item still friends-only)
 

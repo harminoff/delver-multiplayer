@@ -171,7 +171,7 @@ game in `test\game` (not committed), so the real saves and mods are never touche
 `run-pair.sh` starts a hosting game and, eight seconds later, a joining one, in small windows side by side,
 and waits for both to close; give each a `quit=N`. `--fresh` wipes all of the copy's saves; `--fresh-coop` wipes only the
 co-op run, so the next run is a new one; with neither, the pair continues the run the last pair saved. Their output is in `test\host.log` and `test\join.log`, where each game says every two seconds where
-its player is and where it shows the other. A port of its own lets several pairs run at once.
+its player is and where it shows the other. A port of its own lets several pairs run at once. `size=W:H` gives a game a bigger window and `shot=DIR` saves a picture of its screen every two seconds: the Workshop preview is one of those.
 
     tools/run-pair.sh --fresh "spin,descend=22,quit=60" "apart,walk,quit=50"
 
@@ -195,7 +195,7 @@ Each feature's own test options are listed at the top of its test class:
 | `FightTest` | `arm=ITEM`, `fight=T`, `toss=T`, `aim=player`, `reach`, `fightfor=S`, `away=T` | `"tough,dungeon,arena,clear,spawn=SKELETON,quit=80" "arena,tough,arm=Iron sword,fight=6,reach,quit=70"` |
 | `LootTest` | `loot` (a scripted run of pickups, drops, races and a level change, in both games) | `"tough,dungeon,arena,clear,loot,quit=185" "arena,tough,loot,quit=175"` |
 | `FixturesTest` | `opendoor=T`, `watchdoor=T`, `gate`, `lock`, `key=T`, `press=T`, `smash=T`, `plate=T` | `"tough,dungeon,arena,clear,opendoor=6,gate,lock,press=24,smash=30,onward=60,quit=95" "arena,tough,watchdoor=3,opendoor=12:21,key=16,press=17,smash=38,plate=46,quit=90"` |
-| `BacksTest` | `backart=DIR`, `look`, `shift=T:D`, `snap=DIR` | `"tough,dungeon,arena,clear,spawn=SKELETON,spawntoward,look,backart=../backart,snap=../snaps,quit=85" "arena,tough,beside=5,look,shift=28:4,snap=../snaps,quit=78"` |
+| `BacksTest` | `backart=DIR`, `look`, `shift=T:D`, `shiftturn=A`, `snap=DIR` | `"tough,dungeon,arena,clear,spawn=SKELETON,spawntoward,look,backart=../backart,snap=../snaps,quit=85" "arena,tough,beside=5,look,shift=28:4,snap=../snaps,quit=78"` |
 | `SaveTest` | `census`, `mark=N:T`, `checkmarks`, `wear=T`, `win=T`, `restart=T`, `guardcheck` | `--fresh-coop "tough,dungeon,arena,clear,loot,census,mark=2:20,quit=185" "arena,tough,loot,census,quit=175"`, then `"census,checkmarks,quit=50" "census,quit=42"` |
 
 The joiner's log has a "mirror check" line comparing where it draws each monster with where the host has

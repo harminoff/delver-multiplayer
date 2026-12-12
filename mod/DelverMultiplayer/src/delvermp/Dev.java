@@ -41,6 +41,7 @@ import com.interrupt.dungeoneer.tiles.Tile;
  *   shot=DIR    save a picture of the screen to DIR every two seconds
  *   quit=N      close the game N seconds after it starts
  *   small       a 640 by 360 window, so several test games fit on one screen
+ *   size=W:H    a window of that size instead (for a picture of the screen worth keeping)
  *   at=X:Y      where on the screen to put the window
  *   invite=T    press F8 (the host's Steam invite) T seconds after the game starts; in a test it never sends,
  *               only logs how many friends it would invite
@@ -158,6 +159,10 @@ final class Dev {
         if (!placed) {
             placed = true;
             if (has("small")) Gdx.graphics.setWindowedMode(640, 360);
+            String size = value("size");
+            if (size != null && size.contains(":")) {
+                Gdx.graphics.setWindowedMode(Integer.parseInt(size.split(":")[0].trim()), Integer.parseInt(size.split(":")[1].trim()));
+            }
             String at = value("at");
             if (at != null && at.contains(":")) {
                 org.lwjgl.opengl.Display.setLocation(Integer.parseInt(at.split(":")[0].trim()), Integer.parseInt(at.split(":")[1].trim()));

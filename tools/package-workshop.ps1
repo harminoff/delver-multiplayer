@@ -6,7 +6,7 @@
 # What goes in, and nothing else:
 #   java\main.txt, java\delvermp\*.class   the mod's code, compiled by tools\build.ps1 (no source)
 #   setup\DelverMultiplayerSetup.jar       the setup launcher Steam's launch options run (tools\workshop\build-setup.ps1)
-#   modPreview.png                         workshop\modPreview.png (tools\workshop\MakePreview.java draws it)
+#   modPreview.png                         workshop\modPreview.png (a picture from a test game; MakePreview.java draws a stand-in if it is missing)
 #   README.txt                             workshop\README.txt, with the item's id filled in once there is one
 #   version.txt                            which build this is
 #   modInfo.json                           only once the item exists: the id the first upload wrote

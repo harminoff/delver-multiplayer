@@ -30,6 +30,7 @@ import java.util.Map;
  *   shift=T:D    T seconds after this game first had both players in a dungeon level, stand D tiles further
  *                from the other player (towards them if D is negative), along the line between them or up
  *                to 60 degrees off it, as far as the floor goes (put, not walked)
+ *   shiftturn=A  with shift: A degrees round from that line (to see a monster and the other player side by side)
  *   snap=DIR     whenever a monster is in sight, a picture of the screen to DIR every third second of the
  *                PC's clock, named host-SECONDS.png or join-SECONDS.png: the two games' pictures of one name
  *                are of the same moment (to a frame or two); and when a monster near this player starts dying,
@@ -91,6 +92,7 @@ final class BacksTest {
             shifted = true;
             float sign = Math.signum(shiftBy);
             double way = Math.atan2(sign * (me.y - main.otherY()), sign * (me.x - main.otherX()));
+            if (Dev.value("shiftturn") != null) way += Math.toRadians(Float.parseFloat(Dev.value("shiftturn")));
             // As far as the floor goes, up to D tiles: straight on, or if a wall comes first, up to 60 degrees
             // to either side, wherever gets furthest.
             float x = me.x, y = me.y;
