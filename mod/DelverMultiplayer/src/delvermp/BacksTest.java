@@ -28,8 +28,8 @@ import java.util.Map;
  *                picture of its frames, front above back, enlarged, to DIR/pair_SHEET_NAME.png (DIR under test\)
  *   look         keep this player turned to the nearest monster, living or dying
  *   shift=T:D    T seconds after this game first had both players in a dungeon level, stand D tiles further
- *                from the other player, along the line between them, or as far as the floor goes (put, not
- *                walked)
+ *                from the other player (towards them if D is negative), along the line between them or up
+ *                to 60 degrees off it, as far as the floor goes (put, not walked)
  *   snap=DIR     whenever a monster is in sight, a picture of the screen to DIR every third second of the
  *                PC's clock, named host-SECONDS.png or join-SECONDS.png: the two games' pictures of one name
  *                are of the same moment (to a frame or two); and when a monster near this player starts dying,
@@ -89,17 +89,26 @@ final class BacksTest {
         if (clock >= 0f) clock += delta;
         if (!shifted && shiftAt >= 0f && clock >= shiftAt && together) {
             shifted = true;
-            float dx = me.x - main.otherX(), dy = me.y - main.otherY();
-            float length = Math.max(0.001f, (float) Math.hypot(dx, dy));
-            // As far as the floor goes, up to D tiles.
+            float sign = Math.signum(shiftBy);
+            double way = Math.atan2(sign * (me.y - main.otherY()), sign * (me.x - main.otherX()));
+            // As far as the floor goes, up to D tiles: straight on, or if a wall comes first, up to 60 degrees
+            // to either side, wherever gets furthest.
             float x = me.x, y = me.y;
-            for (float step = 0.25f; step <= shiftBy + 0.001f; step += 0.25f) {
-                float nx = me.x + dx / length * step, ny = me.y + dy / length * step;
-                if (!game.level.getTile((int) nx, (int) ny).IsFree()) break;
-                x = nx;
-                y = ny;
+            for (int turn = 0; turn < 5 && Math.hypot(x - me.x, y - me.y) < Math.abs(shiftBy) - 0.01f; turn++) {
+                double angle = way + (turn == 0 ? 0 : (turn % 2 == 0 ? 1 : -1) * ((turn + 1) / 2) * Math.PI / 6);
+                float fx = me.x, fy = me.y;
+                for (float step = 0.25f; step <= Math.abs(shiftBy) + 0.001f; step += 0.25f) {
+                    float nx = me.x + (float) Math.cos(angle) * step, ny = me.y + (float) Math.sin(angle) * step;
+                    if (!game.level.getTile((int) nx, (int) ny).IsFree()) break;
+                    fx = nx;
+                    fy = ny;
+                }
+                if (Math.hypot(fx - me.x, fy - me.y) > Math.hypot(x - me.x, y - me.y)) {
+                    x = fx;
+                    y = fy;
+                }
             }
-            Main.log("backs test: stepping " + Backs.round((float) Math.hypot(x - me.x, y - me.y)) + " tiles further from the other player, from " + Backs.round(me.x) + ", " + Backs.round(me.y)
+            Main.log("backs test: stepping " + Backs.round((float) Math.hypot(x - me.x, y - me.y)) + " tiles " + (shiftBy < 0 ? "towards" : "further from") + " the other player, from " + Backs.round(me.x) + ", " + Backs.round(me.y)
                     + " to " + Backs.round(x) + ", " + Backs.round(y));
             me.x = x;
             me.y = y;

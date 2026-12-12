@@ -38,8 +38,9 @@ import java.util.concurrent.ThreadFactory;
  * Which way a monster faces is worked out here: the game's own Monster.rotation does not keep it (it snaps
  * whenever the monster stands still, and freezes while it attacks). An alerted, hostile monster that is not
  * fleeing faces the player it goes for (on the host, the other player when its turn ran against them);
- * otherwise it faces the way it last moved, and one that has not moved since this game first saw it faces
- * the way the game's rotation had it then. Its turn is eased (TURN_RATE). The host sends the result with each
+ * otherwise, while it walks, it faces the spot it walks to (the game's own aim, which a push from a crowd
+ * does not change), and once it stands it keeps facing that way; one that has not moved since this game first
+ * saw it faces the way the game's rotation had it then. Its turn is eased (TURN_RATE). The host sends the result with each
  * monster's state (Mirror), and the joiner turns its copies the same way.
  *
  * Front or back is then each game's own: the monster shows its back once it faces at least TO_BACK degrees
@@ -467,12 +468,17 @@ final class Backs {
             // At first sight, the way the game's rotation has it (rotation z is 0 facing +x, -90 facing +y).
             face.angle = face.wanted = Float.isNaN(hostSays) ? -monster.getRotation().z : hostSays;
         }
-        // Its movement, over a tenth of a second at a time.
+        // Whether it is on the move, over a fifth of a second at a time; and which way it means to go then:
+        // towards the spot it walks to (the game's own aim, which a push from a crowd does not change), or
+        // the way it went when that spot is reached.
         face.moveClock += delta;
         float movedAngle = Float.NaN;
-        if (face.moveClock >= 0.1f) {
+        if (face.moveClock >= 0.2f) {
             float dx = monster.x - face.lastX, dy = monster.y - face.lastY;
-            if (Math.hypot(dx, dy) > MOVING * face.moveClock) movedAngle = degrees(dy, dx);
+            if (Math.hypot(dx, dy) > MOVING * face.moveClock) {
+                float tx = monster.targetx - monster.x, ty = monster.targety - monster.y;
+                movedAngle = Math.abs(tx) + Math.abs(ty) > 0.3f ? degrees(ty, tx) : degrees(dy, dx);
+            }
             face.lastX = monster.x;
             face.lastY = monster.y;
             face.moveClock = 0f;
