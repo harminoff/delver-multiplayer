@@ -84,6 +84,7 @@ public final class Main implements Runnable {
     /** Each piece of shared play; see Feature. New ones go on this list, one a line. */
     private final Feature[] features = {
         monsters,
+        new CoopTest(),
         stairs,
         downed,   // last: it must see a fall to zero health from anything above before the game's tick does
     };
