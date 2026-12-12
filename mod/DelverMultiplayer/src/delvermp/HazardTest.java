@@ -21,6 +21,7 @@ import com.interrupt.dungeoneer.tiles.Tile;
  *               monster NAME (from data/monsters.dat, any theme: MAGE, ARCHER, SKELETON, ...) two or three
  *               tiles from them over flat ground, nearer them than this player
  *   spawnby=me  with spawn: put it by this player instead (nearer this player than the other)
+ *   spawntoward with spawn: on the side of that player towards the other one where it can (between them)
  *   spawnat=N   with spawn: up to N tiles away instead of three (the nearest free spot from N down to 2)
  *   spawnhp=N   with spawn: give it N health (so that it outlasts one player's hits)
  *   root        with spawn: keep the monster where it was put (so an archer keeps shooting from there)
@@ -239,8 +240,23 @@ final class HazardTest {
         int ox = (int) forX, oy = (int) forY;
         float floor = level.getTile(ox, oy).floorHeight;
         int[][] ways = {{1, 0}, {0, 1}, {0, -1}, {-1, 0}, {1, 1}, {-1, 1}, {1, -1}, {-1, -1}};
-        for (int far = spawnAt; far >= 2; far--) {
-            for (int[] way : ways) {
+        if (Dev.has("spawntoward")) {
+            // The ways towards the other player first.
+            final float tx = elseX - forX, ty = elseY - forY;
+            java.util.Arrays.sort(ways, new java.util.Comparator<int[]>() {
+                @Override
+                public int compare(int[] a, int[] b) {
+                    return Float.compare((b[0] * tx + b[1] * ty) / (float) Math.hypot(b[0], b[1]), (a[0] * tx + a[1] * ty) / (float) Math.hypot(a[0], a[1]));
+                }
+            });
+        }
+        boolean toward = Dev.has("spawntoward");
+        int tries = (spawnAt - 1) * ways.length;
+        for (int t = 0; t < tries; t++) {
+            // Towards the other player: one way after another, furthest first. Otherwise: furthest first, any way.
+            int far = toward ? spawnAt - t % (spawnAt - 1) : spawnAt - t / ways.length;
+            int[] way = toward ? ways[t / (spawnAt - 1)] : ways[t % ways.length];
+            {
                 boolean clearRun = true;
                 for (int step = 1; step <= far && clearRun; step++) {
                     Tile tile = level.getTile(ox + way[0] * step, oy + way[1] * step);
