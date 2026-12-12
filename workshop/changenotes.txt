@@ -2,4 +2,6 @@
 
 Two-player co-op for Delver: one shared dungeon run by the host, shared monsters, loot, doors and traps, stairs together, downed and revive, and a co-op save of its own that never touches your single-player saves.
 
+Steam friends find each other without addresses: the host presses F9, the joiner F10.
+
 Both players need the mod and the launch options line from the description. Tested with two games on one PC so far: tell us how it goes over the internet.

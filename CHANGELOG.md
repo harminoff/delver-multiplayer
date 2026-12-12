@@ -16,6 +16,8 @@ First test release on the Steam Workshop.
 - A co-op save of its own on the host's PC, with a new character for each player and the joiner's character
   kept in it. The single-player slots are never read, written or deleted.
 - Keys: F9 host, Shift+F9 new run, F10 join, F11 leave.
-- Joining is by address (`multiplayer-join.txt`, TCP port 47800).
+- Keys, continued: F8 (host, pressed twice) invites the Steam friends who are online.
+- Joining is through Steam (a lobby for the run; F10 joins a Steam friend who is hosting; only Steam friends
+  connect), or by address (`multiplayer-join.txt`, TCP port 47800).
 - A setup launcher, run from Delver's launch options, that puts the code mod loader (the same one as Delver HD's)
   into delver.jar, keeps delver.jar.original, puts the loader back after a Delver update, and starts the game.
