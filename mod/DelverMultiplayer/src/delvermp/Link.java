@@ -43,6 +43,18 @@ final class Link {
     /** 80 to 95: Fixtures, the level's doors, buttons, movers, spikes and breakables (the host's in both games). */
     static final byte FIX_MANIFEST = 80, FIX_REPORT = 81, FIX_SPAWN = 82, FIX_GONE = 83, FIX_STATE = 84, FIX_ASK = 85,
             FIX_USE = 86, FIX_HIT = 87, FIX_USED = 88;
+    /**
+     * 112 to 119: the co-op run and who is in it (Session). HELLO, joiner to host: who is asking to join.
+     * WELCOME and REFUSE, the host's answer (with the joiner's character if the run has one). CHARACTER,
+     * joiner to host: the joiner's character as the game would save it; SAVED, the host's word that it is
+     * kept. BYE, joiner to host: leaving on purpose. END, host to joiner: the session is over, and why.
+     * These are dealt with at once, in menus too, not held until a level is being played.
+     */
+    static final byte HELLO = 112, WELCOME = 113, REFUSE = 114, CHARACTER = 115, SAVED = 116, BYE = 117, END = 118;
+
+    static boolean isSession(byte type) {
+        return type >= 112 && type <= 119;
+    }
 
     /** Levels run to a few megabytes; anything far past that is not ours. */
     private static final int LARGEST = 64 * 1024 * 1024;
@@ -50,10 +62,17 @@ final class Link {
     static final class Message {
         final byte type;
         final byte[] body;
+        /** For finish(): not sent, only counted down when everything queued before it has gone. */
+        final java.util.concurrent.CountDownLatch sent;
 
         Message(byte type, byte[] body) {
+            this(type, body, null);
+        }
+
+        Message(byte type, byte[] body, java.util.concurrent.CountDownLatch sent) {
             this.type = type;
             this.body = body;
+            this.sent = sent;
         }
     }
 
@@ -90,6 +109,11 @@ final class Link {
                 try {
                     while (open) {
                         Message next = toSend.take();
+                        if (next.sent != null) {
+                            out.flush();
+                            next.sent.countDown();
+                            continue;
+                        }
                         out.writeInt(next.body.length + 1);
                         out.writeByte(next.type);
                         out.write(next.body);
@@ -121,6 +145,23 @@ final class Link {
 
     boolean open() {
         return open;
+    }
+
+    /**
+     * Closes once everything already queued has been written, waiting on this thread at most this long: for
+     * a last word (a character, "the session is over") before a game closes or leaves.
+     */
+    void finish(long millis) {
+        if (open) {
+            java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+            toSend.add(new Message((byte) 0, new byte[0], done));
+            try {
+                if (!done.await(millis, java.util.concurrent.TimeUnit.MILLISECONDS)) Main.log("the last messages were not all sent in " + millis + " ms");
+            } catch (InterruptedException stopped) {
+                Thread.currentThread().interrupt();
+            }
+        }
+        close();
     }
 
     void close() {
