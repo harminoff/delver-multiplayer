@@ -20,8 +20,11 @@ import java.nio.ByteBuffer;
  * of the screen, Stairs.use calls Game.changeLevel). While two games are connected, that Use press is taken
  * out of the game's input before the game ticks, so the game never sees it; instead the player is "at the
  * stairs" for as long as they stay within reach of them, and both games say so to each other. When every
- * player who is not down is at the same stairs, and nobody is down, the host's game takes them in the
- * game's own way (Stairs.changeLevel) and Main's level transfer brings the joiner along.
+ * player still standing is at the same stairs, and nobody is knocked down (who could still be revived), the
+ * host's game takes them in the game's own way (Stairs.changeLevel) and Main's level transfer brings the
+ * joiner along. A player who is out (Downed: ran out of time) does not count and comes along: when that is
+ * the host, the host's game takes the stairs the joiner is at, with the host up again (Downed.goWithParty),
+ * since the host's game is the one that changes level.
  *
  * The game's other way between levels in normal play is a warp (TriggeredWarp: in the base game's levels,
  * the camp's waterfall cave and its way into the intro, and the Well's pit, with ways back). It is a
@@ -85,6 +88,7 @@ final class PartyStairs extends Feature {
     void frame(Game game, boolean together) {
         Player player = game.player;
         Level level = game.level;
+        if (player == null || level == null) return;   // between levels, or just left for the menu
         boolean host = main.hosting();
 
         if (!host && knownLevel != null && level != knownLevel && !askedAgain) {
@@ -112,12 +116,40 @@ final class PartyStairs extends Feature {
         sayClock += Gdx.graphics.getDeltaTime();
         if (sayClock >= SAY_EVERY || kind(mine) != saidKind) say();
 
+        // A player knocked down can still be revived, so nobody goes; a player who is out does not count, and
+        // comes along.
         Downed downed = main.downed;
-        if (host && goingThrough == null && mine != null && together && same(mine) && !downed.anyDown()) {
-            go(game);
-            return;
+        if (host && goingThrough == null && together && !downed.anyKnocked() && !(downed.meOut() && downed.otherOut())) {
+            if (mine != null && (same(mine) || downed.otherOut())) {
+                go(game, mine);
+                return;
+            }
+            Entity theirs = downed.meOut() ? theirs(game) : null;
+            if (theirs != null) {
+                Main.log("this player is out and the other player is at the " + name(theirs) + ": the party goes, and this player with it");
+                downed.goWithParty(game);
+                go(game, theirs);
+                return;
+            }
         }
         status(together, downed);
+    }
+
+    /**
+     * Host, out: the stairs (or warp) the other player is at, if going through them takes the party to another
+     * floor (the stairs up from the first dungeon level are the way out, which the game's own checks hold).
+     */
+    private Entity theirs(Game game) {
+        if (theirKind == NONE) return null;
+        for (Array<Entity> entities : lists(game.level)) {
+            for (int i = 0; i < entities.size; i++) {
+                Entity entity = entities.get(i);
+                if (!entity.isActive || kind(entity) != theirKind || Math.hypot(theirX - entity.x, theirY - entity.y) > SAME) continue;
+                boolean wayOut = theirKind == UP && game.player.levelNum <= 1 && game.player.getCurrentTravelKey() == null;
+                return wayOut ? null : entity;
+            }
+        }
+        return null;
     }
 
     @Override
@@ -133,7 +165,7 @@ final class PartyStairs extends Feature {
             byte kind = body.remaining() > 0 ? body.get() : NONE;
             mine = null;
             theirKind = NONE;
-            main.tell("Everyone is at the " + label(kind) + ": the party goes");
+            main.tell((main.downed.anyDown() ? "Everyone standing is at the " : "Everyone is at the ") + label(kind) + ": the party goes");
             return true;
         }
         if (type == Link.RESEND) {
@@ -175,16 +207,15 @@ final class PartyStairs extends Feature {
         lastStatus = "";
     }
 
-    /** Host: everyone is here. Takes the stairs (or warp) the game's own way. */
-    private void go(Game game) {
-        Entity through = mine;
+    /** Host: everyone standing is here. Takes the stairs (or warp) the game's own way. */
+    private void go(Game game, Entity through) {
         byte kind = kind(through);
         goingThrough = through;
         goingClock = 0f;
         mine = null;
         theirKind = NONE;
         main.send(Link.GO, new byte[] {kind});
-        main.tell("Everyone is at the " + name(through) + ": the party goes");
+        main.tell((main.downed.anyDown() ? "Everyone standing is at the " : "Everyone is at the ") + name(through) + ": the party goes");
         if (through instanceof Stairs) {
             // Game.changeLevel: the level change screen, or for the way out, the game's own checks.
             ((Stairs) through).changeLevel(game.level);
@@ -268,7 +299,8 @@ final class PartyStairs extends Feature {
         String text = "";
         if (mine != null) {
             if (!together) text = "Waiting at the " + name(mine) + " for the other player to arrive";
-            else if (downed.otherDown()) text = "The stairs stay shut while the other player is down: revive them first";
+            else if (downed.otherKnocked()) text = "The stairs stay shut while the other player is down: revive them first";
+            else if (downed.otherOut()) text = "Everyone standing is at the " + name(mine);
             else if (same(mine)) text = "Everyone is at the " + name(mine);
             else text = "Waiting at the " + name(mine) + " for the other player";
         } else if (together && theirKind != NONE && !downed.meDown()) {
@@ -280,7 +312,8 @@ final class PartyStairs extends Feature {
             if (!text.isEmpty()) Main.log(text);
             showClock = SHOW_EVERY;
         }
-        if (!text.isEmpty() && showClock >= SHOW_EVERY && downed.reviving() == 0f) {
+        // Downed's line (time left, a revive) is the one on screen while it has one.
+        if (!text.isEmpty() && showClock >= SHOW_EVERY && !downed.showing()) {
             showClock = 0f;
             Game.ShowMessage(text, SHOW_EVERY + 0.5f);
         }
