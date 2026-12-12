@@ -41,13 +41,18 @@ import java.util.Set;
  * Everything else that finds what is near it (a monster walking into someone, an arrow, a spell, an
  * explosion) asks the level's spatial hash, which the other player is never in. For the turns run here
  * the level's hash is one (JoinerHash) that also finds the stand-in, so those monsters stop at the other
- * player and their arrows, spells and explosions hit them. The monsters' missiles, and explosions, bombs
- * and traps, take their turn here for that reason, with the host's player in its own seat; the host's
- * own weapons and spells take theirs in the game's loop, where the stand-in is not found, so the players
- * never hurt each other.
+ * player and their arrows, spells and explosions hit them. The monsters' missiles and bombs (a monster's
+ * thrown potion), and explosions and traps, take their turn here for that reason, with the host's player
+ * in its own seat; the host's own weapons, spells and thrown potions take theirs in the game's loop, where
+ * the stand-in is not found, so the players never hurt each other.
  *
  * What is done to the stand-in is sent to the other game: a swing to be rolled against that player's
  * armour (Link.HIT), or damage already decided (Link.HURT).
+ *
+ * Experience: the stand-in passes what it is given on to the host's player (Mirror then gives the joiner
+ * the same), and shares the host's player's record of kills, so a monster that dies in its turn here
+ * counts as it would anywhere else. A dying monster far from the host's player but near the other player
+ * is run here until it is gone, since the game's loop would leave it half-dead out of the host's reach.
  *
  * In the joiner's game the monsters are held still: the host's game is the one that runs them.
  */
@@ -179,6 +184,11 @@ final class Monsters extends Feature {
         other.z = z;
         other.xa = other.ya = other.za = 0f;
         other.hp = other.maxHp;
+        // A monster that dies in a turn taken against the other player credits whoever is in the game's
+        // player seat then: the experience and the kill go on to this game's player (the other player's game
+        // credits its own, see Fight).
+        other.credit = mine;
+        other.history = mine.history;
 
         if (hostPaths == null) {
             hostPaths = new Paths();
@@ -219,8 +229,17 @@ final class Monsters extends Feature {
                 Entity entity = entities.get(i);
                 if (!(entity instanceof Monster) || !entity.isActive) continue;
                 Monster monster = (Monster) entity;
-                // The dying finish in the game's own loop, which also clears them away.
-                if (!monster.isAlive() || !turnHere(monster, mine)) continue;
+                if (!monster.isAlive()) {
+                    // The dying finish in the game's own loop, which also clears them away; but the game runs
+                    // nothing over 17 tiles from its player, so one dying by the other player, far from this
+                    // one, finishes here (and dies, giving its loot and experience).
+                    if (outOfReach(monster, mine) && !outOfReach(monster, other)) {
+                        monster.skipTick = true;
+                        monster.tick(level, delta);
+                    }
+                    continue;
+                }
+                if (!turnHere(monster, mine)) continue;
                 monster.skipTick = true;
                 other.turnOf = monster.name;
                 if (inside(monster)) {
@@ -291,6 +310,7 @@ final class Monsters extends Feature {
                 other.x = x - 0.5f;
                 other.y = y - 0.5f;
             }
+            int size = list.size;
             try {
                 entity.tick(level, delta);
             } finally {
@@ -298,6 +318,13 @@ final class Monsters extends Feature {
                 other.y = y;
             }
             if (!entity.isActive) finished.add(entity);
+            // A monster's potion that breaks makes a bomb, which is the monster's too.
+            if (entity.owner instanceof Monster) {
+                for (int j = size; j < list.size; j++) {
+                    Entity spawned = list.get(j);
+                    if (spawned instanceof Bomb && spawned.owner == null) spawned.owner = entity.owner;
+                }
+            }
         }
         // The game's loop would clear these away after their turn; it skips them this frame.
         for (Entity entity : finished) {
@@ -308,14 +335,21 @@ final class Monsters extends Feature {
     }
 
     /**
-     * A monster's arrow, spell or thrown thing, or an explosion, bomb or trap (which hurt everyone). Not a
-     * monster (they have their own turns) and nothing a player threw or cast (the players don't hurt each
-     * other).
+     * A monster's arrow, spell or thrown thing (or a bomb from its potion), or an explosion or trap (which
+     * hurt everyone). Not a monster (they have their own turns) and nothing a player threw or cast (the
+     * players don't hurt each other): a bomb is a thrown potion going off, so it is a player's unless a
+     * monster's potion made it. (A player's explosions go off in the game's own loop, where the other player
+     * is not found: the game's spells and potions make them and they explode on their first turn.)
      */
     private static boolean hazard(Entity entity) {
         if (entity instanceof Monster) return false;
         if (entity.owner instanceof Monster) return true;
-        return entity instanceof Explosion || entity instanceof Bomb || entity instanceof Trap;
+        return entity instanceof Explosion || entity instanceof Trap;
+    }
+
+    /** Whether the game would not run this monster for that player: more than 17 tiles away either way. */
+    private static boolean outOfReach(Entity monster, Entity player) {
+        return Math.abs(player.x - monster.x) > 17f || Math.abs(player.y - monster.y) > 17f;
     }
 
     /** For the logs: what hit the other player. */
