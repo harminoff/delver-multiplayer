@@ -20,6 +20,8 @@ final class Link {
      * own and says so here, so two never pick the same number.
      */
     static final byte LEVEL = 1, POSITION = 2, HIT = 3;
+    /** 48 to 63: downed players (Downed). */
+    static final byte DOWNED = 52, REVIVE = 53, ALL_DOWN = 54;
 
     /** Levels run to a few megabytes; anything far past that is not ours. */
     private static final int LARGEST = 64 * 1024 * 1024;
