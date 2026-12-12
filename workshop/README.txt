@@ -33,15 +33,19 @@ PLAYING
   F9         host the co-op run (go on with the saved one, or start one with a new character)
   Shift+F9   host a new co-op run (the saved one is moved to save\coop-old-<date>, not deleted)
   F10        join the host's co-op run
+  F8         host: press twice to invite your online Steam friends
   F11        leave (joiner), or end the session and save the run (host)
 
 They work from the main menu or from inside a single-player game, which is saved and left first.
 
-;; STEAM-NETWORKING: the next paragraph is how joining works today, by address. When the Steam networking is
-;; merged, replace it with: "The joiner presses F10 and joins a Steam friend who is hosting: no addresses."
-To join, write the host's address (and :port if not 47800) on the first line of multiplayer-join.txt in
-Delver's folder, beside delver.jar. The host's PC must be reachable on TCP port 47800 (same network, a
-forwarded port, or a virtual LAN).
+To find each other you need to be Steam friends, both with Steam running. The host presses F9; the joiner
+presses F10 and joins the friend who is hosting: no addresses, no ports. The host can also press F8 twice
+to send a Steam invite to the friends who are online. Only Steam friends can join each other.
+
+Without Steam, or on a LAN: write the host's address (and :port if not 47800) on the first line of
+multiplayer-join.txt in Delver's folder, beside delver.jar. An address there is used in place of Steam.
+
+If joining fails, send us multiplayer-log.txt and modloader-log.txt from Delver's folder.
 
 A new player can join until the party goes below the camp; someone who was in the run can rejoin any time.
 

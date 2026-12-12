@@ -5,7 +5,7 @@
 
 Two-player co-op for Delver: you and a friend in the same dungeon, in the same run.
 
-[b]An early test release.[/b] Everything works with two games on one PC; it has not yet been played much by two people over the internet. Two players only, and [b]both of you need this mod[/b] (subscribe and set it up, below). Expect rough edges, and tell us what breaks.
+[b]An early test release.[/b] Everything works with two games on one PC; it has not yet been played by two people over the internet. Two players only, and [b]both of you need this mod[/b] (subscribe and set it up, below). Expect rough edges, and tell us what breaks.
 
 [h2]What you get[/h2]
 [list]
@@ -37,15 +37,14 @@ That line is for Steam's usual folder. If Delver is in another Steam library (sa
 [tr][td][b]F9[/b][/td][td]Host the co-op run: go on with it if one is saved, otherwise start one with a new character.[/td][/tr]
 [tr][td][b]Shift+F9[/b][/td][td]Host a new co-op run. The saved one is moved aside (to save\coop-old-<date>), not deleted.[/td][/tr]
 [tr][td][b]F10[/b][/td][td]Join the host's co-op run.[/td][/tr]
+[tr][td][b]F8[/b][/td][td]Host: press twice to invite your online Steam friends.[/td][/tr]
 [tr][td][b]F11[/b][/td][td]Leave (joiner), or end the session and save the run (host). Both go back to the main menu.[/td][/tr]
 [/table]
 They work from the main menu, or from inside a single-player game, which is saved and left first, as Quit does.
 
-;; STEAM-NETWORKING: the next paragraph (from "[b]Finding each other") is how joining works today, by address.
-;; When the Steam networking is merged, replace it with something like:
-;;   [b]Finding each other:[/b] the host presses F9; the joiner presses F10 and joins a Steam friend who is hosting. No addresses, no ports.
-;; and change "plain TCP socket" in the known limits below to match.
-[b]Finding each other:[/b] the joiner writes the host's address (an IP address or name, and [i]:port[/i] if not 47800) on the first line of a text file called [i]multiplayer-join.txt[/i] in Delver's folder, beside delver.jar. The host's PC must be reachable on TCP port 47800: on the same network, through a forwarded port on the host's router, or over a virtual LAN.
+[b]Finding each other:[/b] you need to be Steam friends, both with Steam running. The host presses F9. The joiner presses F10 and joins the friend who is hosting: no addresses, no ports. The host can also press F8 twice to send a Steam invite to the friends who are online; accepting it joins too. Only your Steam friends can join your run, and you only join a friend's.
+
+[b]Without Steam, or on a LAN:[/b] the joiner writes the host's address (and [i]:port[/i] if not 47800) on the first line of [i]multiplayer-join.txt[/i] in Delver's folder, beside delver.jar. An address there is used in place of Steam.
 
 [b]A new player can join[/b] until the party goes below the camp; someone who was in the run can rejoin at any time and appears beside the host.
 
@@ -55,8 +54,7 @@ Code mods are not sandboxed: with the code mod loader in, every mod you switch o
 [h2]Known limits[/h2]
 [list]
 [*]Two players only. Windows only (the setup line uses the Java that comes with Delver on Windows).
-;; STEAM-NETWORKING: the next line goes or changes when joining through Steam is in.
-[*]The connection is a plain TCP socket to the host's address (port 47800).
+[*]Joining through Steam has been tested on one PC only so far; a first try between two PCs may fail. If it does, send us [i]multiplayer-log.txt[/i] and [i]modloader-log.txt[/i] from Delver's folder.
 [*]Arrows, thrown items and bombs in flight aren't shared until they land (lit bombs not at all). The joiner doesn't see monsters' missiles or their status effects, and doesn't feel knockback.
 [*]A teleport trap moves only the host. Sounds of gates and buttons play only for the host.
 [*]The other player is drawn as a thief with no name, facing or animation.

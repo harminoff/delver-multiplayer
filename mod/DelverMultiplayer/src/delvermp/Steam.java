@@ -370,7 +370,15 @@ final class Steam {
         requests.clear();
     }
 
-    /** Host: invites to the lobby the Steam friends who are online. In a test it only says whom it would invite. */
+    /** When F8 was last pressed without sending, and how long a second press counts as the go-ahead. */
+    private long inviteAsked;
+    private static final long INVITE_CONFIRM = 10000L;
+
+    /**
+     * Host: invites to the lobby the Steam friends who are online, on the second press of two (the jar's Steam
+     * library cannot tell who is playing Delver, so everyone online would get one). In a test it only says whom
+     * it would invite.
+     */
     void invite() {
         if (!ready) {
             main.tell("Steam is not running: nobody to invite");
@@ -405,6 +413,14 @@ final class Steam {
             main.tell("Test: would invite " + online.size() + " online friend(s); nothing sent");
             return;
         }
+        // Invites go to every online friend, so one press only says who; a second press soon after sends.
+        long now = System.currentTimeMillis();
+        if (now - inviteAsked > INVITE_CONFIRM) {
+            inviteAsked = now;
+            main.tell("Press F8 again to invite " + online.size() + " online Steam friend(s): " + join(names, 4));
+            return;
+        }
+        inviteAsked = 0L;
         int sent = 0;
         for (SteamID friend : online) {
             if (matchmaking.inviteUserToLobby(hosted, friend)) sent++;

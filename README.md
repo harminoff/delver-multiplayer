@@ -58,14 +58,32 @@ The rules it is being built towards are in [RULES.md](RULES.md).
   level change or on leaving. If the host's game crashes, an item the joiner took since then exists twice.
 - Each game loads what the other sends (levels, items, characters) with the game's own loaders, which were
   not written to be safe against a hostile sender. Play with people you trust.
-- Two players only. The connection is a plain TCP socket (port 47800): same PC, LAN, or a forwarded port.
-  Steam lobbies and Steam P2P are in the game's jar and are the plan, behind `Link`.
+- Two players only.
+- Joining through Steam has not yet been played between two PCs. One Steam account cannot be both players,
+  so on this PC only lobby creation and the stand-in for Steam's packets could be tested (see "Found along
+  the way").
+- A stranger who finds the public lobby can enter it and hold the second place until they leave. The host
+  never connects to them.
 
-## Needs a code mod loader
+## Getting it (Steam Workshop)
 
-Delver 1.08 only loads data, art and shaders from mods. This mod is Java, so the game needs the code mod
-loader from the Delver HD project (`tools\install-loader.ps1` there, or the Delver HD app's Setup page). Without
-the loader the mod does nothing.
+Subscribe to Delver Multiplayer on the Steam Workshop, then put this line in Steam > Delver > Properties >
+Launch Options (with the item's id; another Steam library goes in place of `C:\Program Files (x86)\Steam`
+in both places):
+
+    "C:\Program Files (x86)\Steam\steamapps\common\Delver\jre-x64-windows\bin\javaw.exe" -jar "C:\Program Files (x86)\Steam\steamapps\workshop\content\249630\<id>\setup\DelverMultiplayerSetup.jar" launch %command%
+
+Delver 1.08 loads only data, art and shaders from mods. This mod is Java, so it needs the code mod loader
+from the Delver HD project (two classes added to `delver.jar`). The line runs the mod's setup on the game's
+own Java each time Delver starts. The setup puts the loader in if it is missing, and again after a Delver
+update, keeping the untouched jar as `delver.jar.original`; then it starts the game and writes what it did
+to `multiplayer-setup-log.txt`. A player who already uses Delver HD's launch line needs nothing more.
+`check` says what the setup would do and `uninstall` puts the original jar back. The setup's source is in
+`setup\`; the loader there is a copy of Delver HD's and must stay identical (see `setup\loader\FROM.txt`).
+
+To put it on the Workshop: `tools\package-workshop.ps1` makes and checks `dist\Workshop\DelverMultiplayer`,
+and `tools\upload-workshop.ps1` uploads it (see `workshop\UPLOAD.md`). `tools\workshop\test-setup.ps1`
+tests the setup against a stand-in Steam library in `test\steamlib`.
 
 ## Build and install
 
@@ -80,14 +98,27 @@ copies the mod into the game's `mods` folder. `-InstallTo <folder>` installs int
 |-----|---|
 | F9 | host the co-op run: continue it if one is saved, otherwise start one with a new character |
 | Shift+F9 | host a new co-op run; the saved one is moved to `save\coop-old-<date>`, not deleted |
-| F10 | join the host's co-op run |
+| F10 | join: a Steam friend who is hosting, or the address in `multiplayer-join.txt` |
+| F8 | host: press twice to send a Steam invite to the friends who are online |
 | F11 | joiner: leave. Host: end the session and save the run. Both go back to the main menu |
 
 All of them work from the main menu or from inside a single-player game, which the game first saves and
 leaves as it does on Quit.
 
-The joiner connects to the address on the first line of `multiplayer-join.txt` beside `delver.jar`
-(`host` or `host:port`), or to this PC when there is no such file.
+### Finding each other
+
+- **Over Steam.** With Steam running, F9 also opens a Steam lobby for the run. A Steam friend presses F10
+  to find and join it: no addresses, no port forwarding. If several friends are hosting, F10 joins the
+  newest and names the others; F11 then F10 tries the next. Accepting the host's invite (F8), or Join Game
+  on the host in Steam's friends list, joins too.
+- **By address.** If `multiplayer-join.txt` beside `delver.jar` has an address on its first line (`host` or
+  `host:port`), F10 connects there by socket in place of Steam. The host always listens on port 47800 as
+  well, for LAN play or a forwarded port.
+- **Who may connect over Steam.** The host connects only to a Steam friend who is a member of its lobby.
+  The joiner joins only a friend's lobby and talks only to its owner. Packets from anyone else are dropped
+  unread.
+- Everything the mod does is written to `multiplayer-log.txt` beside `delver.jar` (the run before it is
+  kept as `multiplayer-log-previous.txt`). Send it, with `modloader-log.txt`, when something fails.
 
 ### Co-op runs
 
@@ -100,8 +131,9 @@ The joiner connects to the address on the first line of `multiplayer-join.txt` b
   anyway, and on leaving. A player who drops out keeps what the host last received.
 - A player who was in the run can rejoin at any time and appears beside the host. A new player can join
   until the party goes below the camp; after that the host refuses, and the joiner is told why.
-- Each game knows itself by a random id and a name in `multiplayer-id.txt` beside `delver.jar` (the name on
-  the second line can be changed). A Steam id is to replace it.
+- Over Steam a player is their SteamID and is named by their Steam name. Without Steam, a game knows itself
+  by a random id and a name in `multiplayer-id.txt` beside `delver.jar`. A player recorded in a run under
+  the file id is recognised and carried over to their Steam id.
 - When the host stops, quits or closes the window, the run is saved and the joiner goes back to the menu.
   When the joiner drops, the host keeps playing and keeps listening.
 - When everyone is down the run is over, and the game deletes the co-op save as it deletes any slot on
@@ -156,7 +188,9 @@ them, and one swapped underneath it hangs with its window open.
 
 ## How the code is laid out
 
-`Main` owns the connection (`Link`), the shared level and the other player's position. `Session` owns the
+`Main` owns the connection (`Link`), the shared level and the other player's position. A `Link` carries
+messages and is either a `SocketLink` or a `PacketLink` over a `Carrier` of packets: `SteamCarrier` (Steam
+P2P; `Steam` holds the lobby, the search, invites and who is let in) or `StandInCarrier` (tests). `Session` owns the
 co-op run: the keys, who hosts and who may join, which save each game plays, and the joiner's character
 (with `CoopSave` for where it all lives on disk, `SaveGuard` for every file operation, `Characters` for a
 character as the game saves one, and `Identity` for who a game is). Everything else is a
@@ -263,6 +297,33 @@ both games know a level's entities by) and `EntityBytes` (one entity as the game
   - From the agent's own runs, not repeated on the combined mod: F9 and F10 from inside a single-player
     game (that slot was saved once, on leaving, and never again), a win, the host's F11, and going on
     after everyone is down.
+- The Steam library in the game's jar is steamworks4j 1.6.0 (2016): lobbies, the friends list and the
+  older P2P calls, but no overlay invite dialog and no way to tell which friends are playing Delver.
+- A level is 0.8 to 2 MB as the game saves it and about a ninth of that deflated, in a few milliseconds.
+  Over packets, large messages are sent deflated, in packets of at most 64 KB.
+- One Steam account cannot test Steam play with itself. A second game on the same account found the first
+  one's lobby in a search and entered it (the member count stayed 1), and the join began; then each packet
+  sent to one's own SteamID arrived in only one of the two games, not predictably which, and the connection
+  broke.
+- With Steam on, the game is told of every subscribed Workshop mod. Test games with Steam on switch them all
+  off in the test copy's mod list first, stand still, and never send an invite.
+- Tests of the Steam transport on the combined mod, 2026-12-12:
+  - Over the socket: the fight test.
+  - Over the stand-in for Steam's packets (64 KB packets, a fifth of all sends refused): the loot run to
+    Dungeon 2, then the run continued and the joiner's character back; 6.6 MB of messages went as 1.2 MB of
+    packets, 749 sends refused and sent again.
+  - Over the stand-in: stairs, downed and revive; and the joiner's process killed, which the host noticed
+    at once, keeping the character.
+  - With real Steam, one game standing still: Steam started, the friends list was read, a lobby was made
+    with its data and left when the session ended; no Workshop mod was in use and no invite was sent.
+  - From the agent's own runs, not repeated: a peer that goes silent (given up after 30 seconds), and a
+    stranger's packets dropped unread.
+  - Not proven until two people try it: a P2P session between two SteamIDs, the friend-and-member check
+    against a real second player, invites and Join Game, starting the game from an invite, and how fast
+    Steam's relay is.
+- The Workshop setup was tested against a stand-in Steam library (16 cases: install, repair after an
+  update, uninstall, a locked or read-only jar, a jar Delver HD patched). A real start from Steam's launch
+  options has not been tried with this mod's line.
 - Not tested: picking up by mouse click; drops other than the Drop key; spikes and falling floors against
   the joiner; the party going through a warp together; a real keyboard on the co-op keys; a window closed
   by its close button; a win by carrying the orb out; two PCs with real network delay; and how a downed

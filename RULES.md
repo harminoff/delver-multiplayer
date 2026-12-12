@@ -70,6 +70,18 @@ game does, not at the camp.
 - **Fresh characters** needs a save location of its own. The game's saves are numbered folders, so a co-op
   run can use a number outside the three slots.
 
+## Connecting (built)
+
+- Messages go over a socket (an address, or a LAN) or over Steam P2P to a Steam friend in the host's lobby.
+  Both carry the same messages.
+- Over Steam the host connects only to a Steam friend who is a member of its lobby. The joiner joins only a
+  friend's lobby and talks only to its owner. Anything from anyone else is dropped unread.
+- The lobby holds two players. It can't be joined while the party is full, and is closed when the host's
+  session ends.
+- A player is gone when Steam says the connection failed, 3 seconds after they leave the lobby, or after 30
+  seconds with nothing from them. Their character stays in the run as last kept.
+- Over Steam a player is their SteamID, named by their Steam name.
+
 ## Build order
 
 1. Spike: the host's monsters notice and attack a second player. Done 2026-12-12; it works (see "Found along
@@ -80,4 +92,4 @@ game does, not at the camp.
 4. Stairs rule. Done 2026-12-12.
 5. Downed and revive. Done 2026-12-12.
 6. Co-op save, fresh characters, continue a run. Done 2026-12-12.
-7. Steam lobbies and P2P in place of the socket.
+7. Steam lobbies and P2P beside the socket. Built 2026-12-12; not yet played between two PCs.
