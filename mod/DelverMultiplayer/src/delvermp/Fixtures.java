@@ -806,6 +806,8 @@ final class Fixtures extends Feature {
                 continue;
             }
             if (all) {
+                // A hit here not yet passed on is not a disagreement: pass it on first.
+                if (kind == DOOR || kind == BREAKABLE) settle(number, entity, s);
                 // Before taking the new word: does this game show what the host last said?
                 String wrong = disagreement(entity, s);
                 if (wrong != null) {

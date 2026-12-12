@@ -35,7 +35,10 @@ import com.interrupt.dungeoneer.tiles.Tile;
  *   smash=T[:T]     at each time, stand at this game's crate (host: the first breakable by number with
  *                   room beside it; joiner: the second) and swing at it (holding the attack key) until it
  *                   breaks, five swings at most; then, if it still stands, hit it directly
- *   plate=T         at T, stand on the level's first pressure plate (a Mover set off by touch) for five seconds
+ *   lock            host: when the clock starts, lock the joiner's door (one that takes a key)
+ *   key=T           at T, give this player a key (as a key found in a level would)
+ *   plate=T         at T, stand on the level's first pressure plate (a touch-started Mover that springs back) for
+ *                   five seconds
  *   fixlog          every two seconds, log the doors, button, gate and crates the test watches (on with
  *                   any of the above)
  */
@@ -45,10 +48,12 @@ final class FixturesTest {
 
     private final Fixtures fixtures;
     private final float[] openAt = times("opendoor"), pressAt = times("press"), smashAt = times("smash");
-    private final float trapAt = time("plate");
+    private final float trapAt = time("plate"), keyAt = time("key");
+    private final boolean lock = Dev.has("lock");
+    private boolean keyed, locked;
     private final float watchAt = time("watchdoor");
     private final boolean gate = Dev.has("gate");
-    private final boolean on = Dev.has("fixlog") || trapAt >= 0f || openAt.length > 0 || pressAt.length > 0 || smashAt.length > 0 || watchAt >= 0f || gate;
+    private final boolean on = Dev.has("fixlog") || lock || keyAt >= 0f || trapAt >= 0f || openAt.length > 0 || pressAt.length > 0 || smashAt.length > 0 || watchAt >= 0f || gate;
 
     private Level level;
     private int dungeons;
@@ -86,6 +91,8 @@ final class FixturesTest {
         watchUntil = -1f;
         trapped = false;
         trapUntil = -1f;
+        keyed = false;
+        locked = false;
         target = null;
         hostDoor = joinDoor = hostCrate = joinCrate = button = gateMover = plate = 0;
         if (inDungeon(level)) dungeons++;
@@ -111,7 +118,8 @@ final class FixturesTest {
             if (entity instanceof Breakable && crateCount < 2 && crateSpot(game.level, entity, shownHp(entity)) != null
                     && (crateCount == 0 || far(entity, fixtures.ids.get(crates[0])))) crates[crateCount++] = number;
             if (entity instanceof ButtonModel && button == 0) button = number;
-            if (entity instanceof Mover && plate == 0 && (((Mover) entity).moverMode == Mover.MoverStartMode.ON_ANY_TOUCH
+            if (entity instanceof Mover && plate == 0 && ((Mover) entity).moverEndMode == Mover.MoverEndMode.PRESSURE
+                    && (((Mover) entity).moverMode == Mover.MoverStartMode.ON_ANY_TOUCH
                     || ((Mover) entity).moverMode == Mover.MoverStartMode.ON_PLAYER_TOUCH)) plate = number;
         }
         hostDoor = doors[0];
@@ -241,6 +249,20 @@ final class FixturesTest {
         boolean host = main().hosting();
         if (button == 0 || gateMover == 0) findGate();
 
+        if (host && lock && !locked) {
+            locked = true;
+            Door door = door(joinDoor);
+            if (door != null) {
+                door.isLocked = true;
+                door.takesKey = true;
+                Main.log("fixtures test: locked the joiner's door " + joinDoor + " (it takes a key)");
+            }
+        }
+        if (!keyed && keyAt >= 0f && clock >= keyAt) {
+            keyed = true;
+            game.player.keys++;
+            Main.log("fixtures test: gave this player a key; " + game.player.keys + " now");
+        }
         if (target != null) {
             act(game);
         } else if (opened < openAt.length && clock >= openAt[opened]) {
