@@ -108,6 +108,8 @@ public final class Main implements Runnable {
     private float sendClock;
     private int failures;
     private boolean closingWatched, modsLogged;
+    /** The game is closing (Steam stops right after): a last word is waited for. */
+    static volatile boolean closingDown;
 
     @Override
     public void run() {
@@ -453,6 +455,7 @@ public final class Main implements Runnable {
 
             @Override
             public void dispose() {
+                closingDown = true;
                 try {
                     session.closing();
                 } catch (Throwable problem) {

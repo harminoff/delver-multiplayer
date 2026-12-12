@@ -27,8 +27,22 @@ abstract class Carrier {
         }
     }
 
-    /** Peers found gone since last asked, each with why: {peer, why}. Filled on the game's thread. */
-    final ConcurrentLinkedQueue<String[]> gone = new ConcurrentLinkedQueue<String[]>();
+    /** A peer found gone, and from when it counts (a lobby's word waits a moment for the last packets). */
+    static final class Gone {
+        final String peer, why;
+        /** It counts from then; it was said then (a connection made after that is a new one, not gone). */
+        final long from, said;
+
+        Gone(String peer, String why, long from) {
+            this.peer = peer;
+            this.why = why;
+            this.from = from;
+            this.said = PacketLink.now();
+        }
+    }
+
+    /** Peers found gone since last asked. */
+    final ConcurrentLinkedQueue<Gone> gone = new ConcurrentLinkedQueue<Gone>();
 
     /** "over Steam", "over the test stand-in". */
     abstract String name();
@@ -56,7 +70,15 @@ abstract class Carrier {
     }
 
     void lost(String peer, String why) {
-        gone.add(new String[] {peer, why});
+        gone.add(new Gone(peer, why, 0L));
+    }
+
+    /**
+     * The peer is gone by some word other than the packets themselves (a lobby saying they left): it counts only
+     * after this long, so that what they sent before leaving, already on its way, is read first.
+     */
+    void lostLater(String peer, String why, long millis) {
+        gone.add(new Gone(peer, why, PacketLink.now() + millis));
     }
 
     /** Once a frame, before packets are read. */

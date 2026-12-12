@@ -374,7 +374,7 @@ final class Session {
             } catch (IOException impossible) {
                 throw new IllegalStateException(impossible);
             }
-            main.tell("Connected " + link.carrierName() + "; asking the host to join its run");
+            main.tell(link instanceof SocketLink ? "Connected; asking the host to join its run" : "Asking the host " + link.carrierName() + " to let you join its run");
             return;
         }
         if (state != State.HOSTING) {
@@ -505,6 +505,7 @@ final class Session {
                 asking.close();
                 asking = null;
                 state = State.IDLE;
+                main.leave();
                 return;
             }
             if (message.type == Link.WELCOME) {
@@ -517,6 +518,7 @@ final class Session {
             asking.close();
             asking = null;
             state = State.IDLE;
+            main.leave();
         }
     }
 
@@ -539,6 +541,7 @@ final class Session {
             asking.close();
             asking = null;
             state = State.IDLE;
+            main.leave();
             return;
         }
         Game current = Game.instance;
@@ -548,6 +551,7 @@ final class Session {
             asking.close();
             asking = null;
             state = State.IDLE;
+            main.leave();
             return;
         }
         if (!CoopSave.prepareScratch(character, tutorial)) {
@@ -556,6 +560,7 @@ final class Session {
             asking.finish(500);
             asking = null;
             state = State.IDLE;
+            main.leave();
             return;
         }
         Main.log("welcomed by " + host + (character != null ? "; my character from the run: " + Characters.describe(Characters.read(character)) : "; with a new character"));

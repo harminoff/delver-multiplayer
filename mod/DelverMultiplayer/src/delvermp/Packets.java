@@ -70,7 +70,8 @@ final class Packets {
             Map.Entry<PacketLink, Long> entry = it.next();
             PacketLink link = entry.getKey();
             link.flush();
-            if (link.drained() || now - entry.getValue() > DRAIN) {
+            // Done once its last packets are with the carrier and the other side has said so (or is gone).
+            if ((link.drained() && link.settled()) || now - entry.getValue() > DRAIN) {
                 it.remove();
                 if (!links.containsKey(link.peer) && !drainingPeer(link.peer)) carrier.forget(link.peer);
             }
@@ -90,10 +91,17 @@ final class Packets {
     }
 
     private void read() {
-        for (String[] gone; (gone = carrier.gone.poll()) != null;) {
-            PacketLink link = links.get(gone[0]);
-            if (link != null) link.lose(gone[1]);
+        long now = PacketLink.now();
+        List<Carrier.Gone> later = new ArrayList<Carrier.Gone>();
+        for (Carrier.Gone gone; (gone = carrier.gone.poll()) != null;) {
+            if (gone.from > now) {
+                later.add(gone);
+                continue;
+            }
+            PacketLink link = links.get(gone.peer);
+            if (link != null && link.opened <= gone.said) link.lose(gone.why);
         }
+        carrier.gone.addAll(later);
         for (int i = 0; i < 100000; i++) {
             Carrier.Packet packet = carrier.receive();
             if (packet == null) return;
@@ -103,13 +111,14 @@ final class Packets {
 
     private void route(Carrier.Packet packet) {
         PacketLink link = links.get(packet.from);
-        boolean opens = packet.length >= PacketLink.HEADER && packet.bytes[0] == Link.PACKET_OPEN && PacketLink.getInt(packet.bytes, 1) == 0;
-        if (opens && link != null && link.expectSeq > 0) {
-            // The other game started a new connection (it was restarted, or left and came back before this one noticed).
-            link.lose("The other game connected again");
-            link = null;
-        }
-        if (link == null && opens) {
+        if (link == null) {
+            // The last packets of a connection this game had (its CLOSED, say) go to it.
+            PacketLink closing = drainingLink(packet.from);
+            if (closing != null && !opens(packet)) {
+                closing.received(packet.bytes, packet.length);
+                return;
+            }
+            // Anyone else is let in, or not, before anything they sent is looked at.
             if (!accepting) {
                 drop(packet.from, "this game is not hosting");
                 return;
@@ -118,24 +127,49 @@ final class Packets {
                 drop(packet.from, "not let in");
                 return;
             }
-            link = new PacketLink(this, carrier, packet.from);
-            links.put(packet.from, link);
-            Main.log("a connection " + carrier.name() + " from " + carrier.describe(packet.from));
-            arrivals.arrived(link);
-        }
-        if (link == null) {
-            // The last packets of a connection already closed, or someone this game does not talk to.
-            if (!drainingPeer(packet.from)) drop(packet.from, "no connection with them");
-            return;
+            if (!opens(packet)) {
+                drop(packet.from, "no connection with them");
+                return;
+            }
+            link = start(packet.from);
+        } else if (opens(packet) && link.expectSeq > 0) {
+            // The other game started a new connection (it was restarted, or left and came back before this one noticed).
+            link.lose("The other game connected again");
+            if (!accepting || !carrier.welcome(packet.from)) {
+                drop(packet.from, "a new connection, not let in");
+                return;
+            }
+            link = start(packet.from);
         }
         link.received(packet.bytes, packet.length);
     }
 
+    private static boolean opens(Carrier.Packet packet) {
+        return packet.length >= PacketLink.HEADER && packet.bytes[0] == Link.PACKET_OPEN && PacketLink.getInt(packet.bytes, 1) == 0;
+    }
+
+    private PacketLink start(String peer) {
+        PacketLink link = new PacketLink(this, carrier, peer);
+        links.put(peer, link);
+        Main.log("a connection " + carrier.name() + " from " + carrier.describe(peer));
+        arrivals.arrived(link);
+        return link;
+    }
+
     private boolean drainingPeer(String peer) {
-        for (PacketLink link : draining.keySet()) {
-            if (link.peer.equals(peer)) return true;
+        return drainingLink(peer) != null;
+    }
+
+    private PacketLink drainingLink(String peer) {
+        PacketLink newest = null;
+        long when = Long.MIN_VALUE;
+        for (Map.Entry<PacketLink, Long> entry : draining.entrySet()) {
+            if (entry.getKey().peer.equals(peer) && entry.getValue() >= when) {
+                newest = entry.getKey();
+                when = entry.getValue();
+            }
         }
-        return false;
+        return newest;
     }
 
     private void drop(String peer, String why) {

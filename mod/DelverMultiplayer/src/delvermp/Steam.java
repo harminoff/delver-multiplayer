@@ -42,6 +42,8 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 final class Steam {
     private static final String MOD_KEY = "mod", MOD = "delvermp", PROTOCOL_KEY = "protocol", HOST_KEY = "host", OWNER_KEY = "owner",
             SINCE_KEY = "since";
+    /** A member who left the lobby counts as gone this long after, so their last packets are read first. */
+    private static final long LEFT_GRACE = 3000;
     private static final long SEARCH_TIMEOUT = 20000, ENTER_TIMEOUT = 20000, REQUEST_PATIENCE = 15000, CREATE_TIMEOUT = 20000;
 
     /** Set once Steam is up, for Identity (read from any thread). */
@@ -268,7 +270,7 @@ final class Steam {
         partyFull = false;
         SteamMatchmaking.LobbyType type = lobbyType();
         matchmaking.createLobby(type, 2);
-        Main.log("asked Steam for a " + type + " lobby for two");
+        Main.log("asked Steam for a lobby for two (type " + type + ")");
     }
 
     private static SteamMatchmaking.LobbyType lobbyType() {
@@ -575,10 +577,10 @@ final class Steam {
         boolean gone = change != SteamMatchmaking.ChatMemberStateChange.Entered;
         if (hosted != null && hosted.equals(lobby)) {
             Main.log("Steam lobby: " + nameOf(who) + " (" + who + ") " + change + (gone ? "" : isFriend(who) ? ", a friend" : ", NOT a friend: will not be let in"));
-            if (gone && carrier != null) carrier.lost(SteamCarrier.peer(who), "The other player left the Steam lobby");
+            if (gone && carrier != null) carrier.lostLater(SteamCarrier.peer(who), "The other player left the Steam lobby", LEFT_GRACE);
         } else if (joined != null && joined.equals(lobby)) {
             Main.log("Steam lobby: " + nameOf(who) + " (" + who + ") " + change);
-            if (gone && who == joinedOwner && carrier != null) carrier.lost(SteamCarrier.peer(who), "The host left the Steam lobby");
+            if (gone && who == joinedOwner && carrier != null) carrier.lostLater(SteamCarrier.peer(who), "The host left the Steam lobby", LEFT_GRACE);
         }
     }
 

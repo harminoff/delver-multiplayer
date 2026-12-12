@@ -51,6 +51,7 @@ final class StandInCarrier extends Carrier {
     private final ConcurrentLinkedQueue<Packet> inbox = new ConcurrentLinkedQueue<Packet>();
     private ServerSocket server;
     private boolean quiet;
+    private final java.util.Set<String> refusedPeers = new java.util.HashSet<String>();
     private long quietDropped;
 
     static boolean wanted() {
@@ -292,7 +293,7 @@ final class StandInCarrier extends Carrier {
         for (String one : allowed) {
             if (one.equals(peer)) return true;
         }
-        Main.log("stand-in: " + peer + " is not on the allow list; its packets are dropped unread");
+        if (refusedPeers.add(peer)) Main.log("stand-in: " + peer + " is not on the allow list; its packets are dropped unread");
         return false;
     }
 

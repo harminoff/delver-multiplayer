@@ -47,8 +47,9 @@ final class PacketLink extends Link {
     private final ConcurrentLinkedQueue<Message> received = new ConcurrentLinkedQueue<Message>();
     private boolean open = true;
     private String why;
-    private long lastHeard, lastSent, opened;
-    private boolean warnedSilent, closeSent, closeAnswered;
+    private long lastHeard, lastSent;
+    final long opened;
+    private boolean warnedSilent, closeSent, closeAnswered, closeReceived;
 
     // The message being read: its 6 header bytes, then its body.
     private final byte[] head = new byte[6];
@@ -64,7 +65,8 @@ final class PacketLink extends Link {
         this.hub = hub;
         this.carrier = carrier;
         this.peer = peer;
-        opened = lastHeard = lastSent = now();
+        opened = now();
+        lastHeard = lastSent = opened;
         control(PACKET_OPEN);
     }
 
@@ -225,10 +227,11 @@ final class PacketLink extends Link {
             case PACKET_ALIVE:
                 break;
             case PACKET_CLOSE:
-                // Everything sent before it has been read. Answer, so the other side's finish() knows, and close.
+                // Everything sent before it has been read. Answer, so the other side knows, and close.
+                closeReceived = true;
+                control(PACKET_CLOSED);
+                flush();
                 if (open) {
-                    control(PACKET_CLOSED);
-                    flush();
                     open = false;
                     note("closed by the other game");
                     hub.closed(this);
@@ -328,8 +331,22 @@ final class PacketLink extends Link {
         return open;
     }
 
+    /** Closed, and nothing more to wait for from the other side: it confirmed, closed too, or is gone. */
+    boolean settled() {
+        return !open && (closeAnswered || closeReceived || why != null);
+    }
+
+    /**
+     * Closes after what is queued. While the game plays on, that is a plain close(): the packets already queued go
+     * first and the link is kept (Packets) until the other side confirms. When the game is closing, and Steam
+     * with it, this waits (at most millis) for the other side to confirm that everything arrived.
+     */
     @Override
     void finish(long millis) {
+        if (open && !Main.closingDown) {
+            close();
+            return;
+        }
         if (open) {
             control(PACKET_CLOSE);
             closeSent = true;

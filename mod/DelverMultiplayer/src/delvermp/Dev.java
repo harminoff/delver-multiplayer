@@ -53,7 +53,8 @@ import com.interrupt.dungeoneer.tiles.Tile;
  *   lobby=TYPE  the hosted lobby's type: private (the default in tests), invisible (found by a search, not
  *               shown to friends), friends, public (the default outside tests)
  * A test game with Steam on must not play: it closes at once if asked for anything but standing still
- * (STEAM_SAFE lists what it may do), so nothing can earn an achievement or a statistic on the Steam account.
+ * (STEAM_SAFE lists what it may do), and its player takes no damage (the game's own godMode), so nothing can
+ * earn an achievement or a statistic on the Steam account, not even a death.
  */
 final class Dev {
     private final Main main;
@@ -212,6 +213,10 @@ final class Dev {
         Game game = Main.playing();
         saveTest.frame(game, main);
         if (game == null) return;
+        if (steamChecked && !game.player.godMode) {
+            game.player.godMode = true;
+            Main.log("test helper: Steam is on, so this player takes no damage (godMode)");
+        }
         if (slot >= 0 && !connected && ++framesPlaying > 60) {
             connected = true;
             pressHostOrJoin("from inside the game in slot " + game.getSaveSlot());
