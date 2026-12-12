@@ -42,6 +42,18 @@ import com.interrupt.dungeoneer.tiles.Tile;
  *   quit=N      close the game N seconds after it starts
  *   small       a 640 by 360 window, so several test games fit on one screen
  *   at=X:Y      where on the screen to put the window
+ *   invite=T    press F8 (the host's Steam invite) T seconds after the game starts; in a test it never sends,
+ *               only logs how many friends it would invite
+ *
+ * The test stand-in for Steam P2P (standin, refuse=P, goquiet=T, nofail, peer=NAME, allow=A+B) is described in
+ * StandInCarrier. With Steam on (a steam_appid.txt in the test copy):
+ *   steamprobe  search for this mod's lobbies once Steam is up, and log every one found
+ *   steamself   count this player's own SteamID as a Steam friend (two test games share one account)
+ *   p2pself     send P2P packets to this player's own SteamID and log where they arrive
+ *   lobby=TYPE  the hosted lobby's type: private (the default in tests), invisible (found by a search, not
+ *               shown to friends), friends, public (the default outside tests)
+ * A test game with Steam on must not play: it closes at once if asked for anything but standing still
+ * (STEAM_SAFE lists what it may do), so nothing can earn an achievement or a statistic on the Steam account.
  */
 final class Dev {
     private final Main main;
@@ -83,6 +95,18 @@ final class Dev {
         }
     }
 
+    /** Options a test game may have with Steam on: none of them plays (see the class comment). */
+    private static final java.util.Set<String> STEAM_SAFE = new java.util.HashSet<String>(java.util.Arrays.asList(
+            "host", "join", "newrun", "small", "at", "quit", "stop", "save", "shot", "invite", "steamprobe", "steamself", "p2pself", "lobby"));
+    private boolean steamChecked;
+    private float inviteAfter = -1f;
+    private boolean invited;
+
+    /** Whether this is a test game at all (DELVERMP_TEST set). */
+    static boolean on() {
+        return !options.isEmpty();
+    }
+
     /** For a feature's own test behaviour: whether DELVERMP_TEST names this option. */
     static boolean has(String option) {
         return options.containsKey(option);
@@ -107,6 +131,7 @@ final class Dev {
             else if (word.startsWith("quit=")) quitAfter = Float.parseFloat(word.substring(5));
             else if (word.startsWith("save=")) saveAfter = Float.parseFloat(word.substring(5));
             else if (word.startsWith("stop=")) stopAfter = Float.parseFloat(word.substring(5));
+            else if (word.startsWith("invite=")) inviteAfter = Float.parseFloat(word.substring(7));
             else if (word.equals("host")) host = true;
             else if (word.equals("join")) join = true;
             else if (word.equals("apart")) apart = true;
@@ -137,6 +162,17 @@ final class Dev {
                 org.lwjgl.opengl.Display.setLocation(Integer.parseInt(at.split(":")[0].trim()), Integer.parseInt(at.split(":")[1].trim()));
             }
         }
+        if (!steamChecked && steamUp()) {
+            steamChecked = true;
+            for (String option : options.keySet()) {
+                if (!STEAM_SAFE.contains(option)) {
+                    Main.log("test helper: Steam is on and \"" + option + "\" would play; closing the game now (a test with Steam on only stands still)");
+                    Gdx.app.exit();
+                    return;
+                }
+            }
+            Main.log("test helper: Steam is on; every option asked for is one that stands still");
+        }
         float delta = Gdx.graphics.getDeltaTime();
         holdKey();
         // Counted in menus and on a game-over screen too, so a test game always closes.
@@ -155,6 +191,11 @@ final class Dev {
             if (com.interrupt.dungeoneer.overlays.OverlayManager.instance != null) com.interrupt.dungeoneer.overlays.OverlayManager.instance.clear();
             GameApplication.ShowMainMenuScreen();
             return;
+        }
+        if (!invited && inviteAfter > 0f && runClock > inviteAfter) {
+            invited = true;
+            Main.log("test helper: pressing F8");
+            press(Input.Keys.F8, false);
         }
         if (!stopped && stopAfter > 0f && runClock > stopAfter) {
             stopped = true;
@@ -230,6 +271,14 @@ final class Dev {
             Main.log("test helper: taking the stairs down");
             GameApplication.ShowLevelChangeScreen(new Stairs(Stairs.StairDirection.down));
             return;
+        }
+    }
+
+    private static boolean steamUp() {
+        try {
+            return com.codedisaster.steamworks.SteamAPI.isSteamRunning();
+        } catch (Throwable notThere) {
+            return false;
         }
     }
 

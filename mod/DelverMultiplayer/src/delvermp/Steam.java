@@ -1,0 +1,785 @@
+package delvermp;
+
+import com.codedisaster.steamworks.SteamAPI;
+import com.codedisaster.steamworks.SteamAuth;
+import com.codedisaster.steamworks.SteamFriends;
+import com.codedisaster.steamworks.SteamFriendsCallback;
+import com.codedisaster.steamworks.SteamID;
+import com.codedisaster.steamworks.SteamMatchmaking;
+import com.codedisaster.steamworks.SteamMatchmakingCallback;
+import com.codedisaster.steamworks.SteamNetworking;
+import com.codedisaster.steamworks.SteamNetworkingCallback;
+import com.codedisaster.steamworks.SteamResult;
+import com.codedisaster.steamworks.SteamUser;
+import com.codedisaster.steamworks.SteamUserCallback;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentLinkedQueue;
+
+/**
+ * Steam lobbies, friends and the P2P carrier: every use of Steam in the mod is here or in SteamCarrier, and all of
+ * it on the game's thread. The game starts Steam itself (when it was started from Steam, or a steam_appid.txt is
+ * beside it) and runs Steam's callbacks every frame; this class waits until Steam is up, then makes its own
+ * interfaces. Without Steam the mod works as before, by socket.
+ *
+ * Hosting: while a co-op run is hosted, it has a lobby: public (a search finds it), two members at most, its data
+ * saying it is this mod's ("mod" = "delvermp"), the protocol, the host's Steam name and SteamID. It is marked not
+ * joinable while the party is full, and left when the session ends (Main.leave), which the host's game leaving
+ * the run and the game closing both come to.
+ *
+ * Joining: F10 with no address named searches worldwide for this mod's lobbies, keeps those whose host (by the
+ * lobby's data) is this player's Steam friend, and joins one; once in, the lobby's real owner must be that friend,
+ * or it is left. Then a PacketLink goes to the owner and Session's HELLO goes over it. Accepting a friend's invite,
+ * or "Join Game" on a friend in Steam while the game runs, joins that lobby the same way.
+ *
+ * Who may connect: a host accepts a P2P session only from a member of its lobby who is its Steam friend; a joiner
+ * talks only to its lobby's owner. Packets from anyone else are read and dropped (Packets).
+ */
+final class Steam {
+    private static final String MOD_KEY = "mod", MOD = "delvermp", PROTOCOL_KEY = "protocol", HOST_KEY = "host", OWNER_KEY = "owner",
+            SINCE_KEY = "since";
+    private static final long SEARCH_TIMEOUT = 20000, ENTER_TIMEOUT = 20000, REQUEST_PATIENCE = 15000, CREATE_TIMEOUT = 20000;
+
+    /** Set once Steam is up, for Identity (read from any thread). */
+    private static volatile String identityId, identityName;
+
+    private final Main main;
+    private boolean ready, failed;
+    private SteamUser user;
+    private SteamFriends friends;
+    private SteamMatchmaking matchmaking;
+    private SteamNetworking networking;
+    private SteamCarrier carrier;
+    private long me;
+    /** Callbacks, kept for this class's frame. */
+    private final ConcurrentLinkedQueue<Runnable> events = new ConcurrentLinkedQueue<Runnable>();
+
+    // Hosting
+    private enum HostState { NONE, CREATING, READY }
+
+    private HostState hostState = HostState.NONE;
+    private long hostClock;
+    private SteamID hosted;
+    private boolean partyFull;
+    /** P2P sessions asked for by someone not (yet) let in, and since when: they may enter the lobby a moment later. */
+    private final Map<Long, Long> requests = new HashMap<Long, Long>();
+
+    // Joining
+    private enum JoinState { NONE, SEARCHING, ENTERING, IN }
+
+    private JoinState joinState = JoinState.NONE;
+    private long joinClock;
+    private SteamID entering, joined;
+    private long expectedOwner, joinedOwner;
+    /** The host last tried; with several friends hosting, a second F10 after a failure tries another first. */
+    private long lastTried;
+    private long launchLobby;
+
+    // Tests
+    private long probeClock;
+    private int probes;
+    private boolean probedLobbies;
+
+    Steam(Main main) {
+        this.main = main;
+    }
+
+    // Starting
+
+    /** Whether Steam is up and this class has its interfaces. */
+    boolean ready() {
+        return ready;
+    }
+
+    /** This player as an Identity id, once Steam is up; else null. */
+    static String identity() {
+        return identityId;
+    }
+
+    static String identityName() {
+        return identityName;
+    }
+
+    static String identityOf(long steamId) {
+        return "steam-" + steamId;
+    }
+
+    SteamCarrier carrier() {
+        return carrier;
+    }
+
+    /** Every frame, at its start. */
+    void frame() {
+        if (!ready && !failed) start();
+        if (!ready) return;
+        for (Runnable event; (event = events.poll()) != null;) {
+            try {
+                event.run();
+            } catch (Throwable problem) {
+                Main.log("a Steam event failed: " + problem);
+                problem.printStackTrace();
+            }
+        }
+        long now = PacketLink.now();
+        if (hostState == HostState.CREATING && now - hostClock > CREATE_TIMEOUT) {
+            hostState = HostState.NONE;
+            main.tell("Steam did not make a lobby: friends can't find this run on Steam (F9 tries again)");
+        }
+        if (joinState == JoinState.SEARCHING && now - joinClock > SEARCH_TIMEOUT) failJoin("Steam did not answer the search for friends' runs");
+        if (joinState == JoinState.ENTERING && now - joinClock > ENTER_TIMEOUT) {
+            leaveLobby(entering);
+            entering = null;
+            failJoin("Steam did not let this game into the host's lobby");
+        }
+        retryRequests(now);
+        if (launchLobby != 0L && main.session.state() == Session.State.IDLE && Session.canAct()) {
+            long lobby = launchLobby;
+            launchLobby = 0L;
+            Main.log("the game was started to join Steam lobby " + lobby + " (+connect_lobby)");
+            main.session.steamJoinRequested(lobby, 0L);
+        }
+        if (Dev.has("p2pself")) probeSelf(now);
+        if (Dev.has("steamprobe") && !probedLobbies) {
+            probedLobbies = true;
+            Main.log("steam probe: searching for this mod's lobbies, worldwide");
+            requestList();
+        }
+    }
+
+    private void start() {
+        try {
+            if (!SteamAPI.isSteamRunning()) return;
+        } catch (Throwable notThere) {
+            failed = true;
+            return;
+        }
+        try {
+            user = new SteamUser(new SteamUserCallback() {
+                @Override
+                public void onValidateAuthTicket(SteamID steamID, SteamAuth.AuthSessionResponse authSessionResponse, SteamID ownerSteamID) {
+                }
+
+                @Override
+                public void onMicroTxnAuthorization(int appID, long orderID, boolean authorized) {
+                }
+            });
+            friends = new SteamFriends(friendsCallback);
+            matchmaking = new SteamMatchmaking(matchmakingCallback);
+            networking = new SteamNetworking(networkingCallback, SteamNetworking.API.Client);
+            networking.allowP2PPacketRelay(true);
+            carrier = new SteamCarrier(this, networking);
+            me = user.getSteamID().getNativeHandle();
+            String name = Identity.cleanName(friends.getPersonaName());
+            identityName = name.isEmpty() ? "Steam player" : name;
+            identityId = identityOf(me);
+            ready = true;
+            int count = friends.getFriendCount(SteamFriends.FriendFlags.Immediate);
+            Main.log("Steam is up: this player is \"" + friends.getPersonaName() + "\" (SteamID " + me + "), with " + count + " Steam friend(s); lobbies and P2P are on");
+            if (Dev.on()) logFriends();
+            launchLobby = launchLobby();
+        } catch (Throwable problem) {
+            failed = true;
+            Main.log("Steam is running but the mod could not use it (" + problem + "); joining and hosting by socket only");
+            problem.printStackTrace();
+        }
+    }
+
+    /** Test runs: what the friends list reads as, without names (counts by state). */
+    private void logFriends() {
+        int count = friends.getFriendCount(SteamFriends.FriendFlags.Immediate);
+        Map<String, Integer> states = new HashMap<String, Integer>();
+        int named = 0;
+        for (int i = 0; i < count; i++) {
+            SteamID friend = friends.getFriendByIndex(i, SteamFriends.FriendFlags.Immediate);
+            SteamFriends.PersonaState state = friends.getFriendPersonaState(friend);
+            String key = String.valueOf(state);
+            states.put(key, states.containsKey(key) ? states.get(key) + 1 : 1);
+            if (friends.getFriendPersonaName(friend) != null && !friends.getFriendPersonaName(friend).isEmpty()) named++;
+            if (friends.getFriendRelationship(friend) != SteamFriends.FriendRelationship.Friend) Main.log("steam: friend " + i + " has relationship " + friends.getFriendRelationship(friend));
+        }
+        Main.log("steam: friends list read: " + count + " friend(s), " + named + " with a name, by state " + states);
+    }
+
+    /** "+connect_lobby ID" on the command line: Steam starts a game that way to join a friend's lobby. */
+    private static long launchLobby() {
+        try {
+            String command = System.getProperty("sun.java.command", "");
+            String[] words = command.split("\\s+");
+            for (int i = 0; i + 1 < words.length; i++) {
+                if (words[i].equalsIgnoreCase("+connect_lobby")) return Long.parseLong(words[i + 1].trim());
+            }
+        } catch (Throwable notThere) {
+            // nothing asked
+        }
+        return 0L;
+    }
+
+    // Names and friends
+
+    String nameOf(long steamId) {
+        if (!ready || steamId == 0L) return "someone";
+        if (steamId == me) return friends.getPersonaName();
+        String name = friends.getFriendPersonaName(SteamID.createFromNativeHandle(steamId));
+        return name == null || name.isEmpty() ? "someone" : name;
+    }
+
+    boolean isFriend(long steamId) {
+        if (!ready || steamId == 0L) return false;
+        // Two test games on one Steam account: this player counts as their own friend, in tests only.
+        if (steamId == me) return Dev.has("steamself");
+        return friends.getFriendRelationship(SteamID.createFromNativeHandle(steamId)) == SteamFriends.FriendRelationship.Friend;
+    }
+
+    private boolean inLobby(SteamID lobby, long steamId) {
+        if (lobby == null) return false;
+        int count = matchmaking.getNumLobbyMembers(lobby);
+        for (int i = 0; i < count; i++) {
+            SteamID member = matchmaking.getLobbyMemberByIndex(lobby, i);
+            if (member != null && member.getNativeHandle() == steamId) return true;
+        }
+        return false;
+    }
+
+    /**
+     * Whether this SteamID may have a P2P connection with this game: for a host, a member of its lobby who is its
+     * Steam friend; for a joiner, the owner of the lobby it is in. Nobody else.
+     */
+    boolean mayConnect(long steamId, boolean opening) {
+        if (steamId == 0L) return false;
+        if (joinState == JoinState.IN && steamId == joinedOwner) return true;
+        if (opening && hostState == HostState.READY && main.packetsAccepting()) {
+            return inLobby(hosted, steamId) && isFriend(steamId);
+        }
+        return false;
+    }
+
+    // Hosting
+
+    /** Makes a lobby for the run being hosted. */
+    void host() {
+        if (!ready) return;
+        leaveHosted();
+        hostState = HostState.CREATING;
+        hostClock = PacketLink.now();
+        partyFull = false;
+        SteamMatchmaking.LobbyType type = lobbyType();
+        matchmaking.createLobby(type, 2);
+        Main.log("asked Steam for a " + type + " lobby for two");
+    }
+
+    private static SteamMatchmaking.LobbyType lobbyType() {
+        String asked = Dev.value("lobby");
+        if (asked == null) return Dev.on() ? SteamMatchmaking.LobbyType.Private : SteamMatchmaking.LobbyType.Public;
+        if (asked.equalsIgnoreCase("invisible")) return SteamMatchmaking.LobbyType.Invisible;
+        if (asked.equalsIgnoreCase("public")) return SteamMatchmaking.LobbyType.Public;
+        if (asked.equalsIgnoreCase("friends")) return SteamMatchmaking.LobbyType.FriendsOnly;
+        return SteamMatchmaking.LobbyType.Private;
+    }
+
+    private void created(SteamResult result, SteamID lobby) {
+        if (hostState != HostState.CREATING) {
+            Main.log("a Steam lobby came after hosting stopped; leaving it");
+            leaveLobby(lobby);
+            return;
+        }
+        if (result != SteamResult.OK || lobby == null || !lobby.isValid()) {
+            hostState = HostState.NONE;
+            main.tell("Steam could not make a lobby (" + result + "): friends can't find this run on Steam (F9 tries again)");
+            return;
+        }
+        hosted = lobby;
+        hostState = HostState.READY;
+        boolean data = matchmaking.setLobbyData(lobby, MOD_KEY, MOD)
+                & matchmaking.setLobbyData(lobby, PROTOCOL_KEY, String.valueOf(Session.PROTOCOL))
+                & matchmaking.setLobbyData(lobby, HOST_KEY, identityName)
+                & matchmaking.setLobbyData(lobby, OWNER_KEY, String.valueOf(me))
+                & matchmaking.setLobbyData(lobby, SINCE_KEY, String.valueOf(System.currentTimeMillis() / 1000L));
+        matchmaking.setLobbyJoinable(lobby, !partyFull);
+        Main.log("Steam lobby " + lobby.getNativeHandle() + " made" + (data ? "" : " (some of its data was NOT set)") + ": mod=" + matchmaking.getLobbyData(lobby, MOD_KEY)
+                + " protocol=" + matchmaking.getLobbyData(lobby, PROTOCOL_KEY) + " host=" + matchmaking.getLobbyData(lobby, HOST_KEY) + " owner="
+                + matchmaking.getLobbyData(lobby, OWNER_KEY) + "; owner by Steam " + idOf(matchmaking.getLobbyOwner(lobby)) + ", members "
+                + matchmaking.getNumLobbyMembers(lobby));
+        main.tell("Steam lobby ready: a Steam friend can join with F10 (F8 invites your online friends)");
+    }
+
+    /** The party is full (a joiner is in) or not: the lobby is joinable only when it is not. */
+    void partyFull(boolean full) {
+        if (partyFull == full) return;
+        partyFull = full;
+        if (hostState == HostState.READY) {
+            matchmaking.setLobbyJoinable(hosted, !full);
+            Main.log("Steam lobby marked " + (full ? "not joinable (the party is full)" : "joinable again"));
+        }
+    }
+
+    private void leaveHosted() {
+        if (hosted != null) {
+            leaveLobby(hosted);
+            Main.log("left the Steam lobby " + hosted.getNativeHandle() + " this game hosted");
+        }
+        hosted = null;
+        hostState = HostState.NONE;
+        requests.clear();
+    }
+
+    boolean hostingLobby() {
+        return hostState == HostState.READY;
+    }
+
+    /** A P2P session asked for: let in now, later (once in the lobby), or never. */
+    private void sessionRequested(long steamId) {
+        if (mayConnect(steamId, true)) {
+            accept(steamId);
+            return;
+        }
+        if (hostState == HostState.READY && isFriend(steamId)) {
+            // Perhaps not in the lobby yet: Steam may tell of the session before the lobby tells of the member.
+            requests.put(steamId, PacketLink.now());
+            Main.log("a P2P session was asked for by " + nameOf(steamId) + " (" + steamId + "), a friend not yet in the lobby; waiting");
+            return;
+        }
+        Main.log("ignored a P2P session asked for by " + steamId + (hostState != HostState.READY ? " (this game is not hosting a lobby)"
+                : isFriend(steamId) ? "" : " (not a Steam friend of this player)"));
+    }
+
+    private void retryRequests(long now) {
+        for (Iterator<Map.Entry<Long, Long>> it = requests.entrySet().iterator(); it.hasNext();) {
+            Map.Entry<Long, Long> request = it.next();
+            if (mayConnect(request.getKey(), true)) {
+                it.remove();
+                accept(request.getKey());
+            } else if (now - request.getValue() > REQUEST_PATIENCE) {
+                it.remove();
+                Main.log("gave up on the P2P session asked for by " + request.getKey() + ": never in the lobby");
+            }
+        }
+    }
+
+    private void accept(long steamId) {
+        boolean done = networking.acceptP2PSessionWithUser(SteamID.createFromNativeHandle(steamId));
+        Main.log("accepted the P2P session asked for by " + nameOf(steamId) + " (" + steamId + "), a lobby member and a friend" + (done ? "" : " (Steam said no)"));
+    }
+
+    void forgetRequests() {
+        requests.clear();
+    }
+
+    /** Host: invites to the lobby the Steam friends who are online. In a test it only says whom it would invite. */
+    void invite() {
+        if (!ready) {
+            main.tell("Steam is not running: nobody to invite");
+            return;
+        }
+        if (hostState != HostState.READY) {
+            main.tell("No Steam lobby to invite to: host the co-op run with F9 first");
+            return;
+        }
+        if (partyFull) {
+            main.tell("The party is full");
+            return;
+        }
+        int count = friends.getFriendCount(SteamFriends.FriendFlags.Immediate);
+        List<SteamID> online = new ArrayList<SteamID>();
+        List<String> names = new ArrayList<String>();
+        for (int i = 0; i < count; i++) {
+            SteamID friend = friends.getFriendByIndex(i, SteamFriends.FriendFlags.Immediate);
+            SteamFriends.PersonaState state = friends.getFriendPersonaState(friend);
+            if (state == SteamFriends.PersonaState.Online || state == SteamFriends.PersonaState.LookingToPlay || state == SteamFriends.PersonaState.LookingToTrade) {
+                online.add(friend);
+                names.add(friends.getFriendPersonaName(friend));
+            }
+        }
+        if (online.isEmpty()) {
+            main.tell("None of your Steam friends is online (away and busy friends are not invited)");
+            return;
+        }
+        if (Dev.on()) {
+            // A test never sends an invite: the call that sends is the one line not run.
+            Main.log("test: would invite " + online.size() + " online Steam friend(s) of " + count + " to lobby " + hosted.getNativeHandle() + " (not sent)");
+            main.tell("Test: would invite " + online.size() + " online friend(s); nothing sent");
+            return;
+        }
+        int sent = 0;
+        for (SteamID friend : online) {
+            if (matchmaking.inviteUserToLobby(hosted, friend)) sent++;
+        }
+        Main.log("invited " + sent + " of " + online.size() + " online Steam friend(s) to lobby " + hosted.getNativeHandle());
+        main.tell("Invited " + sent + " Steam friend(s): " + join(names, 4));
+    }
+
+    // Joining
+
+    /** F10 with no address: looks for a friend's run. */
+    void search() {
+        if (!ready) return;
+        leaveJoined();
+        joinState = JoinState.SEARCHING;
+        joinClock = PacketLink.now();
+        requestList();
+        main.tell("Looking on Steam for a friend's co-op run...");
+    }
+
+    private void requestList() {
+        matchmaking.addRequestLobbyListStringFilter(MOD_KEY, MOD, SteamMatchmaking.LobbyComparison.Equal);
+        matchmaking.addRequestLobbyListDistanceFilter(SteamMatchmaking.LobbyDistanceFilter.Worldwide);
+        matchmaking.addRequestLobbyListResultCountFilter(50);
+        matchmaking.requestLobbyList();
+    }
+
+    private static final class Found {
+        SteamID lobby;
+        long owner, since;
+        String name;
+        int protocol, members;
+    }
+
+    private void listed(int count) {
+        List<Found> all = new ArrayList<Found>();
+        for (int i = 0; i < count; i++) {
+            SteamID lobby = matchmaking.getLobbyByIndex(i);
+            if (lobby == null || !lobby.isValid()) continue;
+            Found found = new Found();
+            found.lobby = lobby;
+            found.owner = parseLong(matchmaking.getLobbyData(lobby, OWNER_KEY));
+            found.since = parseLong(matchmaking.getLobbyData(lobby, SINCE_KEY));
+            found.protocol = (int) parseLong(matchmaking.getLobbyData(lobby, PROTOCOL_KEY));
+            found.members = matchmaking.getNumLobbyMembers(lobby);
+            found.name = nameOf(found.owner);
+            all.add(found);
+        }
+        if (Dev.has("steamprobe")) {
+            for (Found found : all) {
+                Main.log("steam probe: lobby " + found.lobby.getNativeHandle() + " owner " + found.owner + (found.owner == me ? " (this player)" : "")
+                        + ", protocol " + found.protocol + ", members " + found.members + ", since " + found.since + ", host name "
+                        + matchmaking.getLobbyData(found.lobby, HOST_KEY));
+            }
+            Main.log("steam probe: " + count + " lobby(ies) listed");
+        }
+        if (joinState != JoinState.SEARCHING) return;
+        List<Found> friendly = new ArrayList<Found>();
+        for (Found found : all) {
+            if (isFriend(found.owner)) friendly.add(found);
+        }
+        Main.log("Steam lobby search: " + count + " of this mod's lobbies listed, " + friendly.size() + " hosted by a friend");
+        if (friendly.isEmpty()) {
+            failJoin("No Steam friend of yours is hosting a co-op run" + (count > 0 ? " (" + count + " other run(s) found, not friends')" : ""));
+            return;
+        }
+        List<Found> good = new ArrayList<Found>();
+        for (Found found : friendly) {
+            if (found.protocol == Session.PROTOCOL && found.members < 2) good.add(found);
+        }
+        if (good.isEmpty()) {
+            Found one = friendly.get(0);
+            failJoin(one.protocol != Session.PROTOCOL ? one.name + " is hosting with a different version of the multiplayer mod" : one.name + "'s party is full");
+            return;
+        }
+        // The newest first; after a failed try, the host last tried goes last.
+        java.util.Collections.sort(good, new java.util.Comparator<Found>() {
+            @Override
+            public int compare(Found a, Found b) {
+                if ((a.owner == lastTried) != (b.owner == lastTried)) return a.owner == lastTried ? 1 : -1;
+                return Long.compare(b.since, a.since);
+            }
+        });
+        Found chosen = good.get(0);
+        List<String> others = new ArrayList<String>();
+        for (int i = 1; i < good.size(); i++) others.add(good.get(i).name);
+        main.tell("Joining " + chosen.name + "'s run on Steam" + (others.isEmpty() ? "" : " (also hosting: " + join(others, 3) + "; F11 then F10 tries the next)"));
+        enter(chosen.lobby, chosen.owner);
+    }
+
+    /** Joins a lobby; once in, its owner must be a friend (and the one expected, when one is). */
+    private void enter(SteamID lobby, long owner) {
+        joinState = JoinState.ENTERING;
+        joinClock = PacketLink.now();
+        entering = lobby;
+        expectedOwner = owner;
+        lastTried = owner;
+        matchmaking.joinLobby(lobby);
+        Main.log("asked to enter Steam lobby " + lobby.getNativeHandle() + (owner != 0L ? " of " + nameOf(owner) + " (" + owner + ")" : ""));
+    }
+
+    /** An invite accepted, or "Join Game" in Steam, or +connect_lobby: that lobby, as F10 would join. */
+    void joinLobby(long lobby, long friend) {
+        if (!ready) return;
+        leaveJoined();
+        main.tell("Joining " + (friend != 0L ? nameOf(friend) + "'s" : "a friend's") + " run on Steam...");
+        enter(SteamID.createFromNativeHandle(lobby), 0L);
+    }
+
+    private void entered(SteamID lobby, SteamMatchmaking.ChatRoomEnterResponse response) {
+        if (joinState != JoinState.ENTERING || entering == null || !entering.equals(lobby)) {
+            if (hosted == null || !hosted.equals(lobby)) Main.log("entered Steam lobby " + lobby.getNativeHandle() + " unasked (" + response + ")");
+            return;
+        }
+        entering = null;
+        if (response != SteamMatchmaking.ChatRoomEnterResponse.Success) {
+            failJoin("Steam did not let this game into the lobby (" + response + ")");
+            return;
+        }
+        long owner = idOf(matchmaking.getLobbyOwner(lobby));
+        String why = null;
+        if (!MOD.equals(matchmaking.getLobbyData(lobby, MOD_KEY))) why = "That Steam lobby is not a Delver Multiplayer run";
+        else if (parseLong(matchmaking.getLobbyData(lobby, PROTOCOL_KEY)) != Session.PROTOCOL) why = nameOf(owner) + " is hosting with a different version of the multiplayer mod";
+        else if (owner == 0L || !isFriend(owner)) why = "That lobby's host is not your Steam friend: not joining";
+        else if (expectedOwner != 0L && owner != expectedOwner) why = "That lobby is not " + nameOf(expectedOwner) + "'s any more";
+        if (why != null) {
+            Main.log("left Steam lobby " + lobby.getNativeHandle() + ", owner " + owner + ": " + why);
+            leaveLobby(lobby);
+            failJoin(why);
+            return;
+        }
+        joined = lobby;
+        joinedOwner = owner;
+        joinState = JoinState.IN;
+        Main.log("in Steam lobby " + lobby.getNativeHandle() + " of " + nameOf(owner) + " (" + owner + "), " + matchmaking.getNumLobbyMembers(lobby) + " member(s)");
+        main.tell("In " + nameOf(owner) + "'s Steam lobby: connecting...");
+        main.joinOverSteam(SteamCarrier.peer(owner));
+    }
+
+    private void failJoin(String why) {
+        joinState = JoinState.NONE;
+        main.session.connectFailed(why);
+    }
+
+    private void leaveJoined() {
+        if (entering != null) leaveLobby(entering);
+        if (joined != null) {
+            leaveLobby(joined);
+            Main.log("left the Steam lobby " + joined.getNativeHandle() + " this game had joined");
+        }
+        entering = null;
+        joined = null;
+        joinedOwner = 0L;
+        joinState = JoinState.NONE;
+    }
+
+    /** The session is over: every lobby is left. */
+    void leave() {
+        if (!ready) return;
+        leaveHosted();
+        leaveJoined();
+    }
+
+    private void leaveLobby(SteamID lobby) {
+        if (lobby != null && ready) matchmaking.leaveLobby(lobby);
+    }
+
+    private void memberChanged(SteamID lobby, SteamID changed, SteamMatchmaking.ChatMemberStateChange change) {
+        long who = idOf(changed);
+        boolean gone = change != SteamMatchmaking.ChatMemberStateChange.Entered;
+        if (hosted != null && hosted.equals(lobby)) {
+            Main.log("Steam lobby: " + nameOf(who) + " (" + who + ") " + change + (gone ? "" : isFriend(who) ? ", a friend" : ", NOT a friend: will not be let in"));
+            if (gone && carrier != null) carrier.lost(SteamCarrier.peer(who), "The other player left the Steam lobby");
+        } else if (joined != null && joined.equals(lobby)) {
+            Main.log("Steam lobby: " + nameOf(who) + " (" + who + ") " + change);
+            if (gone && who == joinedOwner && carrier != null) carrier.lost(SteamCarrier.peer(who), "The host left the Steam lobby");
+        }
+    }
+
+    // Callbacks: kept for frame(), which runs them on the game's thread in its own time.
+
+    private final SteamMatchmakingCallback matchmakingCallback = new SteamMatchmakingCallback() {
+        @Override
+        public void onFavoritesListChanged(int ip, int queryPort, int connPort, int appID, int flags, boolean add, int accountID) {
+        }
+
+        @Override
+        public void onLobbyInvite(SteamID steamIDUser, SteamID steamIDLobby, long gameID) {
+            final long from = idOf(steamIDUser), lobby = idOf(steamIDLobby);
+            events.add(new Runnable() {
+                @Override
+                public void run() {
+                    Main.log("a Steam lobby invite came from " + nameOf(from) + " (" + from + ") to lobby " + lobby + "; accepting it in Steam joins");
+                }
+            });
+        }
+
+        @Override
+        public void onLobbyEnter(final SteamID steamIDLobby, int chatPermissions, boolean blocked, final SteamMatchmaking.ChatRoomEnterResponse response) {
+            events.add(new Runnable() {
+                @Override
+                public void run() {
+                    entered(steamIDLobby, response);
+                }
+            });
+        }
+
+        @Override
+        public void onLobbyDataUpdate(SteamID steamIDLobby, SteamID steamIDMember, boolean success) {
+        }
+
+        @Override
+        public void onLobbyChatUpdate(final SteamID steamIDLobby, final SteamID steamIDUserChanged, SteamID steamIDMakingChange,
+                final SteamMatchmaking.ChatMemberStateChange stateChange) {
+            events.add(new Runnable() {
+                @Override
+                public void run() {
+                    memberChanged(steamIDLobby, steamIDUserChanged, stateChange);
+                }
+            });
+        }
+
+        @Override
+        public void onLobbyChatMessage(SteamID steamIDLobby, SteamID steamIDUser, SteamMatchmaking.ChatEntryType entryType, int chatID) {
+        }
+
+        @Override
+        public void onLobbyGameCreated(SteamID steamIDLobby, SteamID steamIDGameServer, int ip, short port) {
+        }
+
+        @Override
+        public void onLobbyMatchList(final int lobbiesMatching) {
+            events.add(new Runnable() {
+                @Override
+                public void run() {
+                    listed(lobbiesMatching);
+                }
+            });
+        }
+
+        @Override
+        public void onLobbyKicked(SteamID steamIDLobby, SteamID steamIDAdmin, boolean kickedDueToDisconnect) {
+            final long lobby = idOf(steamIDLobby);
+            events.add(new Runnable() {
+                @Override
+                public void run() {
+                    Main.log("Steam put this game out of lobby " + lobby);
+                    if (joined != null && joined.getNativeHandle() == lobby && carrier != null) carrier.lost(SteamCarrier.peer(joinedOwner), "Steam put this game out of the host's lobby");
+                }
+            });
+        }
+
+        @Override
+        public void onLobbyCreated(final SteamResult result, final SteamID steamIDLobby) {
+            events.add(new Runnable() {
+                @Override
+                public void run() {
+                    created(result, steamIDLobby);
+                }
+            });
+        }
+
+        @Override
+        public void onFavoritesListAccountsUpdated(SteamResult result) {
+        }
+    };
+
+    private final SteamNetworkingCallback networkingCallback = new SteamNetworkingCallback() {
+        @Override
+        public void onP2PSessionConnectFail(final SteamID steamIDRemote, final SteamNetworking.P2PSessionError sessionError) {
+            events.add(new Runnable() {
+                @Override
+                public void run() {
+                    long who = idOf(steamIDRemote);
+                    Main.log("Steam: the P2P session with " + nameOf(who) + " (" + who + ") failed: " + sessionError);
+                    if (carrier != null) carrier.lost(SteamCarrier.peer(who), "Steam lost the connection to the other game (" + sessionError + ")");
+                }
+            });
+        }
+
+        @Override
+        public void onP2PSessionRequest(final SteamID steamIDRemote) {
+            events.add(new Runnable() {
+                @Override
+                public void run() {
+                    sessionRequested(idOf(steamIDRemote));
+                }
+            });
+        }
+    };
+
+    private final SteamFriendsCallback friendsCallback = new SteamFriendsCallback() {
+        @Override
+        public void onPersonaStateChange(SteamID steamID, SteamFriends.PersonaChange change) {
+        }
+
+        @Override
+        public void onGameOverlayActivated(boolean active) {
+        }
+
+        @Override
+        public void onGameLobbyJoinRequested(final SteamID steamIDLobby, final SteamID steamIDFriend) {
+            events.add(new Runnable() {
+                @Override
+                public void run() {
+                    long lobby = idOf(steamIDLobby), friend = idOf(steamIDFriend);
+                    Main.log("Steam asks to join lobby " + lobby + " of " + nameOf(friend) + " (" + friend + ")");
+                    main.session.steamJoinRequested(lobby, friend);
+                }
+            });
+        }
+
+        @Override
+        public void onAvatarImageLoaded(SteamID steamID, int image, int width, int height) {
+        }
+    };
+
+    // Tests
+
+    /**
+     * p2pself: every two seconds, a small packet on the probe channel to this player's own SteamID, saying which
+     * process sent it; and every packet on that channel is logged with who it says sent it. Shows where Steam
+     * delivers a packet sent to one's own id (two test games share one account).
+     */
+    private void probeSelf(long now) {
+        java.nio.ByteBuffer in = java.nio.ByteBuffer.allocateDirect(256);
+        try {
+            for (int size; (size = networking.isP2PPacketAvailable(SteamCarrier.PROBE_CHANNEL)) > 0;) {
+                in.clear();
+                SteamID from = new SteamID();
+                int got = networking.readP2PPacket(from, in, SteamCarrier.PROBE_CHANNEL);
+                byte[] bytes = new byte[Math.max(0, got)];
+                in.get(bytes);
+                String text = new String(bytes, "UTF-8");
+                Main.log("p2p probe: arrived from SteamID " + from.getNativeHandle() + ": \"" + text + "\"" + (text.contains("process " + pid() + " ") ? " (sent by this process)" : " (sent by ANOTHER process)"));
+            }
+            if (now - probeClock < 2000 || probes >= 10) return;
+            probeClock = now;
+            probes++;
+            byte[] text = ("probe " + probes + " from process " + pid() + " ").getBytes("UTF-8");
+            java.nio.ByteBuffer out = java.nio.ByteBuffer.allocateDirect(text.length);
+            out.put(text);
+            out.flip();
+            boolean sent = networking.sendP2PPacket(SteamID.createFromNativeHandle(me), out, SteamNetworking.P2PSend.Reliable, SteamCarrier.PROBE_CHANNEL);
+            Main.log("p2p probe: sent probe " + probes + " to this player's own SteamID " + me + ": " + (sent ? "Steam took it" : "Steam refused it"));
+        } catch (Exception problem) {
+            Main.log("p2p probe: " + problem);
+        }
+    }
+
+    private static String pid() {
+        String name = java.lang.management.ManagementFactory.getRuntimeMXBean().getName();
+        int at = name.indexOf('@');
+        return at < 0 ? name : name.substring(0, at);
+    }
+
+    // Helpers
+
+    private static long idOf(SteamID id) {
+        return id == null ? 0L : id.getNativeHandle();
+    }
+
+    private static long parseLong(String text) {
+        try {
+            return Long.parseLong(text.trim());
+        } catch (Throwable notANumber) {
+            return 0L;
+        }
+    }
+
+    private static String join(List<String> names, int most) {
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < names.size() && i < most; i++) {
+            if (i > 0) out.append(", ");
+            out.append(names.get(i));
+        }
+        if (names.size() > most) out.append(" and ").append(names.size() - most).append(" more");
+        return out.toString();
+    }
+}

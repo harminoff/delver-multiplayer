@@ -176,6 +176,27 @@ final class CoopSave {
         }
     }
 
+    /**
+     * A member known by one id (their identity file's) is from now on known by another (their Steam id): the
+     * run's list and their character move over. The old character file is removed once the new one is written.
+     */
+    static void renameMember(Run run, String from, String to, String name) {
+        byte[] json = character(from);
+        if (json != null && !storeCharacter(to, json)) {
+            Main.log("could not move " + from + "'s character to " + to + "; they stay known by " + from + " too");
+        } else {
+            run.members.remove(from);
+            try {
+                if (json != null) SaveGuard.delete(characterFile(from));
+            } catch (IOException problem) {
+                Main.log("could not remove " + from + "'s old character file: " + problem);
+            }
+        }
+        run.members.put(to, name);
+        run.save();
+        Main.log("the run knew " + name + " as " + from + "; from now on as " + to + (json != null ? ", with their character" : ""));
+    }
+
     // The joiner's scratch game
 
     /** Throws away the joiner's scratch game: save/21/ and game_21.dat. */

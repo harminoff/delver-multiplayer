@@ -1,0 +1,166 @@
+package delvermp;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * The PacketLinks of one carrier, driven from Main's frame on the game's thread: every packet that has arrived is
+ * read and given to the link of the peer it came from; then each link sends what it has queued, says it is still
+ * there, and is checked for silence.
+ *
+ * Who may talk: a packet from a peer with no link is read and dropped, never looked into, unless this game is
+ * hosting, the packet opens a connection, and the carrier welcomes the peer (over Steam: a member of this game's
+ * lobby who is this player's Steam friend). A joiner has a link only to the host it chose, so it drops everything
+ * else.
+ */
+final class Packets {
+    /** How long a closed link's last packets are given to go before the carrier forgets the peer. */
+    private static final long DRAIN = 5000;
+
+    interface Arrivals {
+        void arrived(Link link);
+    }
+
+    final Carrier carrier;
+    private final Arrivals arrivals;
+    private final Map<String, PacketLink> links = new HashMap<String, PacketLink>();
+    /** Closed links, still sending their last packets, and when each closed. */
+    private final Map<PacketLink, Long> draining = new HashMap<PacketLink, Long>();
+    private boolean accepting;
+    private final Map<String, Integer> dropped = new HashMap<String, Integer>();
+
+    Packets(Carrier carrier, Arrivals arrivals) {
+        this.carrier = carrier;
+        this.arrivals = arrivals;
+    }
+
+    /** Host: new connections are welcome (as the carrier allows) or not. */
+    void accept(boolean on) {
+        accepting = on;
+        carrier.listen(on);
+    }
+
+    boolean accepting() {
+        return accepting;
+    }
+
+    /** Joiner: a connection to this peer. Its first packet goes out with the next flush. */
+    PacketLink connect(String peer) {
+        PacketLink old = links.get(peer);
+        if (old != null) old.close();
+        PacketLink link = new PacketLink(this, carrier, peer);
+        links.put(peer, link);
+        Main.log("connecting " + carrier.name() + " to " + carrier.describe(peer));
+        return link;
+    }
+
+    /** At the start of each frame. */
+    void frame() {
+        carrier.frame();
+        read();
+        long now = PacketLink.now();
+        for (PacketLink link : new ArrayList<PacketLink>(links.values())) {
+            link.upkeep(now);
+            if (link.open()) link.flush();
+        }
+        for (Iterator<Map.Entry<PacketLink, Long>> it = draining.entrySet().iterator(); it.hasNext();) {
+            Map.Entry<PacketLink, Long> entry = it.next();
+            PacketLink link = entry.getKey();
+            link.flush();
+            if (link.drained() || now - entry.getValue() > DRAIN) {
+                it.remove();
+                if (!links.containsKey(link.peer) && !drainingPeer(link.peer)) carrier.forget(link.peer);
+            }
+        }
+    }
+
+    /** At the end of each frame: what the frame queued goes now, not a frame later. */
+    void flush() {
+        for (PacketLink link : links.values()) {
+            if (link.open()) link.flush();
+        }
+    }
+
+    /** For PacketLink.finish, which waits on the game's thread: packets are read and handed on, nothing else. */
+    void readOnly() {
+        read();
+    }
+
+    private void read() {
+        for (String[] gone; (gone = carrier.gone.poll()) != null;) {
+            PacketLink link = links.get(gone[0]);
+            if (link != null) link.lose(gone[1]);
+        }
+        for (int i = 0; i < 100000; i++) {
+            Carrier.Packet packet = carrier.receive();
+            if (packet == null) return;
+            route(packet);
+        }
+    }
+
+    private void route(Carrier.Packet packet) {
+        PacketLink link = links.get(packet.from);
+        boolean opens = packet.length >= PacketLink.HEADER && packet.bytes[0] == Link.PACKET_OPEN && PacketLink.getInt(packet.bytes, 1) == 0;
+        if (opens && link != null && link.expectSeq > 0) {
+            // The other game started a new connection (it was restarted, or left and came back before this one noticed).
+            link.lose("The other game connected again");
+            link = null;
+        }
+        if (link == null && opens) {
+            if (!accepting) {
+                drop(packet.from, "this game is not hosting");
+                return;
+            }
+            if (!carrier.welcome(packet.from)) {
+                drop(packet.from, "not let in");
+                return;
+            }
+            link = new PacketLink(this, carrier, packet.from);
+            links.put(packet.from, link);
+            Main.log("a connection " + carrier.name() + " from " + carrier.describe(packet.from));
+            arrivals.arrived(link);
+        }
+        if (link == null) {
+            // The last packets of a connection already closed, or someone this game does not talk to.
+            if (!drainingPeer(packet.from)) drop(packet.from, "no connection with them");
+            return;
+        }
+        link.received(packet.bytes, packet.length);
+    }
+
+    private boolean drainingPeer(String peer) {
+        for (PacketLink link : draining.keySet()) {
+            if (link.peer.equals(peer)) return true;
+        }
+        return false;
+    }
+
+    private void drop(String peer, String why) {
+        Integer count = dropped.get(peer);
+        int now = count == null ? 1 : count + 1;
+        dropped.put(peer, now);
+        if (now == 1 || now % 100 == 0) Main.log("dropped " + now + " packet(s) from " + carrier.describe(peer) + " unread (" + why + ")");
+    }
+
+    /** A link closed (either way): it is no longer the peer's, and its last packets are given a moment to go. */
+    void closed(PacketLink link) {
+        if (links.get(link.peer) == link) links.remove(link.peer);
+        draining.put(link, PacketLink.now());
+    }
+
+    /** Stops everything: every link closed, nobody accepted. */
+    void closeAll() {
+        accept(false);
+        for (PacketLink link : new ArrayList<PacketLink>(links.values())) link.close();
+        // Their goodbyes go now; Steam may stop soon after (the game closing).
+        for (PacketLink link : draining.keySet()) link.flush();
+        carrier.reset();
+    }
+
+    List<PacketLink> links() {
+        return new ArrayList<PacketLink>(links.values());
+    }
+}
