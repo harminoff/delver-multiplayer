@@ -3,6 +3,7 @@ package delvermp;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.utils.Array;
 import com.interrupt.dungeoneer.entities.Entity;
+import com.interrupt.dungeoneer.entities.Explosion;
 import com.interrupt.dungeoneer.entities.Monster;
 import com.interrupt.dungeoneer.entities.Player;
 import com.interrupt.dungeoneer.entities.projectiles.Missile;
@@ -22,6 +23,8 @@ import com.interrupt.dungeoneer.tiles.Tile;
  *   spawnby=me  with spawn: put it by this player instead (nearer this player than the other)
  *   spawnat=N   with spawn: up to N tiles away instead of three (the nearest free spot from N down to 2)
  *   root        with spawn: keep the monster where it was put (so an archer keeps shooting from there)
+ *   blast=N     (host) every five seconds, an explosion of strength N just beyond the other player, on the
+ *               side away from this player (a plain Explosion, not saved)
  *   beside=D    joiner: on loading a dungeon level, stand D tiles along from the host (with Dev's arena,
  *               in place of its two)
  *
@@ -41,6 +44,8 @@ final class HazardTest {
     /** Those still in flight. */
     private final Array<Entity> flying = new Array<Entity>();
     private final boolean root;
+    private final int blast;
+    private float blastClock;
     private Monster rooted;
     private float rootX, rootY;
     private final String beside;
@@ -59,6 +64,7 @@ final class HazardTest {
         spawnAt = Dev.value("spawnat") == null ? 3 : Integer.parseInt(Dev.value("spawnat"));
         beside = Dev.value("beside");
         root = Dev.has("root");
+        blast = Dev.value("blast") == null ? 0 : Integer.parseInt(Dev.value("blast"));
     }
 
     /** Null unless this is a test game (DELVERMP_TEST is set). */
@@ -114,13 +120,15 @@ final class HazardTest {
             flying.removeIndex(i);
         }
 
-        if (spawn != null && inDungeon(level)) {
-            boolean steady = !Float.isNaN(lastX) && Math.abs(otherX - lastX) < 0.01f && Math.abs(otherY - lastY) < 0.01f;
-            still = steady ? still + delta : 0f;
-            if (still > 2f && put(level, me, otherX, otherY)) spawn = null;
-        }
+        boolean steady = !Float.isNaN(lastX) && Math.abs(otherX - lastX) < 0.01f && Math.abs(otherY - lastY) < 0.01f;
+        still = steady && inDungeon(level) ? still + delta : 0f;
+        if (spawn != null && still > 2f && put(level, me, otherX, otherY)) spawn = null;
         lastX = otherX;
         lastY = otherY;
+        if (blast > 0 && inDungeon(level) && still > 2f && (blastClock += delta) > 5f) {
+            blastClock = 0f;
+            blast(level, me, otherX, otherY);
+        }
 
         Monster nearest = null;
         float nearestAt = Float.MAX_VALUE;
@@ -152,10 +160,44 @@ final class HazardTest {
                     .append(", closest so far ").append(closest == Float.MAX_VALUE ? "-" : String.valueOf(round(closest)))
                     .append(nearest.alerted ? ", alerted" : ", not alerted")
                     .append(monsters.tookTurnHere(nearest) ? ", its turn runs against the other player" : ", its turn runs against me");
+            line.append(" [").append(insides(nearest)).append("]");
         } else {
             line.append("; no monsters alive");
         }
         Main.log(line.toString());
+    }
+
+    private void blast(Level level, Player me, float otherX, float otherY) {
+        float dx = otherX - me.x, dy = otherY - me.y;
+        float length = Math.max((float) Math.hypot(dx, dy), 0.001f);
+        float x = otherX + dx / length * 0.6f, y = otherY + dy / length * 0.6f;
+        Explosion explosion = new Explosion(x, y, level.getTile((int) x, (int) y).getFloorHeight(x, y) + 0.5f, 0.05f, 1.5f);
+        explosion.damage = blast;
+        explosion.persists = false;
+        // Not yet: the game's loop is about to run, before the host's hazards. It goes off next frame.
+        explosion.skipTick = true;
+        level.SpawnEntity(explosion);
+        Main.log("test: an explosion of " + blast + " at " + round(x) + ", " + round(y) + ", " + round((float) Math.hypot(x - otherX, y - otherY))
+                + " from the other player and " + round((float) Math.hypot(x - me.x, y - me.y)) + " from me");
+    }
+
+    /** For finding out why a monster does not attack: some of its private state. */
+    private static String insides(Monster monster) {
+        StringBuilder out = new StringBuilder();
+        for (String name : new String[] {"attacktimer", "stuntime", "playerdist", "postAttackMoveWaitTimer", "stuckWanderTimer", "attackAnimation", "attackTarget"}) {
+            try {
+                java.lang.reflect.Field field = Monster.class.getDeclaredField(name);
+                field.setAccessible(true);
+                Object value = field.get(monster);
+                if (value instanceof com.interrupt.dungeoneer.gfx.animation.SpriteAnimation) value = ((com.interrupt.dungeoneer.gfx.animation.SpriteAnimation) value).playing ? "playing" : "still";
+                else if (value instanceof Entity) value = value.getClass().getSimpleName();
+                else if (value instanceof Float) value = round((Float) value);
+                out.append(out.length() == 0 ? "" : " ").append(name).append('=').append(value);
+            } catch (Throwable e) {
+                out.append(' ').append(name).append("=?");
+            }
+        }
+        return out.append(" z=").append(round(monster.z)).toString();
     }
 
     /** Logs any drop in the host's health, with what was near it at the time. */

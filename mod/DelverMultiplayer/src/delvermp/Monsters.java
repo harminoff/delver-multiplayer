@@ -136,7 +136,7 @@ final class Monsters extends Feature {
                 ByteBuffer body = ByteBuffer.allocate(11 + name.length);
                 body.put(hit.how).putInt(hit.amount).putInt(kind).putShort((short) name.length).put(name);
                 main.send(Link.HURT, body.array());
-                Main.log("hit the other player for " + hit.amount + " " + hit.type + ": " + (hit.how == RemotePlayer.BLAST ? "explosion (" + hit.by + ")" : hit.by));
+                Main.log("hit the other player for " + hit.amount + " " + hit.type + ": " + cause(hit));
             }
             if (hit.how >= 0 && hit.how < sent.length) sent[hit.how]++;
         }
@@ -156,11 +156,17 @@ final class Monsters extends Feature {
                 } else {
                     // As the game does to its own player when a missile or an explosion reaches them.
                     player.hit(0f, 0f, hit.amount, 0f, hit.type, null);
-                    Main.log("hit by the host's " + (hit.how == RemotePlayer.BLAST ? "explosion (" + hit.by + ")" : hit.by) + ": health " + before + " to " + player.hp);
+                    Main.log("hit by the host's " + cause(hit) + ": health " + before + " to " + player.hp);
                 }
             }
         }
         hitsWaiting.clear();
+    }
+
+    /** For the logs: "arrow from ARCHER", "explosion", "explosion (bomb)". */
+    private static String cause(RemotePlayer.Hit hit) {
+        if (hit.how != RemotePlayer.BLAST || hit.by.startsWith("explosion")) return hit.by;
+        return hit.by.isEmpty() ? "explosion" : "explosion (" + hit.by + ")";
     }
 
     /** Host: gives the monsters nearer the other player, and what monsters shoot, their turn here. */
