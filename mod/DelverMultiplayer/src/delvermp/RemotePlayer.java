@@ -1,50 +1,99 @@
 package delvermp;
 
+import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.Array;
 import com.interrupt.dungeoneer.entities.Entity;
+import com.interrupt.dungeoneer.entities.Explosion;
 import com.interrupt.dungeoneer.entities.Player;
 import com.interrupt.dungeoneer.entities.items.Weapon;
+import com.interrupt.dungeoneer.statuseffects.StatusEffect;
 
 /**
- * The other player, as the host's monsters see them. It is never in a level and never saved: the host
- * puts it in the game's "player" seat for the length of one monster's turn (see Monsters), so that
- * monster looks for, chases and swings at this player instead of the host's own.
+ * The other player, as the host's monsters see them. It is never in a level's entity lists and never
+ * saved. The host puts it in the game's "player" seat for the length of one monster's turn (see Monsters),
+ * so that monster looks for, chases and swings at this player instead of the host's own; and in the
+ * level's spatial hash (JoinerHash) for the length of the turns Monsters runs, so monsters bump into it
+ * and their arrows, spells and explosions hit it.
  *
- * It takes no damage itself. What a monster does to it is written down, and sent to the game the real
- * player is in, which works out the damage with that player's own armour and luck.
+ * It takes no damage itself. What is done to it is written down, and sent to the game the real player is
+ * in, which works out the damage with that player's own armour and luck.
  */
 final class RemotePlayer extends Player {
+    /** How a hit came: a monster's own swing, something it shot or threw, or an explosion. */
+    static final byte MELEE = 0, SHOT = 1, BLAST = 2;
+
     static final class Hit {
         /** True for an attack still to be rolled against armour; false for damage already decided. */
         final boolean roll;
         final int amount;
         final Weapon.DamageType type;
+        final byte how;
+        /** What did it, for the logs ("SKELETON", "arrow from ARCHER", ...). */
+        final String by;
 
-        Hit(boolean roll, int amount, Weapon.DamageType type) {
+        Hit(boolean roll, int amount, Weapon.DamageType type, byte how, String by) {
             this.roll = roll;
             this.amount = amount;
             this.type = type;
+            this.how = how;
+            this.by = by == null ? "" : by;
         }
     }
 
     final Array<Hit> hits = new Array<Hit>();
+    /** Whose turn it is, set by Monsters before each entity it runs; only used to label hits. */
+    String turnOf = "";
 
     RemotePlayer() {
         maxHp = 100;
         hp = maxHp;
         visiblityMod = 1f;
+        // Never ticks; the host's own player and its weapons never meet it either (see JoinerHash).
+        isDynamic = true;
+        isSolid = true;
+        canStepUpOn = false;
     }
 
     @Override
     public int damageRoll(int inAttack, Weapon.DamageType damageType, Entity instigator) {
-        hits.add(new Hit(true, inAttack, damageType));
+        hits.add(new Hit(true, inAttack, damageType, MELEE, turnOf));
         return 1;   // "it landed", so the monster knocks back and draws blood here as it would
     }
 
     @Override
     public int takeDamage(int damage, Weapon.DamageType damageType, Entity instigator) {
-        hits.add(new Hit(false, damage, damageType));
+        hits.add(new Hit(false, damage, damageType, MELEE, turnOf));
         return damage;
+    }
+
+    /** A projectile, a thrown thing or an explosion. Player.hit would flash and shake the host's screen. */
+    @Override
+    public void hit(float projx, float projy, int damage, float knockback, Weapon.DamageType damageType, Entity instigator) {
+        if (instigator instanceof Player) return;   // the players don't hurt each other
+        if (damage <= 0) return;   // the game takes nothing for nothing (not even a status effect)
+        hits.add(new Hit(false, damage, damageType, instigator instanceof Explosion ? BLAST : SHOT, turnOf));
+    }
+
+    // Bumped into, stood on, pushed or blown about: none of it moves the real player.
+
+    @Override
+    public void encroached(Entity hit) {
+    }
+
+    @Override
+    public void encroached(Player player) {
+    }
+
+    @Override
+    public void steppedOn(Entity e) {
+    }
+
+    @Override
+    public void applyPhysicsImpulse(Vector3 impulse) {
+    }
+
+    @Override
+    public void addStatusEffect(StatusEffect newEffect) {
     }
 
     @Override
