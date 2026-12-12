@@ -68,10 +68,10 @@ The rules it is being built towards are in [RULES.md](RULES.md).
 ## Getting it (Steam Workshop)
 
 Subscribe to Delver Multiplayer on the Steam Workshop, then put this line in Steam > Delver > Properties >
-Launch Options (with the item's id; another Steam library goes in place of `C:\Program Files (x86)\Steam`
+Launch Options (the item is 3855135530; another Steam library goes in place of `C:\Program Files (x86)\Steam`
 in both places):
 
-    "C:\Program Files (x86)\Steam\steamapps\common\Delver\jre-x64-windows\bin\javaw.exe" -jar "C:\Program Files (x86)\Steam\steamapps\workshop\content\249630\<id>\setup\DelverMultiplayerSetup.jar" launch %command%
+    "C:\Program Files (x86)\Steam\steamapps\common\Delver\jre-x64-windows\bin\javaw.exe" -jar "C:\Program Files (x86)\Steam\steamapps\workshop\content\249630\3855135530\setup\DelverMultiplayerSetup.jar" launch %command%
 
 Delver 1.08 loads only data, art and shaders from mods. This mod is Java, so it needs the code mod loader
 from the Delver HD project (two classes added to `delver.jar`). The line runs the mod's setup on the game's
