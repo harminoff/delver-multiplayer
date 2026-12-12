@@ -27,6 +27,9 @@ final class Link {
     static final byte READY = 48, GO = 49, RESEND = 50, DOWNED = 52, REVIVE = 53, ALL_DOWN = 54;
     /** 40 to 47: Monsters. HURT is damage already decided (a monster's arrow or spell, an explosion). */
     static final byte HURT = 40;
+    /** 80 to 95: Fixtures, the level's doors, buttons, movers, spikes and breakables (the host's in both games). */
+    static final byte FIX_MANIFEST = 80, FIX_REPORT = 81, FIX_SPAWN = 82, FIX_GONE = 83, FIX_STATE = 84, FIX_ASK = 85,
+            FIX_USE = 86, FIX_HIT = 87, FIX_USED = 88;
 
     /** Levels run to a few megabytes; anything far past that is not ours. */
     private static final int LARGEST = 64 * 1024 * 1024;

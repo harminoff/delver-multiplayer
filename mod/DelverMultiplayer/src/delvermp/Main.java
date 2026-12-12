@@ -83,11 +83,14 @@ public final class Main implements Runnable {
     /** Who is down (Downed); the stairs rule and the monsters ask it. */
     final Downed downed = new Downed();
     final PartyStairs stairs = new PartyStairs();
+    /** The level's doors, buttons, movers and breakables, the host's in both games, and their numbers. */
+    final Fixtures fixtures = new Fixtures();
     /** Each piece of shared play; see Feature. New ones go on this list, one a line. */
     private final Feature[] features = {
         monsters,
         mirror,
         new CoopTest(),
+        fixtures,
         stairs,
         downed,   // last: it must see a fall to zero health from anything above before the game's tick does
     };
