@@ -20,6 +20,9 @@ final class Link {
      * own and says so here, so two never pick the same number.
      */
     static final byte LEVEL = 1, POSITION = 2, HIT = 3;
+    /** 16 to 39: Mirror, the host's monsters (and later its other entities) shown in the joiner's game. */
+    static final byte MIRROR_MANIFEST = 16, MIRROR_REPORT = 17, MIRROR_SPAWN = 18, MIRROR_DESPAWN = 19, MIRROR_STATE = 20,
+            MIRROR_ASK = 21;
 
     /** Levels run to a few megabytes; anything far past that is not ours. */
     private static final int LARGEST = 64 * 1024 * 1024;

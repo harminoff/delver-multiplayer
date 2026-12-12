@@ -81,6 +81,7 @@ public final class Main implements Runnable {
     /** Each piece of shared play; see Feature. New ones go on this list, one a line. */
     private final Feature[] features = {
         monsters,
+        new Mirror(),
     };
     /** Messages received, in order, waiting for a level to be in play. */
     private final Array<Link.Message> mail = new Array<Link.Message>();
