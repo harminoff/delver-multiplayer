@@ -20,6 +20,8 @@ import com.interrupt.dungeoneer.tiles.Tile;
  *               monster NAME (from data/monsters.dat, any theme: MAGE, ARCHER, SKELETON, ...) two or three
  *               tiles from them over flat ground, nearer them than this player
  *   spawnby=me  with spawn: put it by this player instead (nearer this player than the other)
+ *   spawnat=N   with spawn: up to N tiles away instead of three (the nearest free spot from N down to 2)
+ *   root        with spawn: keep the monster where it was put (so an archer keeps shooting from there)
  *   beside=D    joiner: on loading a dungeon level, stand D tiles along from the host (with Dev's arena,
  *               in place of its two)
  *
@@ -33,6 +35,14 @@ final class HazardTest {
     private final boolean clear;
     private String spawn;
     private final boolean byMe;
+    private final int spawnAt;
+    /** Missiles and projectiles seen in the level, by identity, for the logs. */
+    private final java.util.Set<Entity> seen = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<Entity, Boolean>());
+    /** Those still in flight. */
+    private final Array<Entity> flying = new Array<Entity>();
+    private final boolean root;
+    private Monster rooted;
+    private float rootX, rootY;
     private final String beside;
 
     private int lastHp = -1;
@@ -46,7 +56,9 @@ final class HazardTest {
         clear = Dev.has("clear");
         spawn = Dev.value("spawn");
         byMe = "me".equals(Dev.value("spawnby"));
+        spawnAt = Dev.value("spawnat") == null ? 3 : Integer.parseInt(Dev.value("spawnat"));
         beside = Dev.value("beside");
+        root = Dev.has("root");
     }
 
     /** Null unless this is a test game (DELVERMP_TEST is set). */
@@ -87,6 +99,20 @@ final class HazardTest {
         Level level = game.level;
         Player me = game.player;
         traceHostHealth(level, me, otherX, otherY);
+        if (rooted != null && rooted.isActive && rooted.isAlive()) {
+            rooted.x = rootX;
+            rooted.y = rootY;
+            rooted.xa = rooted.ya = 0f;
+        }
+        for (int i = flying.size - 1; i >= 0; i--) {
+            Entity entity = flying.get(i);
+            boolean gone = !entity.isActive || !level.entities.contains(entity, true);
+            if (!gone && Math.abs(entity.xa) + Math.abs(entity.ya) + Math.abs(entity.za) > 0.0001f) continue;
+            Main.log("test: the " + entity.getClass().getSimpleName() + " from " + ((Monster) entity.owner).name + " ended at " + round(entity.x) + ", " + round(entity.y)
+                    + ", height " + round(entity.z) + " (" + round((float) Math.hypot(entity.x - otherX, entity.y - otherY)) + " from the other player, "
+                    + round((float) Math.hypot(entity.x - me.x, entity.y - me.y)) + " from me)" + (gone ? "" : ", stopped there"));
+            flying.removeIndex(i);
+        }
 
         if (spawn != null && inDungeon(level)) {
             boolean steady = !Float.isNaN(lastX) && Math.abs(otherX - lastX) < 0.01f && Math.abs(otherY - lastY) < 0.01f;
@@ -99,6 +125,11 @@ final class HazardTest {
         Monster nearest = null;
         float nearestAt = Float.MAX_VALUE;
         for (Entity entity : level.entities) {
+            if ((entity instanceof Projectile || entity instanceof Missile) && entity.owner instanceof Monster && seen.add(entity)) {
+                Main.log("test: " + ((Monster) entity.owner).name + " let fly a " + entity.getClass().getSimpleName() + " at " + round(entity.x) + ", " + round(entity.y)
+                        + ", height " + round(entity.z) + " (" + round((float) Math.hypot(entity.x - otherX, entity.y - otherY)) + " from the other player)");
+                flying.add(entity);
+            }
             if (!(entity instanceof Monster) || !entity.isActive || !((Monster) entity).isAlive()) continue;
             float d = (float) Math.hypot(entity.x - otherX, entity.y - otherY);
             if (d < nearestAt) {
@@ -111,7 +142,9 @@ final class HazardTest {
         clock += delta;
         if (clock < 2f) return;
         clock = 0f;
-        StringBuilder line = new StringBuilder("test: host health " + me.hp + " (lost " + hostLost + " in all)");
+        StringBuilder line = new StringBuilder("test: host health " + me.hp + " (lost " + hostLost + " in all); sent to the other player so far: "
+                + monsters.sent[RemotePlayer.MELEE] + " swings, " + monsters.sent[RemotePlayer.SHOT] + " missile hits, "
+                + monsters.sent[RemotePlayer.BLAST] + " explosion hits");
         if (nearest != null) {
             line.append("; nearest monster to the other player: ").append(nearest.name).append(" at ").append(round(nearestAt))
                     .append(" (gap between their boxes ").append(round(gap(nearest, otherX, otherY))).append(")")
@@ -163,7 +196,7 @@ final class HazardTest {
         int ox = (int) forX, oy = (int) forY;
         float floor = level.getTile(ox, oy).floorHeight;
         int[][] ways = {{1, 0}, {0, 1}, {0, -1}, {-1, 0}, {1, 1}, {-1, 1}, {1, -1}, {-1, -1}};
-        for (int far = 3; far >= 2; far--) {
+        for (int far = spawnAt; far >= 2; far--) {
             for (int[] way : ways) {
                 boolean clearRun = true;
                 for (int step = 1; step <= far && clearRun; step++) {
@@ -187,6 +220,11 @@ final class HazardTest {
                 monster.y = y;
                 monster.z = level.getTile((int) x, (int) y).getFloorHeight(x, y) + 0.5f;
                 level.SpawnEntity(monster);
+                if (root) {
+                    rooted = monster;
+                    rootX = x;
+                    rootY = y;
+                }
                 Main.log("test: put " + monster.name + " at " + x + ", " + y + ", " + round((float) Math.hypot(x - otherX, y - otherY))
                         + " from the other player and " + round((float) Math.hypot(x - me.x, y - me.y)) + " from me");
                 return true;

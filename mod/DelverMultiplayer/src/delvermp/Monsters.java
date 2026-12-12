@@ -3,38 +3,75 @@ package delvermp;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.utils.Array;
+import com.interrupt.dungeoneer.entities.Bomb;
 import com.interrupt.dungeoneer.entities.Entity;
+import com.interrupt.dungeoneer.entities.Explosion;
+import com.interrupt.dungeoneer.entities.Item;
 import com.interrupt.dungeoneer.entities.Monster;
 import com.interrupt.dungeoneer.entities.Player;
+import com.interrupt.dungeoneer.entities.Trap;
 import com.interrupt.dungeoneer.entities.items.Weapon;
+import com.interrupt.dungeoneer.entities.projectiles.BeamProjectile;
+import com.interrupt.dungeoneer.entities.projectiles.MagicMissileProjectile;
+import com.interrupt.dungeoneer.entities.projectiles.Missile;
+import com.interrupt.dungeoneer.entities.projectiles.Projectile;
 import com.interrupt.dungeoneer.game.Game;
 import com.interrupt.dungeoneer.game.Level;
 import com.interrupt.dungeoneer.game.Pathfinding;
+import com.interrupt.dungeoneer.gfx.animation.SpriteAnimation;
 import com.interrupt.dungeoneer.overlays.OverlayManager;
+import com.interrupt.dungeoneer.partitioning.SpatialHash;
 
+import java.lang.reflect.Field;
 import java.nio.ByteBuffer;
+import java.nio.charset.Charset;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.Set;
 
 /**
- * Makes the host's monsters deal with two players, without changing any of the game's classes.
+ * Makes the host's monsters, and what they shoot, deal with two players, without changing any of the
+ * game's classes.
  *
  * A monster finds "the player" in two places: the game's player seat, and the game's map of the way to
  * the player. Each frame, before the game runs, every living monster that is nearer the other player is
  * given its turn here instead of in the game's own loop, with the other player's stand-in in the seat and
  * the other player's map in place. The game's loop then skips that monster (it has a flag for that).
  *
+ * Everything else that finds what is near it (a monster walking into someone, an arrow, a spell, an
+ * explosion) asks the level's spatial hash, which the other player is never in. For the turns run here
+ * the level's hash is one (JoinerHash) that also finds the stand-in, so those monsters stop at the other
+ * player and their arrows, spells and explosions hit them. The monsters' missiles, and explosions, bombs
+ * and traps, take their turn here for that reason, with the host's player in its own seat; the host's
+ * own weapons and spells take theirs in the game's loop, where the stand-in is not found, so the players
+ * never hurt each other.
+ *
+ * What is done to the stand-in is sent to the other game: a swing to be rolled against that player's
+ * armour (Link.HIT), or damage already decided (Link.HURT).
+ *
  * In the joiner's game the monsters are held still: the host's game is the one that runs them.
  */
 final class Monsters extends Feature {
+    private static final Charset UTF8 = Charset.forName("UTF-8");
+    /** The animations a monster swings or casts with; one under way finishes against its first target. */
+    private static final Field[] ATTACKS = fields("attackAnimation", "rangedAttackAnimation", "castAnimation");
+    /** How hard a monster standing inside the other player is pushed out, a sixtieth of a second. */
+    private static final float SHOVE = 0.03f;
+
     final RemotePlayer other = new RemotePlayer();
     private Paths hostPaths, otherPaths;
     private Level pathsLevel;
+    private Level hashLevel;
     private final Color flashWas = new Color();
     /** For the dev helper: how many monsters took their turn against the other player last frame. */
     int tookOver;
+    /** How many hits of each kind (RemotePlayer.MELEE, SHOT, BLAST) have been sent, for the test logs. */
+    final int[] sent = new int[3];
     /** Joiner: what the host's monsters did to this player, waiting to be worked out here. */
     private final Array<RemotePlayer.Hit> hitsWaiting = new Array<RemotePlayer.Hit>();
-    /** The monsters that took their last turn here, against the other player. */
-    private final java.util.Set<Monster> here = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<Monster, Boolean>());
+    /** The monsters that took their turn here this frame, and last frame. */
+    private Set<Monster> here = identitySet(), before = identitySet();
+    private final Array<Entity> finished = new Array<Entity>();
     private final HazardTest test = HazardTest.ifWanted(this);
 
     @Override
@@ -52,12 +89,20 @@ final class Monsters extends Feature {
 
     @Override
     boolean received(byte type, ByteBuffer body, Game game) {
-        if (type != Link.HIT) return false;
-        if (main.hosting() || body.remaining() != 9) return true;
-        boolean roll = body.get() != 0;
-        int amount = body.getInt(), kind = body.getInt();
+        if (type != Link.HIT && type != Link.HURT) return false;
+        if (main.hosting()) return true;
         Weapon.DamageType[] kinds = Weapon.DamageType.values();
-        hitsWaiting.add(new RemotePlayer.Hit(roll, amount, kind < 0 || kind >= kinds.length ? Weapon.DamageType.PHYSICAL : kinds[kind]));
+        if (type == Link.HIT && body.remaining() == 9) {
+            boolean roll = body.get() != 0;
+            int amount = body.getInt(), kind = body.getInt();
+            hitsWaiting.add(new RemotePlayer.Hit(roll, amount, kind < 0 || kind >= kinds.length ? Weapon.DamageType.PHYSICAL : kinds[kind], RemotePlayer.MELEE, ""));
+        } else if (type == Link.HURT && body.remaining() >= 11) {
+            byte how = body.get();
+            int amount = body.getInt(), kind = body.getInt();
+            byte[] name = new byte[Math.min(body.getShort() & 0xffff, body.remaining())];
+            body.get(name);
+            hitsWaiting.add(new RemotePlayer.Hit(false, amount, kind < 0 || kind >= kinds.length ? Weapon.DamageType.PHYSICAL : kinds[kind], how, new String(name, UTF8)));
+        }
         return true;
     }
 
@@ -79,10 +124,21 @@ final class Monsters extends Feature {
 
     private void sendHits() {
         for (RemotePlayer.Hit hit : other.hits) {
-            ByteBuffer body = ByteBuffer.allocate(9);
-            body.put((byte) (hit.roll ? 1 : 0)).putInt(hit.amount).putInt(hit.type == null ? -1 : hit.type.ordinal());
-            main.send(Link.HIT, body.array());
-            Main.log("a monster " + (hit.roll ? "attacked the other player with strength " : "did the other player damage of ") + hit.amount);
+            int kind = hit.type == null ? -1 : hit.type.ordinal();
+            if (hit.how == RemotePlayer.MELEE) {
+                ByteBuffer body = ByteBuffer.allocate(9);
+                body.put((byte) (hit.roll ? 1 : 0)).putInt(hit.amount).putInt(kind);
+                main.send(Link.HIT, body.array());
+                Main.log("a monster (" + hit.by + ") " + (hit.roll ? "attacked the other player with strength " : "did the other player damage of ") + hit.amount);
+            } else {
+                byte[] name = hit.by.getBytes(UTF8);
+                if (name.length > 200) name = java.util.Arrays.copyOf(name, 200);
+                ByteBuffer body = ByteBuffer.allocate(11 + name.length);
+                body.put(hit.how).putInt(hit.amount).putInt(kind).putShort((short) name.length).put(name);
+                main.send(Link.HURT, body.array());
+                Main.log("hit the other player for " + hit.amount + " " + hit.type + ": " + (hit.how == RemotePlayer.BLAST ? "explosion (" + hit.by + ")" : hit.by));
+            }
+            if (hit.how >= 0 && hit.how < sent.length) sent[hit.how]++;
         }
         other.hits.clear();
     }
@@ -93,21 +149,28 @@ final class Monsters extends Feature {
             Player player = game.player;
             for (RemotePlayer.Hit hit : hitsWaiting) {
                 int before = player.hp;
-                int dealt = hit.roll ? player.damageRoll(hit.amount, hit.type, null) : player.takeDamage(hit.amount, hit.type, null);
-                if (dealt > 0) player.hitEffect(game.level, hit.type);
-                Main.log("hit by the host's monster: health " + before + " to " + player.hp);
+                if (hit.how == RemotePlayer.MELEE) {
+                    int dealt = hit.roll ? player.damageRoll(hit.amount, hit.type, null) : player.takeDamage(hit.amount, hit.type, null);
+                    if (dealt > 0) player.hitEffect(game.level, hit.type);
+                    Main.log("hit by the host's monster: health " + before + " to " + player.hp);
+                } else {
+                    // As the game does to its own player when a missile or an explosion reaches them.
+                    player.hit(0f, 0f, hit.amount, 0f, hit.type, null);
+                    Main.log("hit by the host's " + (hit.how == RemotePlayer.BLAST ? "explosion (" + hit.by + ")" : hit.by) + ": health " + before + " to " + player.hp);
+                }
             }
         }
         hitsWaiting.clear();
     }
 
-    /** Host: gives the monsters nearer the other player their turn against that player. */
+    /** Host: gives the monsters nearer the other player, and what monsters shoot, their turn here. */
     private void host(Game game, float x, float y, float z) {
         Level level = game.level;
         Player mine = game.player;
         other.x = x;
         other.y = y;
         other.z = z;
+        other.xa = other.ya = other.za = 0f;
         other.hp = other.maxHp;
 
         if (hostPaths == null) {
@@ -123,14 +186,19 @@ final class Monsters extends Feature {
             otherPaths.InitForLevel(level);
             pathsLevel = level;
         }
+        JoinerHash hash = hashFor(level, mine);
 
         tookOver = 0;
-        here.clear();
         if (game.gameOver || (OverlayManager.instance != null && OverlayManager.instance.shouldPauseGame())) return;
+        Set<Monster> last = before;
+        before = here;
+        here = last;
+        here.clear();
         // The game's own measure of a turn: sixtieths of a second, never more than five at once.
         float delta = Math.min(Gdx.graphics.getDeltaTime(), 0.083f) * 60f * game.GetGameTimeScale();
         otherPaths.tick(delta);
 
+        int hostHp = mine.hp;
         float flashTimer = Game.flashTimer, flashLength = Game.flashLength;
         flashWas.set(Game.flashColor);
         Array<Entity> entities = level.entities;
@@ -142,21 +210,157 @@ final class Monsters extends Feature {
                 if (!(entity instanceof Monster) || !entity.isActive) continue;
                 Monster monster = (Monster) entity;
                 // The dying finish in the game's own loop, which also clears them away.
-                if (!monster.isAlive()) continue;
-                if (distance2(monster, other) >= distance2(monster, mine)) continue;
+                if (!monster.isAlive() || !turnHere(monster, mine)) continue;
                 monster.skipTick = true;
+                other.turnOf = monster.name;
+                if (inside(monster)) {
+                    // Overlapping already (the other player walked into it): it is pushed out, and does
+                    // not collide with them until it is.
+                    shoveOut(monster, delta);
+                    hash.extra = null;
+                } else {
+                    hash.extra = other;
+                }
                 monster.tick(level, delta);
+                hash.extra = null;
                 here.add(monster);
                 tookOver++;
             }
         } finally {
+            hash.extra = null;
             game.player = mine;
             Game.pathfinding = hostPaths;
-            // A hit on the other player is not a hit on this one: the screen does not flash for it.
-            Game.flashTimer = flashTimer;
-            Game.flashLength = flashLength;
-            Game.flashColor.set(flashWas);
+            // A hit on the other player is not a hit on this one: the screen does not flash for it. (A
+            // swing at this player finished during one of these turns still does.)
+            if (mine.hp >= hostHp) {
+                Game.flashTimer = flashTimer;
+                Game.flashLength = flashLength;
+                Game.flashColor.set(flashWas);
+            }
         }
+
+        // Then the monsters' missiles and spells, explosions, bombs and traps, wherever they are, with the
+        // host's player back in its seat: they can hit either player, whichever they reach.
+        try {
+            hash.extra = other;
+            hazards(level, level.non_collidable_entities, delta);
+            hazards(level, level.entities, delta);
+        } finally {
+            hash.extra = null;
+            other.turnOf = "";
+        }
+    }
+
+    /**
+     * Whether a monster takes this turn here, against the other player. A swing or a spell already under
+     * way finishes against whoever it was begun at; otherwise it goes for whichever player is nearer.
+     */
+    private boolean turnHere(Monster monster, Player mine) {
+        if (attacking(monster)) return before.contains(monster);
+        return distance2(monster, other) < distance2(monster, mine);
+    }
+
+    /** Runs the turn of everything on the list that can hurt a player and is not the host's own. */
+    private void hazards(Level level, Array<Entity> list, float delta) {
+        finished.clear();
+        // Things spawned meanwhile (an explosion where a spell lands) join the end of the list, and take
+        // their turn here too, as they would in the game's loop.
+        for (int i = 0; i < list.size; i++) {
+            Entity entity = list.get(i);
+            if (!entity.isActive || !hazard(entity)) continue;
+            entity.skipTick = true;
+            other.turnOf = describe(entity);
+            // An arrow tests a Player's body half a tile along x and y from where the player is (the game's
+            // CachePools.getAABB adds 0.5 for any Player). For the stand-in, it is moved back by as much for
+            // the arrow's turn, so an arrow that reaches the other player hits them.
+            boolean arrow = entity instanceof Missile;
+            float x = other.x, y = other.y;
+            if (arrow) {
+                other.x = x - 0.5f;
+                other.y = y - 0.5f;
+            }
+            try {
+                entity.tick(level, delta);
+            } finally {
+                other.x = x;
+                other.y = y;
+            }
+            if (!entity.isActive) finished.add(entity);
+        }
+        // The game's loop would clear these away after their turn; it skips them this frame.
+        for (Entity entity : finished) {
+            entity.onDispose();
+            list.removeValue(entity, true);
+        }
+        finished.clear();
+    }
+
+    /**
+     * A monster's arrow, spell or thrown thing, or an explosion, bomb or trap (which hurt everyone). Not a
+     * monster (they have their own turns) and nothing a player threw or cast (the players don't hurt each
+     * other).
+     */
+    private static boolean hazard(Entity entity) {
+        if (entity instanceof Monster) return false;
+        if (entity.owner instanceof Monster) return true;
+        return entity instanceof Explosion || entity instanceof Bomb || entity instanceof Trap;
+    }
+
+    /** For the logs: what hit the other player. */
+    private static String describe(Entity entity) {
+        Entity owner = entity instanceof Explosion ? ((Explosion) entity).owner : entity.owner;
+        String from = owner instanceof Monster ? " from " + ((Monster) owner).name : "";
+        if (entity instanceof Missile) return "arrow" + from;
+        if (entity instanceof MagicMissileProjectile) return "magic missile" + from;
+        if (entity instanceof BeamProjectile) return "beam" + from;
+        if (entity instanceof Projectile) return "projectile" + from;
+        if (entity instanceof Explosion) return "explosion" + from;
+        if (entity instanceof Bomb) return "bomb";
+        if (entity instanceof Trap) return "trap";
+        if (entity instanceof Item && ((Item) entity).name != null) return ((Item) entity).name + from;
+        return entity.getClass().getSimpleName() + from;
+    }
+
+    /** Whether the monster and the other player overlap, as the level's collision checks would see it. */
+    private boolean inside(Monster monster) {
+        return Math.abs(monster.x - other.x) < monster.collision.x + other.collision.x
+                && Math.abs(monster.y - other.y) < monster.collision.y + other.collision.y
+                && monster.z > other.z - monster.collision.z
+                && monster.z < other.z + other.collision.z;
+    }
+
+    private void shoveOut(Monster monster, float delta) {
+        float dx = monster.x - other.x, dy = monster.y - other.y;
+        float length = (float) Math.sqrt(dx * dx + dy * dy);
+        if (length < 0.001f) {
+            dx = 1f;   // exactly on top: any way out will do
+            dy = 0f;
+            length = 1f;
+        }
+        monster.xa += dx / length * SHOVE * delta;
+        monster.ya += dy / length * SHOVE * delta;
+    }
+
+    private static boolean attacking(Monster monster) {
+        for (Field field : ATTACKS) {
+            try {
+                SpriteAnimation animation = (SpriteAnimation) field.get(monster);
+                if (animation != null && animation.playing) return true;
+            } catch (IllegalAccessException hidden) {
+                // treated as not attacking
+            }
+        }
+        return false;
+    }
+
+    /** The level's spatial hash, made one that can also find the other player. */
+    private JoinerHash hashFor(Level level, Player mine) {
+        if (level.spatialhash instanceof JoinerHash) return (JoinerHash) level.spatialhash;
+        JoinerHash hash = new JoinerHash();
+        level.spatialhash = hash;
+        level.updateSpatialHash(mine);   // filled now, not at the game's next turn
+        hashLevel = level;
+        return hash;
     }
 
     /** Joiner: this game's own monsters stand still. */
@@ -168,15 +372,22 @@ final class Monsters extends Feature {
         }
     }
 
-    /** Puts the game's single map back, for playing alone. */
+    /** Puts the game's single map and the level's plain spatial hash back, for playing alone. */
     private void stop() {
+        Game game = Game.instance;
+        if (hashLevel != null && hashLevel.spatialhash instanceof JoinerHash) {
+            hashLevel.spatialhash = new SpatialHash(JoinerHash.CELL);
+            if (game != null && game.level == hashLevel && game.player != null) hashLevel.updateSpatialHash(game.player);
+        }
+        hashLevel = null;
+        here.clear();
+        before.clear();
+        other.hits.clear();
         if (hostPaths == null) return;
         hostPaths = null;
         otherPaths = null;
         pathsLevel = null;
-        other.hits.clear();
         Pathfinding plain = new Pathfinding();
-        Game game = Game.instance;
         if (game != null && game.level != null) plain.InitForLevel(game.level);
         Game.pathfinding = plain;
     }
@@ -184,5 +395,23 @@ final class Monsters extends Feature {
     private static float distance2(Entity a, Entity b) {
         float dx = a.x - b.x, dy = a.y - b.y;
         return dx * dx + dy * dy;
+    }
+
+    private static Set<Monster> identitySet() {
+        return Collections.newSetFromMap(new IdentityHashMap<Monster, Boolean>());
+    }
+
+    private static Field[] fields(String... names) {
+        Array<Field> found = new Array<Field>(Field.class);
+        for (String name : names) {
+            try {
+                Field field = Monster.class.getDeclaredField(name);
+                field.setAccessible(true);
+                found.add(field);
+            } catch (Throwable missing) {
+                Main.log("monsters: no field " + name + " in Monster; that kind of attack may change target half way");
+            }
+        }
+        return found.toArray();
     }
 }

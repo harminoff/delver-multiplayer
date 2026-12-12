@@ -20,6 +20,8 @@ final class Link {
      * own and says so here, so two never pick the same number.
      */
     static final byte LEVEL = 1, POSITION = 2, HIT = 3;
+    /** 40 to 47: Monsters. HURT is damage already decided (a monster's arrow or spell, an explosion). */
+    static final byte HURT = 40;
 
     /** Levels run to a few megabytes; anything far past that is not ours. */
     private static final int LARGEST = 64 * 1024 * 1024;
