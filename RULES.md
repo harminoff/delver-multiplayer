@@ -49,7 +49,7 @@ game does, not at the camp.
 | Reviving (built) | Hold Use on a downed player for 3 seconds; they get up with a quarter of their health. Downed players don't bleed out and monsters ignore them. As built, the reviver must be within 1.25 tiles, and a downed player whose partner disconnects gets up. |
 | Downed and stairs (built) | A downed player doesn't count for "everyone ready" and can't be left behind: the stairs stay shut until they are revived. |
 | Friendly fire (built) | Off. Players' weapons, spells and thrown items don't hurt other players. Traps and explosions hurt everyone. As built: monsters' explosions and potions, and the level's traps, hurt both players; a potion a player throws hurts only the thrower. |
-| Experience (built) | Every living player gets the full experience for every kill, whoever made it. As built, a downed player gets it too, and levels up once revived. |
+| Experience and kills (built) | Each player has their own. A monster's experience and the kill go to the player who hurt it last, and to nobody else. Burning, poison and traps count for whoever hurt it last; a monster neither player had hurt counts for the host. As built: the joiner's hits are known exactly; the host's are worked out by the host's game (a loss of health the joiner didn't cause is the host's, unless the joiner hurt the monster last and the host wasn't attacking at that moment). |
 | Difficulty | The same monsters as single player to begin with; tuned after playing. |
 | Pausing | Nothing pauses the world: not the inventory, not the menu. |
 | Party size | Two players first. Nothing in the design fixes the number; four is the aim. |

@@ -11,6 +11,8 @@ import com.interrupt.dungeoneer.entities.Monster;
 import com.interrupt.dungeoneer.entities.Player;
 import com.interrupt.dungeoneer.entities.items.ItemStack;
 import com.interrupt.dungeoneer.entities.items.Weapon;
+import com.interrupt.dungeoneer.entities.projectiles.Missile;
+import com.interrupt.dungeoneer.entities.projectiles.Projectile;
 import com.interrupt.dungeoneer.game.Game;
 import com.interrupt.dungeoneer.game.Level;
 import com.interrupt.dungeoneer.statuseffects.StatusEffect;
@@ -18,10 +20,11 @@ import com.interrupt.dungeoneer.statuseffects.StatusEffect;
 import java.lang.reflect.Field;
 import java.nio.ByteBuffer;
 import java.nio.charset.Charset;
+import java.util.IdentityHashMap;
 
 /**
- * The joiner fights the host's monsters, and every kill counts for both players. A helper of Mirror, which
- * owns the numbers both games know the monsters by and calls this at the right moments.
+ * The joiner fights the host's monsters, and a kill counts for the player who made it. A helper of Mirror,
+ * which owns the numbers both games know the monsters by and calls this at the right moments.
  *
  * Joiner. Its copies of the host's monsters are monsters of the game's own, so whatever the joiner does to
  * one (a swing, an arrow, a spell, something thrown, an explosion) lands on it by the game's own rules: the
@@ -34,13 +37,28 @@ import java.nio.charset.Charset;
  *
  * Host. The real monster is hit through the game's own Monster.hit, as the host's own weapons hit it: it
  * takes the damage, is alerted, knocked back and stunned, reacts in pain, and dies when its health is gone,
- * in the game's own way, with its loot and the experience for the host's player.
+ * in the game's own way, with its loot.
+ *
+ * Whose kill. A monster's experience and the kill go to the player who hurt it last, and to nobody else.
+ * What the joiner did is known exactly: it arrives as MIRROR_HURT. Everything else that lowers a monster's
+ * health happens inside the host's game, where the game keeps no record of who did it, so the host's game
+ * looks at each monster's health once a frame: a loss the joiner did not send is the host's player's, unless
+ * the joiner hurt the monster last and the host's player was not attacking just then (charging or swinging,
+ * or with an arrow or a spell of theirs in flight). That loss is then burning, poison or a trap, and leaves
+ * the monster with the joiner. A monster neither player had hurt, killed by a trap, counts for the host's
+ * player, as the game counts it for its one player.
+ *
+ * The game itself gives every monster's experience and kill to the player of the game it dies in. For a
+ * monster that is the joiner's, the host's game takes that away: the monster stops giving experience the
+ * moment its health is gone, before the game finishes its death, and the kill the game counts is taken off
+ * again. If a death was over before it could be seen coming (hurt and finished in one of the game's turns),
+ * the experience is taken back afterwards.
  *
  * Kills. A monster that dies on the host dies in the joiner's game too (Link.MIRROR_DIED), through the
- * game's own Monster.die: the death sound, blood, the corpse and the kill count, but no loot (the host's game
- * drops that) and the experience the host's player got. So each player gets the full experience for every
- * kill, whoever made it. (Monsters makes sure a monster dying on the host always credits the host's player,
- * even when it dies in a turn taken against the joiner.)
+ * game's own Monster.die: the death sound, blood and the corpse, but no loot (the host's game drops that).
+ * The message says whose kill it was; the joiner's game gives its player the experience and counts the kill
+ * only when it was the joiner's. (Monsters makes sure a monster dying on the host credits the host's
+ * player, even when it dies in a turn taken against the joiner; that is what is taken away here.)
  */
 final class Fight {
     private static final Charset UTF8 = Charset.forName("UTF-8");
@@ -62,6 +80,25 @@ final class Fight {
     }
 
     private final IntMap<Track> tracks = new IntMap<Track>();
+
+    /** Whose a monster is: the player who hurt it last. */
+    static final byte NOBODY = 0, HOST = 1, JOINER = 2;
+    /** How long after the host's player was last seen attacking a loss of health still counts as theirs. */
+    private static final float HOST_ACTED = 0.5f;
+
+    /** Host: what is known of who has hurt a monster. */
+    private static final class Claim {
+        /** The monster's health when this game last looked. */
+        int hp;
+        byte by = NOBODY;
+        /** Its health is gone: whose it is no longer changes. */
+        boolean settled;
+        /** The experience it would have given the host's player, taken from it because it is the joiner's. */
+        int taken = -1;
+    }
+
+    private final IdentityHashMap<Monster, Claim> claims = new IdentityHashMap<Monster, Claim>();
+    private float hostClock, hostActed = -1000f;
     private long sensedFrame = -1;
     private float clock;
 
@@ -74,6 +111,11 @@ final class Fight {
 
     void clear() {
         tracks.clear();
+        // A monster that had stopped giving experience and never died (the level was left first) gives it again.
+        for (java.util.Map.Entry<Monster, Claim> entry : claims.entrySet()) {
+            if (entry.getValue().taken >= 0) entry.getKey().givesExp = true;
+        }
+        claims.clear();
     }
 
     // Joiner
@@ -196,11 +238,13 @@ final class Fight {
 
     /**
      * Joiner: the host's monster died. The copy dies the game's own way, without loot (the host's game drops
-     * it) or experience of its own; this player gets the experience the host's player got.
+     * it) or experience of its own. The game counts a kill for its player whenever a monster dies; that kill
+     * and the experience are this player's only when the monster was.
      */
-    void died(Level level, Entity entity, String name, int number, int exp, float x, float y, float z) {
+    void died(Level level, Entity entity, String name, int number, int exp, byte by, float x, float y, float z) {
         Player player = Game.instance.player;
         int expWas = player.exp, levelWas = player.level, killsWas = player.history.monstersKilled;
+        boolean mine = by == JOINER;
         boolean shown = entity instanceof Monster;
         if (shown) {
             Monster monster = (Monster) entity;
@@ -214,16 +258,24 @@ final class Fight {
             monster.givesExp = false;
             monster.isActive = true;
             monster.skipTick = true;
+            // Monster.die counts one kill; taken off first when the kill is not this player's, so the count
+            // is never a kill too high, even for a moment.
+            if (!mine) player.history.monstersKilled--;
             monster.die(level);
             EntityBytes.remove(level, monster);
-        } else {
+        } else if (mine) {
             player.history.addMonsterKill(null);
         }
-        if (exp > 0) player.addExperience(exp);
+        if (mine && exp > 0) player.addExperience(exp);
         deaths++;
-        Main.log("fight: the host's " + name + " " + number + " died" + (shown ? " here too" : " (not shown here)") + "; experience " + expWas + " to " + player.exp
+        Main.log("fight: the host's " + name + " " + number + " died" + (shown ? " here too" : " (not shown here)") + ", the kill of " + whose(by)
+                + "; experience " + expWas + " to " + player.exp
                 + (player.level != levelWas ? ", level " + levelWas + " to " + player.level : ", level " + player.level)
                 + ", kills " + killsWas + " to " + player.history.monstersKilled);
+    }
+
+    static String whose(byte by) {
+        return by == JOINER ? "the joiner" : by == HOST ? "the host's player" : "nobody";
     }
 
     // Host
@@ -253,6 +305,7 @@ final class Fight {
         }
         Monster monster = (Monster) entity;
         int before = monster.hp;
+        Claim claim = claim(monster);
         // Monster.hit pushes it by (x, y) times its knockback and stuns it for five times that; the copy's
         // push and stun give both back.
         float knock = stun / 5f;
@@ -267,6 +320,12 @@ final class Fight {
         for (StatusEffect effect : effects) {
             monster.addStatusEffect(effect);
             carried.append(carried.length() == 0 ? ", carrying " : " and ").append(effect.statusEffectType);
+        }
+        // The joiner hurt it last. (A hit on one whose health was gone already changes nothing.)
+        if (before > 0) {
+            if (monster.hp < before) claim.by = JOINER;
+            claim.hp = monster.hp;
+            if (monster.hp <= 0) settle(monster, claim);
         }
         hitsTaken++;
         Main.log("fight: the joiner hit " + monster.name + " " + number + " with " + with + " for " + damage + carried + ": health " + before + " to " + monster.hp
@@ -300,10 +359,113 @@ final class Fight {
     }
 
     /** Host: the message for a monster that died here, with the experience it gave this game's player. */
-    static byte[] deathMessage(int epoch, int number, Monster monster) {
-        ByteBuffer body = ByteBuffer.allocate(4 + 4 + 4 + 12);
-        body.putInt(epoch).putInt(number).putInt(experience(monster));
+    /**
+     * Host, once a frame: what the host's own game did to its monsters since the last look. A loss of health
+     * the joiner did not send is the host's player's, or, on a monster the joiner hurt last while the host's
+     * player was not attacking, nobody's doing (burning, poison, a trap) and still the joiner's.
+     */
+    void hostSense(Level level, Player mine) {
+        hostClock += Gdx.graphics.getDeltaTime();
+        if (hostAttacking(level, mine)) hostActed = hostClock;
+        Array<Entity> entities = level.entities;
+        for (int i = 0; i < entities.size; i++) {
+            Entity entity = entities.get(i);
+            if (!(entity instanceof Monster) || !entity.isActive) continue;
+            Monster monster = (Monster) entity;
+            Claim claim = claims.get(monster);
+            if (claim == null) {
+                claim = claim(monster);
+                if (monster.hp <= 0) settle(monster, claim);
+                continue;
+            }
+            if (claim.settled) continue;
+            if (monster.hp < claim.hp) claim.by = fromTheHostsGame(claim.by);
+            claim.hp = monster.hp;
+            if (monster.hp <= 0) settle(monster, claim);
+        }
+    }
+
+    /** Whose a monster is after losing health to something in the host's game. */
+    private byte fromTheHostsGame(byte was) {
+        return was == JOINER && hostClock - hostActed > HOST_ACTED ? JOINER : HOST;
+    }
+
+    /** Whether the host's player is attacking: charging or swinging, or with an arrow or a spell in flight. */
+    private static boolean hostAttacking(Level level, Player mine) {
+        if (mine.attackCharge > 0f) return true;
+        if (mine.handAnimation != null && mine.handAnimation.playing) return true;
+        return flying(level.entities, mine) || flying(level.non_collidable_entities, mine);
+    }
+
+    private static boolean flying(Array<Entity> list, Player mine) {
+        if (list == null) return false;
+        for (int i = 0; i < list.size; i++) {
+            Entity entity = list.get(i);
+            if (!entity.isActive || entity.owner != mine) continue;
+            if (entity instanceof Projectile) return true;
+            // An arrow in flight; one stuck in a wall or lying on the floor is not moving.
+            if (entity instanceof Missile && Math.abs(entity.xa) + Math.abs(entity.ya) + Math.abs(entity.za) > 0.001f) return true;
+        }
+        return false;
+    }
+
+    private Claim claim(Monster monster) {
+        Claim claim = claims.get(monster);
+        if (claim == null) {
+            claim = new Claim();
+            claim.hp = monster.hp;
+            claims.put(monster, claim);
+        }
+        return claim;
+    }
+
+    /** Its health is gone. One that is the joiner's gives the host's player nothing when the game finishes it. */
+    private void settle(Monster monster, Claim claim) {
+        claim.settled = true;
+        if (claim.by == JOINER && monster.givesExp) {
+            claim.taken = experience(monster);
+            monster.givesExp = false;
+        }
+    }
+
+    /** Whose kill a death on the host was, and the experience for the joiner when it was theirs. */
+    static final class Kill {
+        byte by;
+        int exp;
+    }
+
+    /**
+     * Host: a monster has died the game's own way, which gave the host's player its experience (unless that
+     * was taken from it in time) and a kill. Both are taken back when the monster was the joiner's.
+     */
+    Kill hostDied(Monster monster, Player mine) {
+        Claim claim = claims.remove(monster);
+        Kill kill = new Kill();
+        if (claim == null) {
+            kill.by = HOST;
+            return kill;
+        }
+        // Hurt and finished within one of the game's turns: the last loss was never looked at.
+        if (!claim.settled && monster.hp < claim.hp) claim.by = fromTheHostsGame(claim.by);
+        kill.by = claim.by == JOINER ? JOINER : HOST;
+        if (kill.by != JOINER) return kill;
+        if (claim.taken >= 0) {
+            kill.exp = claim.taken;
+        } else {
+            kill.exp = experience(monster);
+            int had = mine.exp;
+            mine.exp = Math.max(0, mine.exp - kill.exp);
+            if (kill.exp > 0) Main.log("fight: " + monster.name + " was the joiner's and died before that could be seen coming: the host's player's experience " + had + " back to " + mine.exp);
+        }
+        mine.history.monstersKilled = Math.max(0, mine.history.monstersKilled - 1);
+        return kill;
+    }
+
+    static byte[] deathMessage(int epoch, int number, Monster monster, Kill kill) {
+        ByteBuffer body = ByteBuffer.allocate(4 + 4 + 4 + 12 + 1);
+        body.putInt(epoch).putInt(number).putInt(kill.exp);
         body.putFloat(monster.x).putFloat(monster.y).putFloat(monster.z);
+        body.put(kill.by);
         return body.array();
     }
 

@@ -150,7 +150,10 @@ final class Mirror extends Feature {
         if (level == null || game.level != level) return;
         if (main.hosting()) {
             if (test != null) test.frame(game, together);
-            if (game.level == level) host(game);
+            if (game.level == level) {
+                fight.hostSense(level, game.player);
+                host(game);
+            }
         } else {
             if (ready) fight.senseAll();
             show(game);
@@ -212,10 +215,13 @@ final class Mirror extends Feature {
             Entity gone = ids.forget(number);
             sent.remove(number);
             if (gone instanceof Monster && !((Monster) gone).isAlive()) {
-                // Died, the game's own way: the joiner's copy dies too, and that player gets the experience.
-                main.send(Link.MIRROR_DIED, Fight.deathMessage(epoch, number, (Monster) gone));
+                // Died, the game's own way: the joiner's copy dies too, and the player whose kill it was gets
+                // the experience.
+                Fight.Kill kill = fight.hostDied((Monster) gone, Game.instance.player);
+                main.send(Link.MIRROR_DIED, Fight.deathMessage(epoch, number, (Monster) gone, kill));
                 Main.log("mirror: " + Ids.describe(gone) + " " + number + " died in the host's level (health " + ((Monster) gone).hp
-                        + "); worth " + Fight.experience((Monster) gone) + " experience to each player");
+                        + "), the kill of " + Fight.whose(kill.by)
+                        + (kill.by == Fight.JOINER ? "; worth " + kill.exp + " experience to them" : ""));
                 continue;
             }
             ByteBuffer body = ByteBuffer.allocate(8);
@@ -391,15 +397,16 @@ final class Mirror extends Feature {
         drop(number, "gone on the host");
     }
 
-    /** Joiner: the host's monster died; so does the copy, and this player gets the experience. */
+    /** Joiner: the host's monster died; so does the copy, and this player gets the experience if the kill was theirs. */
     private void died(Game game, ByteBuffer body) {
         int theirs = body.getInt(), number = body.getInt(), exp = body.getInt();
         float x = body.getFloat(), y = body.getFloat(), z = body.getFloat();
+        byte by = body.hasRemaining() ? body.get() : Fight.NOBODY;
         if (!current(game, theirs)) return;
         Entity entity = ids.forget(number);
         Shown s = shown.remove(number);
         fight.forget(number);
-        fight.died(level, entity, s != null ? s.name : "monster", number, exp, x, y, z);
+        fight.died(level, entity, s != null ? s.name : "monster", number, exp, by, x, y, z);
     }
 
     private void drop(int number, String why) {

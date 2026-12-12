@@ -49,9 +49,9 @@ import java.util.Set;
  * What is done to the stand-in is sent to the other game: a swing to be rolled against that player's
  * armour (Link.HIT), or damage already decided (Link.HURT).
  *
- * Experience: the stand-in passes what it is given on to the host's player (Mirror then gives the joiner
- * the same), and shares the host's player's record of kills, so a monster that dies in its turn here
- * counts as it would anywhere else. A dying monster far from the host's player but near the other player
+ * Experience: the stand-in passes what it is given on to the host's player, and shares the host's player's
+ * record of kills, so a monster that dies in its turn here counts as it would anywhere else in the host's
+ * game. (Whose kill it then is, and what the host's player keeps of it, is Fight's business.) A dying monster far from the host's player but near the other player
  * is run here until it is gone, since the game's loop would leave it half-dead out of the host's reach.
  *
  * In the joiner's game the monsters are held still: the host's game is the one that runs them.
@@ -185,8 +185,8 @@ final class Monsters extends Feature {
         other.xa = other.ya = other.za = 0f;
         other.hp = other.maxHp;
         // A monster that dies in a turn taken against the other player credits whoever is in the game's
-        // player seat then: the experience and the kill go on to this game's player (the other player's game
-        // credits its own, see Fight).
+        // player seat then: the experience and the kill go on to this game's player, as for any death in
+        // this game (Fight takes them back when the kill was the other player's).
         other.credit = mine;
         other.history = mine.history;
 

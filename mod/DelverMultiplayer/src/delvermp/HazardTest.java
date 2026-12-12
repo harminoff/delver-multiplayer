@@ -22,6 +22,7 @@ import com.interrupt.dungeoneer.tiles.Tile;
  *               tiles from them over flat ground, nearer them than this player
  *   spawnby=me  with spawn: put it by this player instead (nearer this player than the other)
  *   spawnat=N   with spawn: up to N tiles away instead of three (the nearest free spot from N down to 2)
+ *   spawnhp=N   with spawn: give it N health (so that it outlasts one player's hits)
  *   root        with spawn: keep the monster where it was put (so an archer keeps shooting from there)
  *   blast=N     (host) every five seconds, an explosion of strength N just beyond the other player, on the
  *               side away from this player (a plain Explosion, not saved)
@@ -261,6 +262,7 @@ final class HazardTest {
                 monster.x = x;
                 monster.y = y;
                 monster.z = level.getTile((int) x, (int) y).getFloorHeight(x, y) + 0.5f;
+                if (Dev.value("spawnhp") != null) monster.hp = monster.maxHp = Integer.parseInt(Dev.value("spawnhp"));
                 level.SpawnEntity(monster);
                 if (root) {
                     rooted = monster;

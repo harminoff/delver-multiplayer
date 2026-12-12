@@ -78,7 +78,7 @@ final class RemotePlayer extends Player {
 
     // Bumped into, stood on, pushed or blown about: none of it moves the real player.
 
-    /** A kill in a turn taken against this player: the host's player gets it (and the joiner's game its own). */
+    /** A monster dying in a turn taken against this player: counted as any death in the host's game (see Fight). */
     @Override
     public void addExperience(int e) {
         if (credit != null && credit != this) credit.addExperience(e);
