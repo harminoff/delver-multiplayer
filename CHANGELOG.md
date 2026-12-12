@@ -3,6 +3,12 @@
 The first `## ` heading is the version `tools\package-workshop.ps1` puts in the Workshop item's `version.txt`.
 For each upload, add a heading here and write the change notes for Steam in `workshop\changenotes.txt`.
 
+## 0.3.0 (2026-12-12)
+
+- The other player is animated with the game's own frames: walking, winding up, attacking, and lying on the
+  floor when knocked down.
+- Protocol 4: both players need this version.
+
 ## 0.2.0 (2026-12-12)
 
 - Experience and kills are each player's own: they go to the player who hurt the monster last. Burning,

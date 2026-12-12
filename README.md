@@ -54,7 +54,8 @@ The rules it is being built towards are in [RULES.md](RULES.md).
   explosion don't reach the joiner, and a teleport trap moves only the host.
 - Sounds of movers and buttons play only on the host. Lights and particle effects that a trigger switches
   are not shown to the joiner.
-- The other player has no name, facing or animation. A down player's own screen shows 1 health, and the
+- The other player is drawn as the game's thief, always seen from the front, whatever they carry, and has
+  no name. A down player's own screen shows 1 health, and the
   pause menu doesn't open while down. A player who is out keeps hearing sounds from where they fell, and
   holds down a pressure plate they fell on.
 - The way out of the dungeon (the exit in Dungeon 1) is not held by the stairs rule, and checks only the
@@ -209,6 +210,7 @@ play is a new `Feature` on the list in `Main`, with message types from a range o
 | `Loot` | the items lying in the level are the host's: pickups, drops, gold |
 | `Fixtures` | doors, buttons, triggers, movers, spikes and breakables are the host's |
 | `PartyStairs` | the stairs rule |
+| `Figure` (in `Main`) | how the other player looks: the game's own thief frames for standing, walking, winding up, attacking and lying |
 | `Downed` | knocked down, crawling, revive, out until the next floor; last on the list, so it sees a fall to zero health before the game does |
 
 Shared helpers: `Use` (the player's Use press, seen and taken before the game acts on it), `Ids` (numbers
@@ -362,6 +364,13 @@ both games know a level's entities by) and `EntityBytes` (one entity as the game
     a character sent while down coming back standing on rejoining.
   - Not tried: a host who is out going through a warp, crawling with a gamepad, attacking while reviving,
     and real network delay (a gap over 0.4 s between revive messages lets the countdown run for a moment).
+- The game's sprite animations can already pick a frame by where the camera is (`SpriteAnimation.directions`,
+  with mirrored frames for the far side), and a monster knows which way it faces, but no monster in the
+  game has art for more than its front.
+- The other player's figure, 2026-12-12: with the joiner fighting through the game's own input, the host's
+  game showed them standing, winding up (the first attack frame) and attacking, once for each attack, and
+  walking while their position changed; a knocked-down partner was shown with the thief's lying frame. Seen
+  in screenshots for the attack; the lying frame only in the log.
 - The Workshop setup was tested against a stand-in Steam library (16 cases: install, repair after an
   update, uninstall, a locked or read-only jar, a jar Delver HD patched). A real start from Steam's launch
   options has not been tried with this mod's line.

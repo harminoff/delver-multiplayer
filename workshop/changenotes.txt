@@ -1,10 +1,7 @@
-[b]0.2.0[/b]
+[b]0.3.0[/b]
 
 [list]
-[*]Your own experience: a kill and its experience go to whoever hurt the monster last, not to both players.
-[*]New revive rules: knocked down with 16 seconds to be revived (2 less each further time, never under 4). You can crawl while down, and the clock stops while your partner revives you.
-[*]Out of time, you watch your partner and come back beside them on the next floor. The stairs no longer wait for a player who is out.
-[*]A Use press beside a knocked-down partner always starts the revive.
+[*]Your partner now walks, winds up and swings when they attack, and lies on the floor when knocked down.
 [/list]
 
 Both players need this version: an older one is refused when joining.
