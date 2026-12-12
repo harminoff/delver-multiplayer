@@ -45,6 +45,13 @@ The rules it is being built towards are in [RULES.md](RULES.md).
   spikes and breakables are the host's in both games. The joiner's game runs none of them on its own. A
   joiner's Use on a door or button is done by the host's game with the joiner's keys, and a joiner's hit on
   a crate breaks the host's. The host's plates, touch triggers and spikes react to the joiner.
+- Monsters show their backs. Delver draws every monster from the front, whichever way it goes; with two
+  players one of them often sees a monster from behind. The mod makes a back view of every monster sheet the
+  game has loaded, from the game's own art or a texture mod's (nothing is shipped), and each game draws a
+  living monster from behind while it faces away from that game's camera: going for the other player, say,
+  or walking off. Which way a monster faces is worked out by the host's game (the player it goes for, else
+  the spot it walks to, else the way it last went) and sent with its position; which side is seen is each game's own. This works in
+  a hosted game with nobody joined yet too, but not in single-player.
 
 ## What it does not do yet
 
@@ -55,7 +62,11 @@ The rules it is being built towards are in [RULES.md](RULES.md).
 - Sounds of movers and buttons play only on the host. Lights and particle effects that a trigger switches
   are not shown to the joiner.
 - The other player is drawn as the game's thief, always seen from the front, whatever they carry, and has
-  no name. A down player's own screen shows 1 health, and the
+  no name.
+- The back views are worked out by a program, not drawn, and some look it: a zombie's forward-reaching arms
+  read as a hat brim, a skeleton keeps its ribs, the animated skull is a blue blob with a pale patch, and a
+  worm keeps its red feelers. There are only fronts and backs, no side views; a monster that is dying or
+  dead, a corpse, and everything that is not a monster keep the game's art. A down player's own screen shows 1 health, and the
   pause menu doesn't open while down. A player who is out keeps hearing sounds from where they fell, and
   holds down a pressure plate they fell on.
 - The way out of the dungeon (the exit in Dungeon 1) is not held by the stairs rule, and checks only the
@@ -179,15 +190,19 @@ Each feature's own test options are listed at the top of its test class:
 | Class | Options | Example |
 |-------|---------|---------|
 | `MirrorTest` | host `lure=S`, `kill=S`, `onward=S`; joiner `drop=N`, `stray`, `face` | `"tough,dungeon,arena,monster,lure=4,kill=40,onward=55,quit=110" "arena,tough,face,quit=100"` |
-| `HazardTest` | host `clear`, `spawn=NAME`, `spawnby=me`, `root`, `blast=N`; joiner `beside=D` | `"tough,dungeon,arena,clear,spawn=ARCHER,root,quit=85" "arena,tough,quit=75"` |
+| `HazardTest` | host `clear`, `spawn=NAME`, `spawnby=me`, `spawntoward`, `root`, `blast=N`; joiner `beside=D` | `"tough,dungeon,arena,clear,spawn=ARCHER,root,quit=85" "arena,tough,quit=75"` |
 | `CoopTest` | `stairs=T[:T]`, `upstairs=T[:T]`, `warp=T`, `firewarp=T`, `down=T[:T]`, `downcount=N`, `revive=T[:T]`, `tease=T[:T]`, `crawl=T[:T]` with `crawlfor=S`, `leave=T`, `coop` | `"tough,dungeon,stairs=20:50,down=22,quit=95" "tough,stairs=25,revive=35,quit=88"` |
 | `FightTest` | `arm=ITEM`, `fight=T`, `toss=T`, `aim=player`, `reach`, `fightfor=S`, `away=T` | `"tough,dungeon,arena,clear,spawn=SKELETON,quit=80" "arena,tough,arm=Iron sword,fight=6,reach,quit=70"` |
 | `LootTest` | `loot` (a scripted run of pickups, drops, races and a level change, in both games) | `"tough,dungeon,arena,clear,loot,quit=185" "arena,tough,loot,quit=175"` |
 | `FixturesTest` | `opendoor=T`, `watchdoor=T`, `gate`, `lock`, `key=T`, `press=T`, `smash=T`, `plate=T` | `"tough,dungeon,arena,clear,opendoor=6,gate,lock,press=24,smash=30,onward=60,quit=95" "arena,tough,watchdoor=3,opendoor=12:21,key=16,press=17,smash=38,plate=46,quit=90"` |
+| `BacksTest` | `backart=DIR`, `look`, `shift=T:D`, `snap=DIR` | `"tough,dungeon,arena,clear,spawn=SKELETON,spawntoward,look,backart=../backart,snap=../snaps,quit=85" "arena,tough,beside=5,look,shift=28:4,snap=../snaps,quit=78"` |
 | `SaveTest` | `census`, `mark=N:T`, `checkmarks`, `wear=T`, `win=T`, `restart=T`, `guardcheck` | `--fresh-coop "tough,dungeon,arena,clear,loot,census,mark=2:20,quit=185" "arena,tough,loot,census,quit=175"`, then `"census,checkmarks,quit=50" "census,quit=42"` |
 
 The joiner's log has a "mirror check" line comparing where it draws each monster with where the host has
 it.
+
+`tools/big-art.ps1 -Scale 4` puts a stand-in texture mod in the test copy (`test\game\mods\BigArtTest`): the
+monster sheets from the copy's own `delver.jar`, each pixel made a square of four. `-Remove` takes it away.
 
 Don't rebuild the mod into the test copy while a test game is running: the game loads classes as it needs
 them, and one swapped underneath it hangs with its window open.
@@ -212,6 +227,7 @@ play is a new `Feature` on the list in `Main`, with message types from a range o
 | `PartyStairs` | the stairs rule |
 | `Figure` (in `Main`) | how the other player looks: the game's own thief frames for standing, walking, winding up, attacking and lying |
 | `Downed` | knocked down, crawling, revive, out until the next floor; last on the list, so it sees a fall to zero health before the game does |
+| `Backs` (with `BackPainter`; not on the list: `Main` calls it every frame of the co-op game, joined or not) | monsters seen from behind: a back sheet for each monster sheet, which way each monster faces, front or back in each game |
 
 Shared helpers: `Use` (the player's Use press, seen and taken before the game acts on it), `Ids` (numbers
 both games know a level's entities by) and `EntityBytes` (one entity as the game would save it).
@@ -371,10 +387,26 @@ both games know a level's entities by) and `EntityBytes` (one entity as the game
   game showed them standing, winding up (the first attack frame) and attacking, once for each attack, and
   walking while their position changed; a knocked-down partner was shown with the thief's lying frame. Seen
   in screenshots for the attack; the lying frame only in the log.
+- Which way a monster faces: the game keeps `Monster.rotation` only as a sprite direction. It is turned
+  towards where the monster moves, snaps to the same angle whenever it stands still, and is left alone while
+  it winds up or is stunned, so it can't say which way a monster faces. The mod uses the player the monster
+  goes for, else the spot it walks to (`targetx`, `targety`), else the way it last went, turned at 540
+  degrees a second.
+- The game builds every sprite sheet again at each level change (new atlases and textures), so the back
+  sheets are made again too, a sheet at a time, after each level loads. Reading and laying out a sheet is
+  done on another thread; only making the texture is on the game's: at most 4 ms a sheet, with sheets 4
+  times the size. The game's own `TextureAtlas` reads a sheet a pixel at a time and is slow on big sheets.
+- Monsters seen from behind, 2026-12-12, two games on one PC: a skeleton going for the joiner showed its
+  back in the host's game and its front in the joiner's at the same moment, and the reverse; it walked,
+  attacked and was hurt in back view with the game's frame numbers; it turned once when the player it went
+  for stepped away, in both games, without going back; its fall and its bones kept the front art. With a
+  stand-in texture mod at 4 times the size, the back sheets were made from the bigger art. Zombies wandering
+  out of sight turn often, and so change view often (about every 5 seconds), because they do turn that often.
 - The Workshop setup was tested against a stand-in Steam library (16 cases: install, repair after an
   update, uninstall, a locked or read-only jar, a jar Delver HD patched). A real start from Steam's launch
   options has not been tried with this mod's line.
 - Not tested: picking up by mouse click; drops other than the Drop key; spikes and falling floors against
   the joiner; the party going through a warp together; a real keyboard on the co-op keys; a window closed
-  by its close button; a win by carrying the orb out; two PCs with real network delay; and how a downed
-  player looks in the other game.
+  by its close button; a win by carrying the orb out; two PCs with real network delay; how a downed
+  player looks in the other game; back views of a mod's own monsters; a texture reload in the middle of a
+  level; and back views in a hosted game with nobody joined.

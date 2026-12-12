@@ -47,8 +47,11 @@ final class Mirror extends Feature {
     private static final byte ALL = 1;
     /** Bits of an entry's flags. */
     private static final byte ALIVE = 1;
-    /** One entry of a state message: number, x, y, z, frame, facing, flags, health. */
-    private static final int ENTRY = 4 + 12 + 4 + 4 + 1 + 4;
+    /**
+     * One entry of a state message: number, x, y, z, frame, the game's rotation, the way it faces (Backs:
+     * a turn in 65536ths), flags, health.
+     */
+    private static final int ENTRY = 4 + 12 + 4 + 4 + 2 + 1 + 4;
 
     final Ids ids = new Ids();
     /** The shared level these numbers belong to, and the host's count of levels shared for it. */
@@ -80,6 +83,8 @@ final class Mirror extends Feature {
     private static final class Shown {
         final String name;
         float x, y, z, rotZ;
+        /** The way the host's game says it faces (degrees, see Backs); NaN until it has said. */
+        float facing = Float.NaN;
         int tex;
         boolean alive = true, placed;
         int checks;
@@ -199,6 +204,7 @@ final class Mirror extends Feature {
                     out.writeFloat(entity.z);
                     out.writeInt(entity.tex);
                     out.writeFloat(entity.getRotation().z);
+                    out.writeShort(facing(entity));
                     out.writeByte(alive(entity) ? ALIVE : 0);
                     out.writeInt(health(entity));
                     count++;
@@ -241,12 +247,36 @@ final class Mirror extends Feature {
         float[] last = sent.get(number);
         return last == null || Math.abs(last[0] - entity.x) + Math.abs(last[1] - entity.y) + Math.abs(last[2] - entity.z) > 0.0005f
                 || last[3] != entity.tex || last[4] != entity.getRotation().z || last[5] != (alive(entity) ? 1f : 0f)
-                || last[6] != health(entity);
+                || last[6] != health(entity) || last[7] != facing(entity);
+    }
+
+    /** Host: the way the monster faces as Backs has it, in 65536ths of a turn. */
+    private short facing(Entity entity) {
+        float degrees = entity instanceof Monster ? main.backs.facing((Monster) entity) : -entity.getRotation().z;
+        return (short) Math.round(Backs.wrap(degrees) * 65536f / 360f);
+    }
+
+    /** Joiner: the way the host's game says this monster faces (degrees, see Backs), or NaN if it is not one of the host's. */
+    float hostFacing(Entity entity) {
+        Shown s = shownOf(entity);
+        return s == null ? Float.NaN : s.facing;
+    }
+
+    /** Joiner: whether the host's game says this monster is dying or dead. */
+    boolean hostSaysDead(Entity entity) {
+        Shown s = shownOf(entity);
+        return s != null && !s.alive;
+    }
+
+    private Shown shownOf(Entity entity) {
+        if (main.hosting() || level == null || !ready) return null;
+        int number = ids.of(entity);
+        return number == 0 ? null : shown.get(number);
     }
 
     private void remember(int number, Entity entity) {
         float[] last = sent.get(number);
-        if (last == null) sent.put(number, last = new float[7]);
+        if (last == null) sent.put(number, last = new float[8]);
         last[0] = entity.x;
         last[1] = entity.y;
         last[2] = entity.z;
@@ -254,6 +284,7 @@ final class Mirror extends Feature {
         last[4] = entity.getRotation().z;
         last[5] = alive(entity) ? 1f : 0f;
         last[6] = health(entity);
+        last[7] = facing(entity);
     }
 
     private static boolean alive(Entity entity) {
@@ -433,6 +464,7 @@ final class Mirror extends Feature {
             float x = body.getFloat(), y = body.getFloat(), z = body.getFloat();
             int tex = body.getInt();
             float rotZ = body.getFloat();
+            float facing = body.getShort() * 360f / 65536f;
             boolean alive = (body.get() & ALIVE) != 0;
             int hp = body.getInt();
             if (listed != null) listed.add(number);
@@ -476,6 +508,7 @@ final class Mirror extends Feature {
             s.z = z;
             s.tex = tex;
             s.rotZ = rotZ;
+            s.facing = facing;
             s.alive = alive;
             if (entity instanceof Monster) fight.hostHealth(number, (Monster) entity, hp);
         }
