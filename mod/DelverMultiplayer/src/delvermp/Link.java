@@ -23,8 +23,14 @@ abstract class Link {
      * something the joiner's game put in a copy's loot (an arrow that stuck).
      */
     static final byte MIRROR_HURT = 22, MIRROR_DIED = 23, MIRROR_LOOT = 24;
-    /** 48 to 63: the stairs rule (PartyStairs) and downed players (Downed). */
-    static final byte READY = 48, GO = 49, RESEND = 50, DOWNED = 52, REVIVE = 53, ALL_DOWN = 54;
+    /**
+     * 48 to 63: the stairs rule (PartyStairs) and knocked-down players (Downed). DOWNED, each game of its own
+     * player: up, knocked down or out, the seconds left and allowed, the knock-downs this run, and whether a
+     * revive has stopped the countdown. REVIVING, reviver to knocked-down: the seconds Use has been held (0
+     * when let go). REVIVE, reviver to knocked-down: held long enough, get up. ALL_DOWN, host to joiner:
+     * nobody is left standing.
+     */
+    static final byte READY = 48, GO = 49, RESEND = 50, REVIVING = 51, DOWNED = 52, REVIVE = 53, ALL_DOWN = 54;
     /** 40 to 47: Monsters. HURT is damage already decided (a monster's arrow or spell, an explosion). */
     static final byte HURT = 40;
     /**
