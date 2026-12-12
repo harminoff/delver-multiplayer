@@ -23,6 +23,12 @@ final class Link {
     /** 16 to 39: Mirror, the host's monsters (and later its other entities) shown in the joiner's game. */
     static final byte MIRROR_MANIFEST = 16, MIRROR_REPORT = 17, MIRROR_SPAWN = 18, MIRROR_DESPAWN = 19, MIRROR_STATE = 20,
             MIRROR_ASK = 21;
+    /**
+     * 22 to 24: fighting the host's monsters (Fight). HURT, joiner to host: what the joiner's game did to its copy
+     * of a monster. DIED, host to joiner: a monster died, with the experience it gave. LOOT, joiner to host:
+     * something the joiner's game put in a copy's loot (an arrow that stuck).
+     */
+    static final byte MIRROR_HURT = 22, MIRROR_DIED = 23, MIRROR_LOOT = 24;
     /** 48 to 63: the stairs rule (PartyStairs) and downed players (Downed). */
     static final byte READY = 48, GO = 49, RESEND = 50, DOWNED = 52, REVIVE = 53, ALL_DOWN = 54;
     /** 40 to 47: Monsters. HURT is damage already decided (a monster's arrow or spell, an explosion). */

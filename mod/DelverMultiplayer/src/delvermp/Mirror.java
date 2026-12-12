@@ -21,11 +21,14 @@ import java.nio.ByteBuffer;
  * The joiner's game shows the host's monsters where the host's game has them.
  *
  * Each monster gets a number both games agree on (see Ids). The host then sends, twenty times a second,
- * where each monster is and which frame of its sprite it shows (only those that changed; all of them once a
- * second). A monster that appears in the host's level is sent whole, as the game would save it; one that
- * dies or goes away there is taken away here. The joiner's copies never run themselves: they are moved and
- * drawn from what the host says, and a monster of the joiner's own making (the game spawns them now and
- * then) is taken away.
+ * where each monster is, which frame of its sprite it shows and its health (only those that changed; all of
+ * them once a second). A monster that appears in the host's level is sent whole, as the game would save it;
+ * one that goes away there is taken away here, and one that dies there dies here too (Fight). The joiner's
+ * copies never run themselves: they are moved and drawn from what the host says, and a monster of the
+ * joiner's own making (the game spawns them now and then) is taken away.
+ *
+ * The joiner fights the copies with the game's own weapons; what that does to a copy is sent to the host,
+ * whose real monster takes it (Fight).
  *
  * Built for monsters, but nothing below is particular to them except KIND and the sprite frame: items,
  * doors and projectiles can widen KIND and add what else they need to the state record.
@@ -44,8 +47,8 @@ final class Mirror extends Feature {
     private static final byte ALL = 1;
     /** Bits of an entry's flags. */
     private static final byte ALIVE = 1;
-    /** One entry of a state message: number, x, y, z, frame, facing, flags. */
-    private static final int ENTRY = 4 + 12 + 4 + 4 + 1;
+    /** One entry of a state message: number, x, y, z, frame, facing, flags, health. */
+    private static final int ENTRY = 4 + 12 + 4 + 4 + 1 + 4;
 
     final Ids ids = new Ids();
     /** The shared level these numbers belong to, and the host's count of levels shared for it. */
@@ -69,6 +72,9 @@ final class Mirror extends Feature {
     private final Check check = new Check();
 
     private final MirrorTest test = MirrorTest.ON ? new MirrorTest(this) : null;
+    /** The joiner's hits on the copies, and deaths, in both games. */
+    final Fight fight = new Fight(this);
+    private final FightTest fightTest = FightTest.ifWanted(this);
 
     /** Joiner: where the host last said a mirrored entity is, and how well this game has kept up. */
     private static final class Shown {
@@ -106,6 +112,7 @@ final class Mirror extends Feature {
         sent.clear();
         shown.clear();
         asked.clear();
+        fight.clear();
         sendClock = 0f;
         allClock = ALL_EVERY;
         if (main.hosting()) {
@@ -122,6 +129,7 @@ final class Mirror extends Feature {
             allStates = 0;
         }
         if (test != null) test.levelShared(game);
+        if (fightTest != null) fightTest.levelShared(game);
     }
 
     @Override
@@ -131,6 +139,7 @@ final class Mirror extends Feature {
         sent.clear();
         shown.clear();
         asked.clear();
+        fight.clear();
         level = null;
         ready = false;
         awaitingManifest = false;
@@ -143,9 +152,11 @@ final class Mirror extends Feature {
             if (test != null) test.frame(game, together);
             if (game.level == level) host(game);
         } else {
+            if (ready) fight.senseAll();
             show(game);
             if (test != null && ready) test.joinFrame(game);
         }
+        if (fightTest != null) fightTest.frame(game, together);
     }
 
     // Host
@@ -186,6 +197,7 @@ final class Mirror extends Feature {
                     out.writeInt(entity.tex);
                     out.writeFloat(entity.getRotation().z);
                     out.writeByte(alive(entity) ? ALIVE : 0);
+                    out.writeInt(health(entity));
                     count++;
                 }
             }
@@ -199,6 +211,13 @@ final class Mirror extends Feature {
             if (present.contains(number)) continue;
             Entity gone = ids.forget(number);
             sent.remove(number);
+            if (gone instanceof Monster && !((Monster) gone).isAlive()) {
+                // Died, the game's own way: the joiner's copy dies too, and that player gets the experience.
+                main.send(Link.MIRROR_DIED, Fight.deathMessage(epoch, number, (Monster) gone));
+                Main.log("mirror: " + Ids.describe(gone) + " " + number + " died in the host's level (health " + ((Monster) gone).hp
+                        + "); worth " + Fight.experience((Monster) gone) + " experience to each player");
+                continue;
+            }
             ByteBuffer body = ByteBuffer.allocate(8);
             body.putInt(epoch).putInt(number);
             main.send(Link.MIRROR_DESPAWN, body.array());
@@ -215,22 +234,28 @@ final class Mirror extends Feature {
     private boolean changed(int number, Entity entity) {
         float[] last = sent.get(number);
         return last == null || Math.abs(last[0] - entity.x) + Math.abs(last[1] - entity.y) + Math.abs(last[2] - entity.z) > 0.0005f
-                || last[3] != entity.tex || last[4] != entity.getRotation().z || last[5] != (alive(entity) ? 1f : 0f);
+                || last[3] != entity.tex || last[4] != entity.getRotation().z || last[5] != (alive(entity) ? 1f : 0f)
+                || last[6] != health(entity);
     }
 
     private void remember(int number, Entity entity) {
         float[] last = sent.get(number);
-        if (last == null) sent.put(number, last = new float[6]);
+        if (last == null) sent.put(number, last = new float[7]);
         last[0] = entity.x;
         last[1] = entity.y;
         last[2] = entity.z;
         last[3] = entity.tex;
         last[4] = entity.getRotation().z;
         last[5] = alive(entity) ? 1f : 0f;
+        last[6] = health(entity);
     }
 
     private static boolean alive(Entity entity) {
         return !(entity instanceof Actor) || ((Actor) entity).isAlive();
+    }
+
+    private static int health(Entity entity) {
+        return entity instanceof Actor ? ((Actor) entity).hp : 0;
     }
 
     /** Sends the whole entity, as a save would hold it, for the joiner to put in its level. */
@@ -261,12 +286,18 @@ final class Mirror extends Feature {
 
     @Override
     boolean received(byte type, ByteBuffer body, Game game) {
-        if (type < Link.MIRROR_MANIFEST || type > Link.MIRROR_ASK) return false;
+        if (type < Link.MIRROR_MANIFEST || type > Link.MIRROR_LOOT) return false;
         try {
             if (main.hosting()) {
                 if (type == Link.MIRROR_REPORT) report(body);
                 else if (type == Link.MIRROR_ASK) asked(body);
-            } else if (type == Link.MIRROR_MANIFEST) {
+                else if (type == Link.MIRROR_HURT) fight.hurt(body);
+                else if (type == Link.MIRROR_LOOT) fight.loot(body);
+                return true;
+            }
+            // What the joiner's game did to the copies last frame is seen before the host's word changes them.
+            if (ready && game.level == level) fight.senseAll();
+            if (type == Link.MIRROR_MANIFEST) {
                 manifest(game, body);
             } else if (type == Link.MIRROR_SPAWN) {
                 spawned(game, body);
@@ -274,6 +305,8 @@ final class Mirror extends Feature {
                 despawned(game, body);
             } else if (type == Link.MIRROR_STATE) {
                 state(game, body);
+            } else if (type == Link.MIRROR_DIED) {
+                died(game, body);
             }
         } catch (RuntimeException bad) {
             Main.log("mirror: a message of type " + type + " could not be read: " + bad);
@@ -317,7 +350,10 @@ final class Mirror extends Feature {
             EntityBytes.remove(level, extra);
             Main.log("mirror: took away " + Ids.describe(extra) + " at " + round(extra.x) + ", " + round(extra.y) + ": not in the host's list");
         }
-        for (IntMap.Entry<Entity> entry : ids.entries()) shown.put(entry.key, new Shown(entry.value));
+        for (IntMap.Entry<Entity> entry : ids.entries()) {
+            shown.put(entry.key, new Shown(entry.value));
+            fight.watch(entry.key, entry.value);
+        }
         awaitingManifest = false;
         ready = true;
 
@@ -344,6 +380,7 @@ final class Mirror extends Feature {
         asked.remove(number);
         Shown s = new Shown(entity);
         shown.put(number, s);
+        fight.watch(number, entity);
         Main.log("mirror: " + s.name + " " + number + " arrived from the host at " + round(entity.x) + ", " + round(entity.y)
                 + (old != null ? " (in place of the copy here)" : ""));
     }
@@ -354,9 +391,21 @@ final class Mirror extends Feature {
         drop(number, "gone on the host");
     }
 
+    /** Joiner: the host's monster died; so does the copy, and this player gets the experience. */
+    private void died(Game game, ByteBuffer body) {
+        int theirs = body.getInt(), number = body.getInt(), exp = body.getInt();
+        float x = body.getFloat(), y = body.getFloat(), z = body.getFloat();
+        if (!current(game, theirs)) return;
+        Entity entity = ids.forget(number);
+        Shown s = shown.remove(number);
+        fight.forget(number);
+        fight.died(level, entity, s != null ? s.name : "monster", number, exp, x, y, z);
+    }
+
     private void drop(int number, String why) {
         Entity entity = ids.forget(number);
         Shown s = shown.remove(number);
+        fight.forget(number);
         if (entity != null) EntityBytes.remove(level, entity);
         Main.log("mirror: took away " + (s != null ? s.name : Ids.describe(entity)) + " " + number + " (" + why + ")"
                 + (entity != null ? " at " + round(entity.x) + ", " + round(entity.y) : ", which this game did not have")
@@ -378,6 +427,7 @@ final class Mirror extends Feature {
             int tex = body.getInt();
             float rotZ = body.getFloat();
             boolean alive = (body.get() & ALIVE) != 0;
+            int hp = body.getInt();
             if (listed != null) listed.add(number);
             Entity entity = ids.get(number);
             Shown s = shown.get(number);
@@ -420,6 +470,7 @@ final class Mirror extends Feature {
             s.tex = tex;
             s.rotZ = rotZ;
             s.alive = alive;
+            if (entity instanceof Monster) fight.hostHealth(number, (Monster) entity, hp);
         }
         if (!all) return;
         check.states++;
@@ -493,6 +544,10 @@ final class Mirror extends Feature {
 
     Level level() {
         return level;
+    }
+
+    int epoch() {
+        return epoch;
     }
 
     static float round(float value) {
