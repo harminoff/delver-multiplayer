@@ -4,3 +4,8 @@
 # Test copies of the game and their output
 /test/
 /.claude/worktrees/
+
+# The Workshop upload folder and build output (tools\package-workshop.ps1, tools\upload-workshop.ps1)
+/dist/
+/setup/build/
+/tools/workshop/build/
