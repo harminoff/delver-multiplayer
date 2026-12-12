@@ -59,8 +59,9 @@ trusts what the other sends. Play with people you trust.
 KNOWN LIMITS
 
 Arrows, thrown items and bombs in flight aren't shared until they land. The joiner doesn't see monsters'
-missiles or status effects. Teleport traps move only the host. The other player is drawn as a thief with
-no name or animation. The way out of the dungeon isn't held for the party the way stairs are.
+missiles or status effects. Teleport traps move only the host. The other player is drawn as a thief,
+always from the front, with no name. Monsters' back views are worked out from their front art, so some
+look rough. The way out of the dungeon isn't held for the party the way stairs are.
 
 UNINSTALLING
 

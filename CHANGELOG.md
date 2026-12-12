@@ -7,6 +7,9 @@ For each upload, add a heading here and write the change notes for Steam in `wor
 
 - The other player is animated with the game's own frames: walking, winding up, attacking, and lying on the
   floor when knocked down.
+- Monsters show their backs: a monster facing away from you (going for your partner, or walking off) is drawn
+  from behind. The back views are made when the game loads its art, from whatever monster art is loaded;
+  none ships with the mod. They are worked out by a program and some are rough.
 - Protocol 4: both players need this version.
 
 ## 0.2.0 (2026-12-12)

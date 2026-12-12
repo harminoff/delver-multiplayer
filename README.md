@@ -401,7 +401,8 @@ both games know a level's entities by) and `EntityBytes` (one entity as the game
   attacked and was hurt in back view with the game's frame numbers; it turned once when the player it went
   for stepped away, in both games, without going back; its fall and its bones kept the front art. With a
   stand-in texture mod at 4 times the size, the back sheets were made from the bigger art. Zombies wandering
-  out of sight turn often, and so change view often (about every 5 seconds), because they do turn that often.
+  out of sight turn often, and so change view often (about every 5 seconds), because they do turn that often. On the merged build the
+  fight, stairs-and-revive and loot tests passed again (loot: 90 of 90 items matched) with no exceptions.
 - The Workshop setup was tested against a stand-in Steam library (16 cases: install, repair after an
   update, uninstall, a locked or read-only jar, a jar Delver HD patched). A real start from Steam's launch
   options has not been tried with this mod's line.

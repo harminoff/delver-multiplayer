@@ -2,6 +2,7 @@
 
 [list]
 [*]Your partner now walks, winds up and swings when they attack, and lies on the floor when knocked down.
+[*]Monsters show their backs. A monster going for your partner, or walking away from you, is drawn from behind. The back views are made from the game's own art when it loads (or a texture mod's), so they're approximate: some monsters look better than others.
 [/list]
 
 Both players need this version: an older one is refused when joining.
