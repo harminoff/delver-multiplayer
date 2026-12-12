@@ -1,0 +1,5 @@
+# Compiled code (tools\build.ps1 makes it)
+/mod/DelverMultiplayer/java/delvermp/
+
+# Test copies of the game and their output
+/test/

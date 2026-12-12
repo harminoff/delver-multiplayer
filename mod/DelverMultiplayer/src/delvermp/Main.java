@@ -1,0 +1,473 @@
+package delvermp;
+
+import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.Input;
+import com.badlogic.gdx.graphics.Color;
+import com.badlogic.gdx.utils.Array;
+import com.interrupt.dungeoneer.GameApplication;
+import com.interrupt.dungeoneer.GameManager;
+import com.interrupt.dungeoneer.entities.Entity;
+import com.interrupt.dungeoneer.entities.Player;
+import com.interrupt.dungeoneer.entities.Sprite;
+import com.interrupt.dungeoneer.game.Game;
+import com.interrupt.dungeoneer.game.Level;
+import com.interrupt.dungeoneer.screens.GameScreen;
+import com.interrupt.dungeoneer.serializers.KryoSerializer;
+
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
+import java.io.File;
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.nio.ByteBuffer;
+import java.util.concurrent.atomic.AtomicReference;
+
+/**
+ * Delver Multiplayer, proof of concept: two games, one level, each player sees the other move.
+ *
+ * It needs a code mod loader (see the README). One game hosts (F9) and one joins (F10). The host sends
+ * the level it is standing in, the same bytes the game writes to a save, and the joiner loads them in
+ * place of its own level. From then on each sends where its player is twenty times a second, and shows
+ * the other as a sprite. When the host changes level it sends the new one and the joiner follows.
+ *
+ * Nothing else is shared yet: each game still runs its own monsters, doors and loot.
+ */
+public final class Main implements Runnable {
+    static final int PORT = 47800;
+    private static final float SEND_EVERY = 0.05f;
+    /** The thief from the game's own monster sheet stands in for the other player. */
+    private static final int STAND_IN_TEX = 48;
+    private static final String STAND_IN_ATLAS = "entities_dungeon";
+
+    private final Dev dev = Dev.ifWanted(this);
+
+    private ServerSocket server;
+    private boolean hosting;
+    private Link link;
+    /** A connection made on another thread, waiting for the game's thread to take it up. */
+    private final AtomicReference<Link> arrived = new AtomicReference<Link>();
+    /** Something to tell the player, from another thread. */
+    private volatile String notice;
+
+    /** The level both games have, and the number the host gave it; 0 when this game is not in one. */
+    private Level shared;
+    private int sharedId;
+    private int levelsSent;
+    private boolean levelOwed;
+    private Link.Message levelWaiting;
+
+    /** Where the other player last said they were, and in which shared level. */
+    private boolean theirsKnown;
+    private int theirLevel;
+    private float theirX, theirY, theirZ, theirRot;
+    private Sprite standIn;
+
+    private float sendClock;
+    private final boolean[] wasDown = new boolean[3];
+    private int failures;
+
+    @Override
+    public void run() {
+        if (System.getProperty("delvermp.started") != null) return;
+        System.setProperty("delvermp.started", "1");
+        // Mods are loaded before the game's window opens; wait until there is one.
+        Thread waiter = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    while (Gdx.app == null) Thread.sleep(50);
+                    Gdx.app.postRunnable(everyFrame);
+                } catch (InterruptedException stopped) {
+                    // The game is closing.
+                }
+            }
+        }, "Delver Multiplayer");
+        waiter.setDaemon(true);
+        waiter.start();
+    }
+
+    /** Runs at the start of every frame, on the game's own thread, before the game ticks or draws. */
+    private final Runnable everyFrame = new Runnable() {
+        @Override
+        public void run() {
+            try {
+                frame();
+                failures = 0;
+            } catch (Throwable problem) {
+                // One bad frame is not the end; the same failure every frame is.
+                if (++failures == 1) problem.printStackTrace();
+                if (failures > 120) {
+                    log("stopping after repeated failures: " + problem);
+                    leave();
+                    return;
+                }
+            }
+            Gdx.app.postRunnable(this);
+        }
+    };
+
+    private void frame() {
+        if (dev != null) dev.everyFrame();
+        String say = notice;
+        if (say != null) {
+            notice = null;
+            tell(say);
+        }
+        Link newcomer = arrived.getAndSet(null);
+        if (newcomer != null) {
+            if (link != null) link.close();
+            link = newcomer;
+            theirsKnown = false;
+            levelWaiting = null;
+            levelOwed = hosting;
+            tell(hosting ? "A player joined" : "Connected, waiting for the host's level");
+        }
+        if (link != null && !link.open()) {
+            link = null;
+            theirsKnown = false;
+            removeStandIn();
+            tell("The other player left");
+        }
+        if (link != null) receive();
+
+        Game game = playing();
+        if (game == null) return;
+        keys();
+        if (link == null) return;
+
+        if (hosting) {
+            if (levelOwed || game.level != shared) sendLevel(game);
+        } else {
+            if (levelWaiting != null) {
+                Link.Message level = levelWaiting;
+                levelWaiting = null;
+                takeLevel(game, level.body);
+            } else if (sharedId != 0 && game.level != shared) {
+                // Took stairs alone: this game is on its own level until the host next changes level.
+                sharedId = 0;
+                tell("You left the host's level");
+            }
+        }
+        sendPosition(game);
+        showStandIn(game);
+    }
+
+    /** The game, when a level is being played; null in menus and on the screens between levels. */
+    static Game playing() {
+        if (!GameManager.gameHasStarted) return null;
+        Game game = Game.instance;
+        if (game == null || game.level == null || game.player == null) return null;
+        GameApplication app = GameApplication.instance;
+        if (app == null || app.getScreen() != app.mainScreen) return null;
+        return game;
+    }
+
+    private void keys() {
+        if (pressed(0, Input.Keys.F9)) host();
+        if (pressed(1, Input.Keys.F10)) join(address());
+        if (pressed(2, Input.Keys.F11)) {
+            leave();
+            tell("Multiplayer off");
+        }
+    }
+
+    private boolean pressed(int slot, int key) {
+        boolean down = Gdx.input.isKeyPressed(key);
+        boolean justNow = down && !wasDown[slot];
+        wasDown[slot] = down;
+        return justNow;
+    }
+
+    /** Who to join: DELVERMP_HOST, or the first line of multiplayer-join.txt beside the game, or this PC. */
+    static String address() {
+        String named = System.getenv("DELVERMP_HOST");
+        if (named != null && !named.trim().isEmpty()) return named.trim();
+        try {
+            File file = new File("multiplayer-join.txt");
+            if (file.isFile()) {
+                String first = new String(java.nio.file.Files.readAllBytes(file.toPath()), "UTF-8").split("\\r?\\n")[0].trim();
+                if (!first.isEmpty()) return first;
+            }
+        } catch (Throwable unreadable) {
+            // falls through to this PC
+        }
+        return "127.0.0.1";
+    }
+
+    void host() {
+        leave();
+        try {
+            server = new ServerSocket(PORT);
+        } catch (IOException problem) {
+            tell("Could not host: " + problem.getMessage());
+            return;
+        }
+        hosting = true;
+        final ServerSocket listening = server;
+        Thread accepter = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    while (!listening.isClosed()) {
+                        Link old = arrived.getAndSet(new Link(listening.accept()));
+                        if (old != null) old.close();
+                    }
+                } catch (IOException closed) {
+                    // Hosting was stopped.
+                }
+            }
+        }, "Delver Multiplayer host");
+        accepter.setDaemon(true);
+        accepter.start();
+        tell("Hosting on port " + PORT);
+    }
+
+    void join(final String address) {
+        leave();
+        tell("Joining " + address);
+        Thread connecter = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    int colon = address.lastIndexOf(':');
+                    String name = colon < 0 ? address : address.substring(0, colon);
+                    int port = colon < 0 ? PORT : Integer.parseInt(address.substring(colon + 1));
+                    Socket socket = new Socket();
+                    socket.connect(new InetSocketAddress(name, port), 5000);
+                    arrived.set(new Link(socket));
+                } catch (Throwable problem) {
+                    notice = "Could not join " + address + ": " + problem.getMessage();
+                }
+            }
+        }, "Delver Multiplayer join");
+        connecter.setDaemon(true);
+        connecter.start();
+    }
+
+    void leave() {
+        if (server != null) {
+            try {
+                server.close();
+            } catch (IOException alreadyClosed) {
+                // nothing to do
+            }
+            server = null;
+        }
+        hosting = false;
+        if (link != null) link.close();
+        link = null;
+        Link unused = arrived.getAndSet(null);
+        if (unused != null) unused.close();
+        levelWaiting = null;
+        theirsKnown = false;
+        shared = null;
+        sharedId = 0;
+        removeStandIn();
+    }
+
+    private void receive() {
+        for (Link.Message message = link.poll(); message != null; message = link.poll()) {
+            if (message.type == Link.POSITION && message.body.length == 20) {
+                ByteBuffer body = ByteBuffer.wrap(message.body);
+                theirLevel = body.getInt();
+                theirX = body.getFloat();
+                theirY = body.getFloat();
+                theirZ = body.getFloat();
+                theirRot = body.getFloat();
+                theirsKnown = true;
+            } else if (message.type == Link.LEVEL && !hosting) {
+                // Loaded once this game is in a level of its own to swap it for.
+                levelWaiting = message;
+            }
+        }
+    }
+
+    private void sendLevel(Game game) {
+        levelOwed = false;
+        shared = game.level;
+        removeStandIn();
+        byte[] level = pack(game.level);
+        if (level == null) {
+            sharedId = 0;
+            tell("Could not send this level to the other player");
+            return;
+        }
+        sharedId = ++levelsSent;
+        try {
+            ByteArrayOutputStream bytes = new ByteArrayOutputStream(level.length + 32);
+            DataOutputStream out = new DataOutputStream(bytes);
+            Player player = game.player;
+            out.writeInt(sharedId);
+            out.writeInt(player.levelNum);
+            out.writeFloat(player.x);
+            out.writeFloat(player.y);
+            out.writeFloat(player.z);
+            out.writeFloat(player.rot);
+            out.write(level);
+            link.send(Link.LEVEL, bytes.toByteArray());
+            log("sent level " + sharedId + " (" + game.level.levelName + ", " + level.length / 1024 + " KB)");
+        } catch (IOException impossible) {
+            throw new IllegalStateException(impossible);
+        }
+    }
+
+    /**
+     * The level as the game would save it: without what a save leaves out (particles and the like, which
+     * includes the other player's stand-in), and with each tile's materials where a load looks for them.
+     */
+    private static byte[] pack(Level level) {
+        Array<Entity> entities = level.entities, loose = level.non_collidable_entities, fixed = level.static_entities;
+        try {
+            level.entities = kept(entities);
+            level.non_collidable_entities = kept(loose);
+            level.static_entities = kept(fixed);
+            if (level.tileMaterials != null && level.tileMaterials.length == level.tiles.length) {
+                for (int i = 0; i < level.tiles.length; i++) {
+                    level.tileMaterials[i] = level.tiles[i] == null ? null : level.tiles[i].materials;
+                }
+            }
+            return KryoSerializer.toBytes(level);
+        } finally {
+            level.entities = entities;
+            level.non_collidable_entities = loose;
+            level.static_entities = fixed;
+        }
+    }
+
+    private static Array<Entity> kept(Array<Entity> all) {
+        if (all == null) return null;
+        Array<Entity> kept = new Array<Entity>(all.size);
+        for (Entity entity : all) {
+            if (entity.persists && entity.isActive) kept.add(entity);
+        }
+        return kept;
+    }
+
+    /** Swaps this game's level for the host's, the way the game itself changes level. */
+    private void takeLevel(Game game, byte[] body) {
+        try {
+            DataInputStream in = new DataInputStream(new ByteArrayInputStream(body));
+            int id = in.readInt();
+            int levelNum = in.readInt();
+            float x = in.readFloat(), y = in.readFloat(), z = in.readFloat(), rot = in.readFloat();
+            byte[] bytes = new byte[in.available()];
+            in.readFully(bytes);
+            Level level = KryoSerializer.loadLevel(bytes);
+            if (level == null) throw new IOException("the level could not be read");
+
+            removeStandIn();
+            Level old = game.level;
+            try {
+                old.preSaveCleanup();   // stops its sounds and lights, as leaving a level does
+            } catch (Throwable untidy) {
+                log("the old level did not close cleanly: " + untidy);
+            }
+            GameManager.renderer.freeLoadedLevel();
+            Player player = game.player;
+            game.level = level;
+            setLevelNum(game, levelNum);
+            player.levelNum = levelNum;
+            level.setPlayer(player);
+            level.init(Level.Source.LEVEL_LOAD);
+            player.x = x;
+            player.y = y;
+            player.z = z;
+            player.rot = rot;
+            player.xa = 0f;
+            player.ya = 0f;
+            player.ignoreStairs = true;
+            level.rendererDirty = true;
+            GameScreen.resetDelta = true;
+
+            shared = level;
+            sharedId = id;
+            if (dev != null) dev.levelTaken(game);
+            tell("You are in the host's level");
+            log("took level " + id + " (" + level.levelName + ", " + bytes.length / 1024 + " KB)");
+        } catch (Throwable problem) {
+            problem.printStackTrace();
+            tell("Could not load the host's level: " + problem);
+        }
+    }
+
+    /** The game keeps its level number to itself; saves and the stairs go by it. */
+    private static void setLevelNum(Game game, int levelNum) throws Exception {
+        java.lang.reflect.Field field = Game.class.getDeclaredField("levelNum");
+        field.setAccessible(true);
+        field.setInt(game, levelNum);
+    }
+
+    private void sendPosition(Game game) {
+        sendClock += Gdx.graphics.getDeltaTime();
+        if (sendClock < SEND_EVERY) return;
+        sendClock = 0f;
+        Player player = game.player;
+        ByteBuffer body = ByteBuffer.allocate(20);
+        body.putInt(game.level == shared ? sharedId : 0);
+        body.putFloat(player.x).putFloat(player.y).putFloat(player.z).putFloat(player.rot);
+        link.send(Link.POSITION, body.array());
+    }
+
+    private void showStandIn(Game game) {
+        boolean together = theirsKnown && sharedId != 0 && theirLevel == sharedId && game.level == shared;
+        if (!together) {
+            removeStandIn();
+            return;
+        }
+        boolean fresh = standIn == null;
+        if (fresh) {
+            standIn = new Sprite(theirX, theirY, theirZ, STAND_IN_TEX);
+            standIn.id = "delvermp-player";
+            standIn.setSpriteAtlas(STAND_IN_ATLAS);
+            standIn.persists = false;   // never written to a save or sent with a level
+            standIn.isSolid = false;
+            standIn.fullbrite = true;
+            standIn.color = Color.WHITE;
+            log("the other player is in view of this level at " + theirX + ", " + theirY);
+        }
+        // A save takes it out of the level (it does not persist); it goes back the next frame.
+        Array<Entity> loose = game.level.non_collidable_entities;
+        if (!loose.contains(standIn, true)) loose.add(standIn);
+        float dx = theirX - standIn.x, dy = theirY - standIn.y, dz = theirZ - standIn.z;
+        // Eased between updates; a jump (stairs, a teleport) is not walked.
+        float ease = fresh || dx * dx + dy * dy > 9f ? 1f : Math.min(1f, Gdx.graphics.getDeltaTime() * 15f);
+        standIn.x += dx * ease;
+        standIn.y += dy * ease;
+        standIn.z += dz * ease;
+        standIn.updateDrawable();
+    }
+
+    private void removeStandIn() {
+        if (standIn == null) return;
+        Game game = Game.instance;
+        if (game != null && game.level != null && game.level.non_collidable_entities != null) {
+            game.level.non_collidable_entities.removeValue(standIn, true);
+        }
+        if (shared != null && shared.non_collidable_entities != null) {
+            shared.non_collidable_entities.removeValue(standIn, true);
+        }
+        standIn = null;
+    }
+
+    /** For the dev helper: where the stand-in is drawn, or null when the other player is not shown. */
+    float[] standInAt() {
+        return standIn == null ? null : new float[] {standIn.x, standIn.y, standIn.z};
+    }
+
+    boolean hosting() {
+        return hosting;
+    }
+
+    void tell(String text) {
+        log(text);
+        if (Game.instance != null) Game.ShowMessage(text, 4f);
+    }
+
+    static void log(String text) {
+        System.out.println("[Delver Multiplayer] " + text);
+    }
+}
