@@ -1,0 +1,17 @@
+The code mod loader: src\delvermods\loader\Boot.java and Loader.java
+
+These two files are copied unchanged from the Delver HD project (C:\Programming\Repos\Delver Texture Mods,
+tools\modloader\src\delvermods\loader), whose setup puts the same loader into delver.jar for the Delver HD
+mod (Steam Workshop item 3848328436). They must stay identical to that project's copy, line for line:
+
+- Either mod's setup sees the loader the other one installed and leaves it alone, so a player who already
+  uses Delver HD's launch line needs no second line.
+- Delver HD's setup reinstalls the loader when the classes in delver.jar differ, byte for byte, from its own.
+  Compiled the same way (javac --release 8 -encoding UTF-8, against the game's untouched jar), these sources
+  give the same two class files as Delver HD's build:
+    delvermods/loader/Boot.class    sha256 dddceeecc1585cdd3c0b328fc051ecd608071d0eb10461ab1b5350d01b7ea879
+    delvermods/loader/Loader.class  sha256 d1e914907301c05957051f886b2de7c0c920f5340a2ce8dd0c8b517f95aa954c
+
+A change to the loader is made in the Delver HD project first and copied here. Nothing (not even a comment)
+is added to these files here: a moved line changes the class files. tools\package-workshop.ps1 compares them
+with the Delver HD project's copy when that is on this PC, and the class files with the hashes above.

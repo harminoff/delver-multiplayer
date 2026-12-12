@@ -1,0 +1,68 @@
+;; The players' README.txt, put into the Workshop item by tools\package-workshop.ps1. Lines starting with ";;"
+;; are left out; {ITEM_ID} becomes the item's id. Keep it in step with workshop\description.txt.
+Delver Multiplayer
+==================
+
+Two-player co-op for Delver: you and a friend in the same dungeon, in the same run. The host's game runs
+the world; both of you fight the same monsters, share the loot (first come; gold split evenly; full
+experience for both), take the stairs together, and revive each other when one goes down (stand over your
+partner and hold Use for 3 seconds). Each of you starts the run with a new character, and the run is saved
+on the host's PC in save slots of its own. Your single-player saves are never touched.
+
+An early test release: two players only, Windows, and BOTH players need this mod.
+
+SETTING IT UP (both players)
+
+1. Subscribe to the mod on the Steam Workshop.
+2. In Steam: right-click Delver > Properties > General > Launch Options, and paste this one line:
+
+     "C:\Program Files (x86)\Steam\steamapps\common\Delver\jre-x64-windows\bin\javaw.exe" -jar "C:\Program Files (x86)\Steam\steamapps\workshop\content\249630\{ITEM_ID}\setup\DelverMultiplayerSetup.jar" launch %command%
+
+   That is for Steam's usual folder. If Delver is in another Steam library (say D:\SteamLibrary), put
+   that folder in place of C:\Program Files (x86)\Steam, in both places, and keep the quotes.
+
+   If you already use Delver HD's launch line, you need nothing more: it puts in the same code mod loader.
+
+Each time you start Delver from Steam, the setup checks in a moment that the game can run code mods (and
+puts that right after a Delver update), then starts the game. What it did last is in
+multiplayer-setup-log.txt in Delver's folder; if something goes wrong it says so in a small window, and
+the game starts anyway.
+
+PLAYING
+
+  F9         host the co-op run (go on with the saved one, or start one with a new character)
+  Shift+F9   host a new co-op run (the saved one is moved to save\coop-old-<date>, not deleted)
+  F10        join the host's co-op run
+  F11        leave (joiner), or end the session and save the run (host)
+
+They work from the main menu or from inside a single-player game, which is saved and left first.
+
+;; STEAM-NETWORKING: the next paragraph is how joining works today, by address. When the Steam networking is
+;; merged, replace it with: "The joiner presses F10 and joins a Steam friend who is hosting: no addresses."
+To join, write the host's address (and :port if not 47800) on the first line of multiplayer-join.txt in
+Delver's folder, beside delver.jar. The host's PC must be reachable on TCP port 47800 (same network, a
+forwarded port, or a virtual LAN).
+
+A new player can join until the party goes below the camp; someone who was in the run can rejoin any time.
+
+PLAY WITH FRIENDS
+
+Code mods are not sandboxed: they run with the same access to your PC as the game. In co-op, each game
+trusts what the other sends. Play with people you trust.
+
+KNOWN LIMITS
+
+Arrows, thrown items and bombs in flight aren't shared until they land. The joiner doesn't see monsters'
+missiles or status effects. Teleport traps move only the host. The other player is drawn as a thief with
+no name or animation. The way out of the dungeon isn't held for the party the way stairs are.
+
+UNINSTALLING
+
+Take the line out of Delver's launch options and unsubscribe. To take the code mod loader out of
+delver.jar as well: right-click Delver > Properties > Installed Files > Verify integrity of game files
+(keep it if you use Delver HD). Or, in a command window:
+
+  "<Delver's folder>\jre-x64-windows\bin\java.exe" -jar "<this folder>\setup\DelverMultiplayerSetup.jar" uninstall
+
+which puts delver.jar.original back ("check" in place of "uninstall" says what it would do and changes
+nothing).
