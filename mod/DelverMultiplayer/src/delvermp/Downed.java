@@ -116,6 +116,7 @@ final class Downed extends Feature {
     private Game endedGame;
     /** Seconds the Use key has been held over the knocked-down other player; 0 when not reviving. */
     private float reviving;
+    private boolean inReach;
     private float stateClock, progressClock, statusClock, remindClock;
     private int lastWhole = -1, otherLastWhole = -1;
 
@@ -194,6 +195,15 @@ final class Downed extends Feature {
 
     int timesDown() {
         return timesDown;
+    }
+
+    /**
+     * Whether a Use press now is a revive's: this player stands in reach of their knocked-down partner. (As of
+     * the last frame: this feature runs after the ones that ask.) They leave the press alone, so that it
+     * picks nothing up and opens nothing.
+     */
+    boolean reviveInReach() {
+        return inReach;
     }
 
     /** Whether this feature has something on screen all the time now (other features keep theirs back). */
@@ -316,6 +326,7 @@ final class Downed extends Feature {
     void stopped() {
         otherState = UP;
         otherPaused = false;
+        inReach = false;
         if (reviving > 0f) Main.log("stopped reviving: the other player is gone");
         reviving = 0f;
         returning = false;
@@ -673,7 +684,7 @@ final class Downed extends Feature {
     /** Holding Use over the knocked-down other player for three seconds gets them up; nothing else meanwhile. */
     private void revive(Game game, boolean together, float delta) {
         Player player = game.player;
-        boolean inReach = together && otherState == KNOCKED && state == UP && !player.isDead
+        inReach = together && otherState == KNOCKED && state == UP && !player.isDead
                 && Math.hypot(player.x - main.otherX(), player.y - main.otherY()) <= REVIVE_REACH;
         // A Use press beside them is the revive's: the game uses nothing else with it.
         if (inReach && Use.pressed(game)) Use.consume(game);

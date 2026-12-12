@@ -4,9 +4,11 @@ Delver Multiplayer
 ==================
 
 Two-player co-op for Delver: you and a friend in the same dungeon, in the same run. The host's game runs
-the world; both of you fight the same monsters, share the loot (first come; gold split evenly; full
-experience for both), take the stairs together, and revive each other when one goes down (stand over your
-partner and hold Use for 3 seconds). Each of you starts the run with a new character, and the run is saved
+the world; both of you fight the same monsters, share the loot (first come; gold split evenly;
+experience for your own kills), take the stairs together, and revive each other. At zero health you are
+knocked down with 16 seconds on the clock (2 less each further time) and can crawl; your partner stands
+over you and holds Use for 3 seconds. Out of time, you watch your partner and are back beside them on the
+next floor. Each of you starts the run with a new character, and the run is saved
 on the host's PC in save slots of its own. Your single-player saves are never touched.
 
 An early test release: two players only, Windows, and BOTH players need this mod.

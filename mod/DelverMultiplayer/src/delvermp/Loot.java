@@ -910,7 +910,7 @@ final class Loot extends Feature {
     /** A Use press on an item lying in the shared level is this feature's: it asks the host. */
     private void catchUse(Game game) {
         Player player = game.player;
-        if (!Use.pressed(game)) return;
+        if (main.downed.reviveInReach() || !Use.pressed(game)) return;
         Entity centered = Use.picked(game);
         if (!(centered instanceof Item)) return;
         int number = ids.of(centered);

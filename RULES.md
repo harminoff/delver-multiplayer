@@ -21,9 +21,20 @@ the party is waiting for. Players are never on different floors (the game holds 
 As built: being at the stairs means having pressed Use on them and staying within a tile and a half. Warps
 between levels follow the same rule. The way out of the dungeon does not yet.
 
-### Death: your partner can revive you (built)
-A player who runs out of health is downed where they fell, not dead. Another player revives them by standing
-over them. The run ends, as a normal death does, when every player is down at the same time.
+### Death: knocked down, revived, or out until the next floor (built)
+A player who runs out of health is knocked down where they fell, with a short time to be revived: 16 seconds
+the first time in a run, 2 seconds less each further time, never under 4. While down they can crawl slowly
+and do nothing else; monsters leave them alone and nothing hurts them. The other player revives them by
+standing over them and holding Use for 3 seconds, doing nothing else meanwhile; the time stops while they
+do, and letting go or stepping away starts the revive over. If the time runs out the player is out: nobody
+can revive them, the other game no longer shows them, and their view follows the other player until the
+party reaches another floor, where they stand beside the other player again. The run ends, as a normal death
+does, when nobody is left standing. (After Gunfire Reborn's revive, where the dead come back at the next
+stage.)
+
+As built: the reviver must be within 1.25 tiles; a revived or returning player has a quarter of their
+health; a crawl is 0.5 tiles a second; the count of knock-downs starts again with a new run, and also when
+the game is closed and the run continued.
 
 ### Loot: one world, first come (built)
 Every item exists once; whoever picks it up has it. Players can drop items for each other. Gold is split
@@ -38,16 +49,15 @@ host's PC, apart from the three single-player slots, and the same group can cont
 single-player save is read or written.
 
 As built: the run is `save\20` on the host's PC, and it holds each joiner's character. Starting a new run
-moves the old one aside instead of deleting it. A character saved while downed comes back standing with a
-quarter of its health. A first-ever run starts in the game's opening wilderness, as a first single-player
+moves the old one aside instead of deleting it. A character saved or sent while knocked down or out comes back standing with a quarter of its health. A first-ever run starts in the game's opening wilderness, as a first single-player
 game does, not at the camp.
 
 ## Proposed
 
 | Rule | Default |
 |------|---------|
-| Reviving (built) | Hold Use on a downed player for 3 seconds; they get up with a quarter of their health. Downed players don't bleed out and monsters ignore them. As built, the reviver must be within 1.25 tiles, and a downed player whose partner disconnects gets up. |
-| Downed and stairs (built) | A downed player doesn't count for "everyone ready" and can't be left behind: the stairs stay shut until they are revived. |
+| Reviving (built) | Hold Use on a knocked-down player for 3 seconds; they get up with a quarter of their health. As built, the reviver must be within 1.25 tiles, the countdown stops while the revive goes on, and a down player whose partner leaves or disconnects gets up. |
+| Downed and stairs (built) | The stairs stay shut while a player is knocked down and can still be revived. A player who is out doesn't count; they come along and stand beside the other on the new floor. |
 | Friendly fire (built) | Off. Players' weapons, spells and thrown items don't hurt other players. Traps and explosions hurt everyone. As built: monsters' explosions and potions, and the level's traps, hurt both players; a potion a player throws hurts only the thrower. |
 | Experience and kills (built) | Each player has their own. A monster's experience and the kill go to the player who hurt it last, and to nobody else. Burning, poison and traps count for whoever hurt it last; a monster neither player had hurt counts for the host. As built: the joiner's hits are known exactly; the host's are worked out by the host's game (a loss of health the joiner didn't cause is the host's, unless the joiner hurt the monster last and the host wasn't attacking at that moment). |
 | Difficulty | The same monsters as single player to begin with; tuned after playing. |

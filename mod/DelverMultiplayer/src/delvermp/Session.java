@@ -633,7 +633,7 @@ final class Session {
         body.putInt(++charactersSent).put(json);
         main.send(Link.CHARACTER, body.array());
         Main.log("sent my character #" + charactersSent + " (" + why + (down ? ", down, so written as up with a quarter of its health" : "")
-                + "): " + Characters.describe(player));
+                + "): " + Characters.describe(down ? Characters.read(json) : player));
     }
 
     /** For Main.takeLevel: put the joiner beside the host the first time, not on top of them. */

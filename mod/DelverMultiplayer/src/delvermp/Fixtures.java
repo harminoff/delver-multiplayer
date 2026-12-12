@@ -1105,7 +1105,7 @@ final class Fixtures extends Feature {
 
     /** A Use press here on a numbered door, button or trigger is the host's to carry out. */
     private void catchUse(Game game) {
-        if (main.downed.meDown() || !Use.pressed(game)) return;
+        if (main.downed.meDown() || main.downed.reviveInReach() || !Use.pressed(game)) return;
         Entity centered = Use.picked(game);
         if (centered == null || !usable(centered)) return;
         int number = ids.of(centered);

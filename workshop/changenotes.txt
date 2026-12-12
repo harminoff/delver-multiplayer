@@ -1,7 +1,10 @@
-[b]First test release.[/b]
+[b]0.2.0[/b]
 
-Two-player co-op for Delver: one shared dungeon run by the host, shared monsters, loot, doors and traps, stairs together, downed and revive, and a co-op save of its own that never touches your single-player saves.
+[list]
+[*]Your own experience: a kill and its experience go to whoever hurt the monster last, not to both players.
+[*]New revive rules: knocked down with 16 seconds to be revived (2 less each further time, never under 4). You can crawl while down, and the clock stops while your partner revives you.
+[*]Out of time, you watch your partner and come back beside them on the next floor. The stairs no longer wait for a player who is out.
+[*]A Use press beside a knocked-down partner always starts the revive.
+[/list]
 
-Steam friends find each other without addresses: the host presses F9, the joiner F10.
-
-Both players need the mod and the launch options line from the description. Tested with two games on one PC so far: tell us how it goes over the internet.
+Both players need this version: an older one is refused when joining.

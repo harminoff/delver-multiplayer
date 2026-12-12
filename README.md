@@ -27,13 +27,17 @@ The rules it is being built towards are in [RULES.md](RULES.md).
 - A co-op run has a save of its own on the host's PC, apart from the three single-player slots, which the
   mod never reads, writes or deletes. Every player starts a run with a new character. The joiner's
   character is kept in the host's save, and the same player gets it back on rejoining.
-- A player at zero health is downed, not dead. The other player stands over them and holds Use for 3
-  seconds; they get up with a quarter of their health. Monsters leave a downed player alone and go for the
-  one still standing. When both are down, the run ends in both games as an ordinary death does.
+- A player at zero health is knocked down, not dead, with 16 seconds to be revived (2 less each further
+  time in a run, never under 4). They can crawl slowly. The other player stands over them and holds Use for
+  3 seconds; the time stops meanwhile, and they get up with a quarter of their health. Out of time, they
+  are out until the party takes the stairs (or a warp): their view follows the other player, who goes on
+  alone, and they stand beside them on the next floor. Monsters leave a down player alone. When nobody is
+  left standing, the run ends in both games as an ordinary death does.
 - The joiner fights the host's monsters with any weapon, bow, wand or thrown item. Hits land on the host's
   real monster with the game's own rules (hurt, knockback, stun, poison, fire, slow, paralysis). Health
-  stays in step, and a monster that dies dies in both games, leaving its corpse. Every kill gives both
-  players the full experience and counts in both players' kill totals. The players cannot hurt each other.
+  stays in step, and a monster that dies dies in both games, leaving its corpse. Each player has
+  their own experience and kill count: a kill and its experience go to the player who hurt the monster
+  last (burning, poison and traps count for whoever hurt it last). The players cannot hurt each other.
 - Both players share one set of items. What one picks up is gone for the other (the host decides who was
   first); what one drops, or a dead monster or broken crate leaves, the other can pick up. Gold is split
   evenly, and the one who picks it up keeps the odd coin.
@@ -50,8 +54,9 @@ The rules it is being built towards are in [RULES.md](RULES.md).
   explosion don't reach the joiner, and a teleport trap moves only the host.
 - Sounds of movers and buttons play only on the host. Lights and particle effects that a trigger switches
   are not shown to the joiner.
-- The other player has no name, facing or animation. A downed player's own screen shows 1 health and no
-  revive progress, and the pause menu doesn't open while down.
+- The other player has no name, facing or animation. A down player's own screen shows 1 health, and the
+  pause menu doesn't open while down. A player who is out keeps hearing sounds from where they fell, and
+  holds down a pressure plate they fell on.
 - The way out of the dungeon (the exit in Dungeon 1) is not held by the stairs rule, and checks only the
   host for the orb.
 - The joiner's character is kept the moment the host receives it, but the host's levels are saved only at a
@@ -174,7 +179,7 @@ Each feature's own test options are listed at the top of its test class:
 |-------|---------|---------|
 | `MirrorTest` | host `lure=S`, `kill=S`, `onward=S`; joiner `drop=N`, `stray`, `face` | `"tough,dungeon,arena,monster,lure=4,kill=40,onward=55,quit=110" "arena,tough,face,quit=100"` |
 | `HazardTest` | host `clear`, `spawn=NAME`, `spawnby=me`, `root`, `blast=N`; joiner `beside=D` | `"tough,dungeon,arena,clear,spawn=ARCHER,root,quit=85" "arena,tough,quit=75"` |
-| `CoopTest` | `stairs=T[:T]`, `upstairs=T[:T]`, `warp=T`, `firewarp=T`, `down=T`, `revive=T`, `coop` | `"tough,dungeon,stairs=20:50,down=22,quit=95" "tough,stairs=25,revive=35,quit=88"` |
+| `CoopTest` | `stairs=T[:T]`, `upstairs=T[:T]`, `warp=T`, `firewarp=T`, `down=T[:T]`, `downcount=N`, `revive=T[:T]`, `tease=T[:T]`, `crawl=T[:T]` with `crawlfor=S`, `leave=T`, `coop` | `"tough,dungeon,stairs=20:50,down=22,quit=95" "tough,stairs=25,revive=35,quit=88"` |
 | `FightTest` | `arm=ITEM`, `fight=T`, `toss=T`, `aim=player`, `reach`, `fightfor=S`, `away=T` | `"tough,dungeon,arena,clear,spawn=SKELETON,quit=80" "arena,tough,arm=Iron sword,fight=6,reach,quit=70"` |
 | `LootTest` | `loot` (a scripted run of pickups, drops, races and a level change, in both games) | `"tough,dungeon,arena,clear,loot,quit=185" "arena,tough,loot,quit=175"` |
 | `FixturesTest` | `opendoor=T`, `watchdoor=T`, `gate`, `lock`, `key=T`, `press=T`, `smash=T`, `plate=T` | `"tough,dungeon,arena,clear,opendoor=6,gate,lock,press=24,smash=30,onward=60,quit=95" "arena,tough,watchdoor=3,opendoor=12:21,key=16,press=17,smash=38,plate=46,quit=90"` |
@@ -200,11 +205,11 @@ play is a new `Feature` on the list in `Main`, with message types from a range o
 | Feature | Does |
 |---------|------|
 | `Monsters` (with `RemotePlayer`, `Paths`, `JoinerHash`) | host: monsters and what they shoot deal with both players |
-| `Mirror` (with `Fight`) | joiner: shows the host's monsters, and sends the host what the joiner does to them; kills and experience |
+| `Mirror` (with `Fight`) | joiner: shows the host's monsters, and sends the host what the joiner does to them; whose kill a death was, and the experience for that player |
 | `Loot` | the items lying in the level are the host's: pickups, drops, gold |
 | `Fixtures` | doors, buttons, triggers, movers, spikes and breakables are the host's |
 | `PartyStairs` | the stairs rule |
-| `Downed` | downed and revive; last on the list, so it sees a fall to zero health before the game does |
+| `Downed` | knocked down, crawling, revive, out until the next floor; last on the list, so it sees a fall to zero health before the game does |
 
 Shared helpers: `Use` (the player's Use press, seen and taken before the game acts on it), `Ids` (numbers
 both games know a level's entities by) and `EntityBytes` (one entity as the game would save it).
@@ -227,7 +232,11 @@ both games know a level's entities by) and `EntityBytes` (one entity as the game
 - Some levels spawn the same monsters in both games on their own (10 zombies in a Dungeon 2); the joiner
   takes its own away and receives the host's.
 - The game kills its player at the start of its tick and ends the run only when the dying animation stops.
-  Setting `isDead` with an animation that never ends is how a player is downed without the run ending.
+  Setting `isDead` with an animation that never ends is how a player is knocked down without the run
+  ending. The game still runs the player's physics, so crawling is the game's own movement keys turned into
+  a slow speed. An out player's camera is the same animation's offset, moved every frame to behind the
+  other player. `Entity.isSolid = false` hides the body from collisions and triggers and `Player.inEditor`
+  stops pickups and touches; both are saved with a player, so they are put back before any save.
 - Stairs are taken by a Use press on them; the press can be taken out of the game's input before the game
   sees it. Warps (`TriggeredWarp`) are in normal play: the camp's waterfall cave, its way into the intro
   level, and the Well's pit.
@@ -321,6 +330,38 @@ both games know a level's entities by) and `EntityBytes` (one entity as the game
   - Not proven until two people try it: a P2P session between two SteamIDs, the friend-and-member check
     against a real second player, invites and Join Game, starting the game from an invite, and how fast
     Steam's relay is.
+- The game keeps no record of who hurt a monster: every death gives its experience and a kill to the one
+  player of the game it happens in. So the joiner's hits are known exactly (they arrive as messages), and
+  the host's game works out its own player's from each monster's health, frame by frame: a loss the joiner
+  did not send is the host's player's, unless the joiner hurt the monster last and the host's player was
+  not attacking just then. A host swinging at nothing while the joiner's poison finishes a monster gets
+  that kill.
+- Tests of experience per player, 2026-12-12 (a skeleton worth 4 experience, both players starting at 0):
+  - The joiner killed it: joiner 4 and one kill, host 0 and no kill.
+  - The host killed it: host 4 and one kill, joiner 0 and no kill.
+  - A skeleton with 60 health, the joiner hit it four times and stopped, the host finished it: the host's.
+  - The same with the host first and the joiner finishing: the joiner's.
+  - A fire wand's hit that killed outright: the joiner's.
+  - Not reached in a test: a monster finished by burning or poison alone, or by a trap.
+- Tests of the revive rules on the combined mod, 2026-12-12:
+  - One player knocked down three times: 16, 14 and 12 seconds allowed. Crawling with the move key held:
+    1.49 tiles in 2.97 seconds, seen moving in the other game. A revive let go after 1.2 seconds started
+    over, with the countdown stopped at 10.25 s meanwhile and running again after. Full revives took 3.02
+    seconds and left 50 of 200 health.
+  - A ninth knock-down allowed 4 seconds. Out of time, the joiner was hidden in the host's game and watched
+    from 1.3 tiles behind the host, who was fighting a skeleton that ignored the joiner's body.
+  - The joiner out: the host took the stairs alone and the joiner stood beside them on Dungeon 2 with 50
+    health; monsters, items and fixtures matched on the new floor.
+  - The host out: the stairs the joiner stood at took the party, and the host was back beside them; the
+    host's saved character had none of the down state in it.
+  - One out and one knocked down, and both knocked down: the run ended in both games and only the co-op
+    save was deleted.
+  - The stairs stayed shut while a player was knocked down. The fight, loot and continue checks still
+    passed.
+  - From the agent's own runs, not repeated: the partner leaving while a player is knocked down or out, and
+    a character sent while down coming back standing on rejoining.
+  - Not tried: a host who is out going through a warp, crawling with a gamepad, attacking while reviving,
+    and real network delay (a gap over 0.4 s between revive messages lets the countdown run for a moment).
 - The Workshop setup was tested against a stand-in Steam library (16 cases: install, repair after an
   update, uninstall, a locked or read-only jar, a jar Delver HD patched). A real start from Steam's launch
   options has not been tried with this mod's line.

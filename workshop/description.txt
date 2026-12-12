@@ -11,9 +11,11 @@ Two-player co-op for Delver: you and a friend in the same dungeon, in the same r
 [list]
 [*][b]One shared dungeon.[/b] The host's game runs the world. Both of you see, fight and use the same monsters, items, doors, buttons, traps and crates.
 [*][b]Monsters go for whoever is nearer[/b], and their swords, arrows, spells and explosions hit that player.
-[*][b]Shared loot, first come:[/b] what one of you picks up is gone for the other; drop things for each other. Gold is split evenly. Every kill gives both of you the full experience.
+[*][b]Shared loot, first come:[/b] what one of you picks up is gone for the other; drop things for each other. Gold is split evenly.
+[*][b]Your own experience:[/b] a kill and its experience go to whoever hurt the monster last. You level up on what you do.
 [*][b]Stairs together:[/b] the floor changes only when you both stand at the same stairs and press Use.
-[*][b]Downed, not dead:[/b] at zero health you go down. Your partner stands over you and holds Use for 3 seconds, and you're back with a quarter of your health. Monsters leave a downed player alone. When you're both down, the run is over.
+[*][b]Knocked down, not dead:[/b] at zero health you go down with 16 seconds on the clock (2 less each further time, never under 4). You can crawl. Your partner stands over you and holds Use for 3 seconds, and you're back with a quarter of your health; the clock stops while they do.
+[*][b]Out of time:[/b] you watch your partner until they take the stairs, then you're back beside them on the next floor. When nobody is left standing, the run is over.
 [*][b]A co-op save of its own,[/b] on the host's PC. Each of you starts the run with a new character; the joiner's character is kept in the host's save, and comes back when they rejoin. You can't hurt each other.
 [/list]
 

@@ -3,6 +3,16 @@
 The first `## ` heading is the version `tools\package-workshop.ps1` puts in the Workshop item's `version.txt`.
 For each upload, add a heading here and write the change notes for Steam in `workshop\changenotes.txt`.
 
+## 0.2.0 (2026-12-12)
+
+- Experience and kills are each player's own: they go to the player who hurt the monster last. Burning,
+  poison and traps count for whoever hurt it last.
+- Revive after Gunfire Reborn's: knocked down with 16 seconds to be revived (2 less each further time in a
+  run, never under 4), crawling while down, the countdown stopped while a revive is in progress.
+- Out of time, a player watches the other and comes back beside them on the next floor; the stairs don't
+  wait for a player who is out. The run ends when nobody is left standing.
+- Protocol 3: both players need this version.
+
 ## 0.1.0 (2026-12-12)
 
 First test release on the Steam Workshop.
