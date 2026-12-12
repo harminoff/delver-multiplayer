@@ -23,6 +23,8 @@ final class Link {
     /** 16 to 39: Mirror, the host's monsters (and later its other entities) shown in the joiner's game. */
     static final byte MIRROR_MANIFEST = 16, MIRROR_REPORT = 17, MIRROR_SPAWN = 18, MIRROR_DESPAWN = 19, MIRROR_STATE = 20,
             MIRROR_ASK = 21;
+    /** 48 to 63: the stairs rule (PartyStairs) and downed players (Downed). */
+    static final byte READY = 48, GO = 49, RESEND = 50, DOWNED = 52, REVIVE = 53, ALL_DOWN = 54;
 
     /** Levels run to a few megabytes; anything far past that is not ours. */
     private static final int LARGEST = 64 * 1024 * 1024;

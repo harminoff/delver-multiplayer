@@ -78,10 +78,16 @@ public final class Main implements Runnable {
     private Sprite standIn;
 
     final Monsters monsters = new Monsters();
+    /** Who is down (Downed); the stairs rule and the monsters ask it. */
+    final Downed downed = new Downed();
+    final PartyStairs stairs = new PartyStairs();
     /** Each piece of shared play; see Feature. New ones go on this list, one a line. */
     private final Feature[] features = {
         monsters,
         new Mirror(),
+        new CoopTest(),
+        stairs,
+        downed,   // last: it must see a fall to zero health from anything above before the game's tick does
     };
     /** Messages received, in order, waiting for a level to be in play. */
     private final Array<Link.Message> mail = new Array<Link.Message>();
@@ -503,6 +509,11 @@ public final class Main implements Runnable {
 
     boolean hosting() {
         return hosting;
+    }
+
+    /** Host: sends this level to the other game again (its game left the level by a way no rule held back). */
+    void resendLevel() {
+        if (hosting) levelOwed = true;
     }
 
     /** Sends a message to the other game; quietly does nothing when there is no connection. */
