@@ -101,6 +101,8 @@ public final class Main implements Runnable {
     final Loot loot = new Loot();
     /** The level's doors, buttons, movers and breakables, the host's in both games, and their numbers. */
     final Fixtures fixtures = new Fixtures();
+    /** Monsters seen from behind, in the co-op game (whether or not anyone has joined yet). */
+    final Backs backs = new Backs(this);
     /** Each piece of shared play; see Feature. New ones go on this list, one a line. */
     private final Feature[] features = {
         monsters,
@@ -203,8 +205,12 @@ public final class Main implements Runnable {
         }
 
         Game game = playing();
+        boolean coop = game != null && session.isSessionGame(game);
         // Only the co-op game is ever shared: the host's run, the joiner's scratch game. Never another.
-        if (game == null || link == null || !session.isSessionGame(game)) return;
+        if (game == null || link == null || !coop) {
+            backs.frame(coop ? game : null, false);
+            return;
+        }
 
         if (hosting && (levelOwed || game.level != shared)) sendLevel(game);
         readMail(game);
@@ -217,6 +223,7 @@ public final class Main implements Runnable {
         boolean together = together(game);
         showStandIn(game, together);
         for (Feature feature : features) feature.frame(game, together);
+        backs.frame(game, together);
     }
 
     /** Deals with what has arrived, in the order it was sent. */
