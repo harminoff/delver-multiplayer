@@ -1,9 +1,10 @@
 # Delver Multiplayer
 
 A code mod for [Delver](https://store.steampowered.com/app/249630/Delver/) 1.08 that puts two players in the
-same dungeon. It is early: two players share a level, the host's monsters fight both of them, and the first
-co-op rules (stairs, downed and revive) are in. Players cannot yet hurt monsters from the joining game. The
-rules it is being built towards are in [RULES.md](RULES.md).
+same dungeon. The host's game runs the world: its monsters, items, doors and traps are the ones both players
+see, fight, pick up and use. The first co-op rules (stairs, downed and revive, shared loot and experience)
+are in. Everything so far has been tested with two games on one PC, not yet by two people over a network.
+The rules it is being built towards are in [RULES.md](RULES.md).
 
 ## What it does
 
@@ -26,19 +27,33 @@ rules it is being built towards are in [RULES.md](RULES.md).
 - A player at zero health is downed, not dead. The other player stands over them and holds Use for 3
   seconds; they get up with a quarter of their health. Monsters leave a downed player alone and go for the
   one still standing. When both are down, the run ends in both games as an ordinary death does.
+- The joiner fights the host's monsters with any weapon, bow, wand or thrown item. Hits land on the host's
+  real monster with the game's own rules (hurt, knockback, stun, poison, fire, slow, paralysis). Health
+  stays in step, and a monster that dies dies in both games, leaving its corpse. Every kill gives both
+  players the full experience and counts in both players' kill totals. The players cannot hurt each other.
+- Both players share one set of items. What one picks up is gone for the other (the host decides who was
+  first); what one drops, or a dead monster or broken crate leaves, the other can pick up. Gold is split
+  evenly, and the one who picks it up keeps the odd coin.
+- The level's doors, buttons, Use triggers, movers (gates, platforms, pressure plates, falling floors),
+  spikes and breakables are the host's in both games. The joiner's game runs none of them on its own. A
+  joiner's Use on a door or button is done by the host's game with the joiner's keys, and a joiner's hit on
+  a crate breaks the host's. The host's plates, touch triggers and spikes react to the joiner.
 
 ## What it does not do yet
 
-- The joiner can't hit the host's monsters, and sees no corpses, blood, loot drops, monster missiles or
-  monster sounds. The host gets the credit for every kill.
-- Doors, loot, and spike and fire traps still run separately in each game.
-- Knockback and the push of an explosion don't reach the joiner.
+- Flying arrows, thrown items and lit bombs are not shared until they land (bombs not at all). An arrow the
+  joiner shoots that misses is lost when it lands.
+- The joiner sees no monster missiles, and no status effects on monsters. Knockback and the push of an
+  explosion don't reach the joiner, and a teleport trap moves only the host.
+- Sounds of movers and buttons play only on the host. Lights and particle effects that a trigger switches
+  are not shown to the joiner.
 - The other player has no name, facing or animation. A downed player's own screen shows 1 health and no
   revive progress, and the pause menu doesn't open while down.
 - The way out of the dungeon (the exit in Dungeon 1) is not held by the stairs rule, and checks only the
   host for the orb.
-- If the connection drops, a downed player gets up, and the joiner's copies of the monsters start acting on
-  their own.
+- If the connection drops, a downed player gets up, and the joiner's level becomes its own world again.
+- There is no co-op save yet: each player uses an ordinary save slot, and the joiner's slot is overwritten
+  with the host's levels.
 - Two players only. The connection is a plain TCP socket (port 47800): same PC, LAN, or a forwarded port.
   Steam lobbies and Steam P2P are in the game's jar and are the plan, behind `Link`.
 
@@ -99,6 +114,9 @@ Each feature's own test options are listed at the top of its test class:
 | `MirrorTest` | host `lure=S`, `kill=S`, `onward=S`; joiner `drop=N`, `stray`, `face` | `"tough,dungeon,arena,monster,lure=4,kill=40,onward=55,quit=110" "arena,tough,face,quit=100"` |
 | `HazardTest` | host `clear`, `spawn=NAME`, `spawnby=me`, `root`, `blast=N`; joiner `beside=D` | `"tough,dungeon,arena,clear,spawn=ARCHER,root,quit=85" "arena,tough,quit=75"` |
 | `CoopTest` | `stairs=T[:T]`, `upstairs=T[:T]`, `warp=T`, `firewarp=T`, `down=T`, `revive=T`, `coop` | `"tough,dungeon,stairs=20:50,down=22,quit=95" "tough,stairs=25,revive=35,quit=88"` |
+| `FightTest` | `arm=ITEM`, `fight=T`, `toss=T`, `aim=player`, `reach`, `fightfor=S`, `away=T` | `"tough,dungeon,arena,clear,spawn=SKELETON,quit=80" "arena,tough,arm=Iron sword,fight=6,reach,quit=70"` |
+| `LootTest` | `loot` (a scripted run of pickups, drops, races and a level change, in both games) | `"tough,dungeon,arena,clear,loot,quit=185" "arena,tough,loot,quit=175"` |
+| `FixturesTest` | `opendoor=T`, `watchdoor=T`, `gate`, `lock`, `key=T`, `press=T`, `smash=T`, `plate=T` | `"tough,dungeon,arena,clear,opendoor=6,gate,lock,press=24,smash=30,onward=60,quit=95" "arena,tough,watchdoor=3,opendoor=12:21,key=16,press=17,smash=38,plate=46,quit=90"` |
 
 The joiner's log has a "mirror check" line comparing where it draws each monster with where the host has
 it.
@@ -115,7 +133,9 @@ play is a new `Feature` on the list in `Main`, with message types from a range o
 | Feature | Does |
 |---------|------|
 | `Monsters` (with `RemotePlayer`, `Paths`, `JoinerHash`) | host: monsters and what they shoot deal with both players |
-| `Mirror` (with `Ids`, `EntityBytes`) | joiner: shows the host's monsters |
+| `Mirror` (with `Fight`) | joiner: shows the host's monsters, and sends the host what the joiner does to them; kills and experience |
+| `Loot` | the items lying in the level are the host's: pickups, drops, gold |
+| `Fixtures` | doors, buttons, triggers, movers, spikes and breakables are the host's |
 | `PartyStairs` | the stairs rule |
 | `Downed` | downed and revive; last on the list, so it sees a fall to zero health before the game does |
 
@@ -158,5 +178,30 @@ both games know a level's entities by) and `EntityBytes` (one entity as the game
   - With one player down the stairs stayed shut; after the revive both went down a floor together.
   - Earlier, before monsters were sent to the joiner: the host lost 52 health in a run where a skeleton
     attacked the joiner. Traced hit by hit, all of it came from monsters attacking the host itself.
-- Not tested: pressure-plate traps and bombs on the host, the party going through a warp together, two PCs
-  with real network delay, and how a downed player looks in the other game.
+- The joiner's copies of the host's monsters never run, so anything that changes one was done by the
+  joiner's own game. Comparing each copy with what the host last said is how the joiner's hits are found,
+  whatever the weapon, without touching the game's attack code.
+- A potion a player throws becomes a `Bomb`; treating every bomb as a hazard to both players let the host's
+  potions hurt the joiner. Only a monster's potion counts now.
+- An item set to be picked up by walking into it is taken by the player's collision even when the item
+  never runs. That once put the same item in the joiner's pack twice; the flag is now off on the joiner's
+  copies and the host is asked instead.
+- Generated dungeon pieces hold, in all: 1021 breakables, 403 movers, 126 triggers, 85 spikes, 61 doors and
+  17 buttons. No generated door is locked; only hand-made levels have locked doors.
+- Tests of the second wave on the combined mod, 2026-12-12, each a pair of games on one PC:
+  - The joiner killed a skeleton with a sword (12 to 5 to 0 on the host) and with a bow (five hits); both
+    players' experience went from 0 to 4 and both counted the kill. The five arrows went into the host's
+    monster, dropped as a stack when it died, and appeared in the joiner's game.
+  - Loot: 85 of 85 items matched after the transfer and 58 of 58 after the stairs; 15 items given to the
+    joiner; in eight races for one item exactly one player got it each time; gold ended 48 and 48 from 40
+    each; an item dropped just before a level change came back to its owner.
+  - Fixtures: 135 of 135 matched; a door the host opened opened for the joiner; the joiner's Use on a locked
+    door got "LOCKED", and with a key opened it and took the key; a button either player pressed moved a
+    gate in both games; a crate broken by each player broke for the other; 118 of 118 after the stairs.
+  - Downed, revive and the stairs rule still worked with all of this in place.
+  - From the agents' own runs, not repeated on the combined mod: wands (including paralyse and ice), a
+    thrown dagger, the host's kills crediting the joiner, a kill with the host far away, and players
+    attacking each other with every kind of weapon for no damage.
+- Not tested: picking up by mouse click; drops other than the Drop key; spikes and falling floors against
+  the joiner; the party going through a warp together; disconnects; two PCs with real network delay; and
+  how a downed player looks in the other game.

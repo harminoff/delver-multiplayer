@@ -6,9 +6,13 @@ are not built (see the README for where the mod stands).
 
 ## Decided
 
-### One shared world
+### One shared world (built, for two players)
 There is one dungeon, and the host's game runs it: monsters, doors, traps, chests and loot. The other
 players' games show what the host's game says and send it what their player does.
+
+As built: monsters, items lying in the level, doors, buttons, triggers, movers, spikes and breakables are the
+host's. What the joiner does to any of them (a hit, a Use, a pickup, a drop) is sent to the host, which does
+it. Things in flight (arrows, thrown items, bombs) are not yet shared.
 
 ### Stairs: everyone must be ready (built)
 The floor changes only when every living player is standing at the stairs. A player waiting there sees who
@@ -21,9 +25,12 @@ between levels follow the same rule. The way out of the dungeon does not yet.
 A player who runs out of health is downed where they fell, not dead. Another player revives them by standing
 over them. The run ends, as a normal death does, when every player is down at the same time.
 
-### Loot: one world, first come
+### Loot: one world, first come (built)
 Every item exists once; whoever picks it up has it. Players can drop items for each other. Gold is split
 evenly among the players when anyone picks it up.
+
+As built: the host decides who was first. The one who picks gold up keeps the odd coin. A key is used from
+the pack of the player who opens the door.
 
 ### Characters: fresh for each run
 A co-op run starts at the camp with a new character for every player. It is saved as a co-op run on the
@@ -36,8 +43,8 @@ single-player save is read or written.
 |------|---------|
 | Reviving (built) | Hold Use on a downed player for 3 seconds; they get up with a quarter of their health. Downed players don't bleed out and monsters ignore them. As built, the reviver must be within 1.25 tiles, and a downed player whose partner disconnects gets up. |
 | Downed and stairs (built) | A downed player doesn't count for "everyone ready" and can't be left behind: the stairs stay shut until they are revived. |
-| Friendly fire (partly built) | Off. Players' weapons, spells and thrown items don't hurt other players. Traps and explosions hurt everyone. As built: monsters' explosions, bombs and pressure-plate traps on the host hurt both players; an explosive the host throws does not hurt the joiner, which this rule leaves open. |
-| Experience | Every living player gets the full experience for every kill, whoever made it. |
+| Friendly fire (built) | Off. Players' weapons, spells and thrown items don't hurt other players. Traps and explosions hurt everyone. As built: monsters' explosions and potions, and the level's traps, hurt both players; a potion a player throws hurts only the thrower. |
+| Experience (built) | Every living player gets the full experience for every kill, whoever made it. As built, a downed player gets it too, and levels up once revived. |
 | Difficulty | The same monsters as single player to begin with; tuned after playing. |
 | Pausing | Nothing pauses the world: not the inventory, not the menu. |
 | Party size | Two players first. Nothing in the design fixes the number; four is the aim. |
@@ -62,10 +69,9 @@ single-player save is read or written.
 
 1. Spike: the host's monsters notice and attack a second player. Done 2026-12-12; it works (see "Found along
    the way" in the README).
-2. Host-run world: the joiner mirrors the host's monsters, doors and items. Monsters done 2026-12-12 (and
-   monsters' arrows, spells and explosions hit the joiner); doors, items and what monsters leave behind are
-   not.
-3. Joiner's actions: attacks, pickups, doors and switches go through the host.
+2. Host-run world: the joiner mirrors the host's monsters, doors and items. Done 2026-12-12, except things in
+   flight (arrows, thrown items, bombs, monster missiles).
+3. Joiner's actions: attacks, pickups, doors and switches go through the host. Done 2026-12-12.
 4. Stairs rule. Done 2026-12-12.
 5. Downed and revive. Done 2026-12-12.
 6. Co-op save, fresh characters, continue a run.
