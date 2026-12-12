@@ -6,10 +6,13 @@ import com.badlogic.gdx.utils.Array;
 import com.interrupt.dungeoneer.entities.Entity;
 import com.interrupt.dungeoneer.entities.Monster;
 import com.interrupt.dungeoneer.entities.Player;
+import com.interrupt.dungeoneer.entities.items.Weapon;
 import com.interrupt.dungeoneer.game.Game;
 import com.interrupt.dungeoneer.game.Level;
 import com.interrupt.dungeoneer.game.Pathfinding;
 import com.interrupt.dungeoneer.overlays.OverlayManager;
+
+import java.nio.ByteBuffer;
 
 /**
  * Makes the host's monsters deal with two players, without changing any of the game's classes.
@@ -21,16 +24,71 @@ import com.interrupt.dungeoneer.overlays.OverlayManager;
  *
  * In the joiner's game the monsters are held still: the host's game is the one that runs them.
  */
-final class Monsters {
+final class Monsters extends Feature {
     final RemotePlayer other = new RemotePlayer();
     private Paths hostPaths, otherPaths;
     private Level pathsLevel;
     private final Color flashWas = new Color();
     /** For the dev helper: how many monsters took their turn against the other player last frame. */
     int tookOver;
+    /** Joiner: what the host's monsters did to this player, waiting to be worked out here. */
+    private final Array<RemotePlayer.Hit> hitsWaiting = new Array<RemotePlayer.Hit>();
+
+    @Override
+    void frame(Game game, boolean together) {
+        if (main.hosting()) {
+            if (!together) return;
+            host(game, main.otherX(), main.otherY(), main.otherZ());
+            sendHits();
+        } else {
+            if (together) hold(game);
+            takeHits(game, together);
+        }
+    }
+
+    @Override
+    boolean received(byte type, ByteBuffer body, Game game) {
+        if (type != Link.HIT) return false;
+        if (main.hosting() || body.remaining() != 9) return true;
+        boolean roll = body.get() != 0;
+        int amount = body.getInt(), kind = body.getInt();
+        Weapon.DamageType[] kinds = Weapon.DamageType.values();
+        hitsWaiting.add(new RemotePlayer.Hit(roll, amount, kind < 0 || kind >= kinds.length ? Weapon.DamageType.PHYSICAL : kinds[kind]));
+        return true;
+    }
+
+    @Override
+    void stopped() {
+        stop();
+        hitsWaiting.clear();
+    }
+
+    private void sendHits() {
+        for (RemotePlayer.Hit hit : other.hits) {
+            ByteBuffer body = ByteBuffer.allocate(9);
+            body.put((byte) (hit.roll ? 1 : 0)).putInt(hit.amount).putInt(hit.type == null ? -1 : hit.type.ordinal());
+            main.send(Link.HIT, body.array());
+            Main.log("a monster " + (hit.roll ? "attacked the other player with strength " : "did the other player damage of ") + hit.amount);
+        }
+        other.hits.clear();
+    }
+
+    /** Works out, with this player's own armour and luck, what the host's monsters did. */
+    private void takeHits(Game game, boolean together) {
+        if (together) {
+            Player player = game.player;
+            for (RemotePlayer.Hit hit : hitsWaiting) {
+                int before = player.hp;
+                int dealt = hit.roll ? player.damageRoll(hit.amount, hit.type, null) : player.takeDamage(hit.amount, hit.type, null);
+                if (dealt > 0) player.hitEffect(game.level, hit.type);
+                Main.log("hit by the host's monster: health " + before + " to " + player.hp);
+            }
+        }
+        hitsWaiting.clear();
+    }
 
     /** Host: gives the monsters nearer the other player their turn against that player. */
-    void host(Game game, float x, float y, float z) {
+    private void host(Game game, float x, float y, float z) {
         Level level = game.level;
         Player mine = game.player;
         other.x = x;
@@ -86,7 +144,7 @@ final class Monsters {
     }
 
     /** Joiner: this game's own monsters stand still. */
-    void hold(Game game) {
+    private void hold(Game game) {
         Array<Entity> entities = game.level.entities;
         for (int i = 0; i < entities.size; i++) {
             Entity entity = entities.get(i);
@@ -95,7 +153,7 @@ final class Monsters {
     }
 
     /** Puts the game's single map back, for playing alone. */
-    void stop() {
+    private void stop() {
         if (hostPaths == null) return;
         hostPaths = null;
         otherPaths = null;

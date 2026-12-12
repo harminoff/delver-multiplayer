@@ -15,7 +15,10 @@ import java.util.concurrent.LinkedBlockingQueue;
  * only class that knows the connection is a TCP socket; Steam P2P can stand in for it later.
  */
 final class Link {
-    /** Message types. */
+    /**
+     * Message types. 1 to 15 are Main's and the first features'; each later feature takes a range of its
+     * own and says so here, so two never pick the same number.
+     */
     static final byte LEVEL = 1, POSITION = 2, HIT = 3;
 
     /** Levels run to a few megabytes; anything far past that is not ours. */

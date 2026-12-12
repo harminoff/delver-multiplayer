@@ -61,29 +61,34 @@ The joiner connects to the address on the first line of `multiplayer-join.txt` b
 ## Testing without two people
 
 `DELVERMP_TEST` switches on a helper (`Dev.java`) that starts a slot, hosts or joins, moves the player and
-saves pictures; the options are listed at the top of that file. `tools/run-test.sh <name> "<options>"` starts
-one game from a separate copy of the game in `test\game` (not committed), so the real saves are never touched.
-Start the host, then the joiner a few seconds later:
+saves pictures; the options are listed at the top of that file. Test games run from a separate copy of the
+game in `test\game` (not committed), so the real saves and mods are never touched:
 
-    tools/run-test.sh host "slot=0,host,spin,descend=22,shot=C:/path/to/test/shots,quit=60"
-    tools/run-test.sh join "slot=1,join,apart,walk,shot=C:/path/to/test/shots,quit=48"
+    .\tools\make-test-copy.ps1          makes the copy, or refreshes the mod in it after a change
+
+    tools/run-pair.sh [--fresh] "<host options>" "<join options>" [port]
+
+`run-pair.sh` starts a hosting game and, eight seconds later, a joining one, in small windows side by side,
+and waits for both to close; give each a `quit=N`. `--fresh` wipes the copy's saves so both start at the
+camp. Their output is in `test\host.log` and `test\join.log`, where each game says every two seconds where
+its player is and where it shows the other. A port of its own lets several pairs run at once.
+
+    tools/run-pair.sh --fresh "spin,descend=22,quit=60" "apart,walk,quit=50"
 
 The monster test goes down to the first dungeon level, stands both players in a flat stretch of it and puts
-a skeleton three tiles past the joiner (delete `test\game\save\0` and `1` first, to start from the camp):
+a skeleton three tiles past the joiner:
 
-    tools/run-test.sh host "slot=0,host,tough,dungeon,arena,monster,quit=110"
-    tools/run-test.sh join "slot=1,join,arena,tough,quit=98"
+    tools/run-pair.sh --fresh "tough,dungeon,arena,monster,quit=85" "arena,tough,quit=75"
 
 Don't rebuild the mod into the test copy while a test game is running: the game loads classes as it needs
 them, and one swapped underneath it hangs with its window open.
 
-Each game logs where its player is and where it shows the other every two seconds (`test\host.log`,
-`test\join.log`).
+## How the code is laid out
 
-The test copy is made by hand: `delver.jar` (with the loader) and `jre-x64-windows` from the Steam install, a
-`save\options.txt` of `{"fullScreen": false, "musicVolume": 0, "sfxVolume": 0, "fpsLimit": 60}`, and this
-mod (`tools\build.ps1 -Install -InstallTo <repo>\test\game`). It has no `steam_appid.txt`, so it loads no
-Workshop mods.
+`Main` owns the connection (`Link`), the shared level and the other player's position. Everything else is a
+`Feature`: a class of its own that `Main` calls each frame and hands its messages to (`Monsters` is the
+first). A new piece of shared play is a new `Feature` on the list in `Main`, with message types from a
+range of its own.
 
 ## Found along the way
 

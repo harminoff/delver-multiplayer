@@ -9,7 +9,6 @@ import com.interrupt.dungeoneer.GameManager;
 import com.interrupt.dungeoneer.entities.Entity;
 import com.interrupt.dungeoneer.entities.Player;
 import com.interrupt.dungeoneer.entities.Sprite;
-import com.interrupt.dungeoneer.entities.items.Weapon;
 import com.interrupt.dungeoneer.game.Game;
 import com.interrupt.dungeoneer.game.Level;
 import com.interrupt.dungeoneer.screens.GameScreen;
@@ -40,7 +39,17 @@ import java.util.concurrent.atomic.AtomicReference;
  * joiner does not see the host's monsters, and each game still runs its own doors and loot.
  */
 public final class Main implements Runnable {
-    static final int PORT = 47800;
+    /** 47800, or DELVERMP_PORT (so several pairs of test games can run on one PC). */
+    static final int PORT = port();
+
+    private static int port() {
+        try {
+            return Integer.parseInt(System.getenv("DELVERMP_PORT").trim());
+        } catch (Throwable unset) {
+            return 47800;
+        }
+    }
+
     private static final float SEND_EVERY = 0.05f;
     /** The thief from the game's own monster sheet stands in for the other player. */
     private static final int STAND_IN_TEX = 48;
@@ -61,7 +70,6 @@ public final class Main implements Runnable {
     private int sharedId;
     private int levelsSent;
     private boolean levelOwed;
-    private Link.Message levelWaiting;
 
     /** Where the other player last said they were, and in which shared level. */
     private boolean theirsKnown;
@@ -70,8 +78,12 @@ public final class Main implements Runnable {
     private Sprite standIn;
 
     final Monsters monsters = new Monsters();
-    /** What the host's monsters did to this player, waiting to be worked out here. */
-    private final Array<RemotePlayer.Hit> hitsWaiting = new Array<RemotePlayer.Hit>();
+    /** Each piece of shared play; see Feature. New ones go on this list, one a line. */
+    private final Feature[] features = {
+        monsters,
+    };
+    /** Messages received, in order, waiting for a level to be in play. */
+    private final Array<Link.Message> mail = new Array<Link.Message>();
 
     private float sendClock;
     private final boolean[] wasDown = new boolean[3];
@@ -81,6 +93,7 @@ public final class Main implements Runnable {
     public void run() {
         if (System.getProperty("delvermp.started") != null) return;
         System.setProperty("delvermp.started", "1");
+        for (Feature feature : features) feature.attach(this);
         // Mods are loaded before the game's window opens; wait until there is one.
         Thread waiter = new Thread(new Runnable() {
             @Override
@@ -129,15 +142,16 @@ public final class Main implements Runnable {
             if (link != null) link.close();
             link = newcomer;
             theirsKnown = false;
-            levelWaiting = null;
+            mail.clear();
             levelOwed = hosting;
             tell(hosting ? "A player joined" : "Connected, waiting for the host's level");
         }
         if (link != null && !link.open()) {
             link = null;
             theirsKnown = false;
+            mail.clear();
             removeStandIn();
-            monsters.stop();
+            for (Feature feature : features) feature.stopped();
             tell("The other player left");
         }
         if (link != null) receive();
@@ -147,60 +161,38 @@ public final class Main implements Runnable {
         keys();
         if (link == null) return;
 
-        if (hosting) {
-            if (levelOwed || game.level != shared) sendLevel(game);
-        } else {
-            if (levelWaiting != null) {
-                Link.Message level = levelWaiting;
-                levelWaiting = null;
-                takeLevel(game, level.body);
-            } else if (sharedId != 0 && game.level != shared) {
-                // Took stairs alone: this game is on its own level until the host next changes level.
-                sharedId = 0;
-                tell("You left the host's level");
-            }
+        if (hosting && (levelOwed || game.level != shared)) sendLevel(game);
+        readMail(game);
+        if (!hosting && sharedId != 0 && game.level != shared) {
+            // Took stairs alone: this game is on its own level until the host next changes level.
+            sharedId = 0;
+            tell("You left the host's level");
         }
         sendPosition(game);
         boolean together = together(game);
         showStandIn(game, together);
-        if (hosting) {
-            if (together) {
-                monsters.host(game, theirX, theirY, theirZ);
-                sendHits();
+        for (Feature feature : features) feature.frame(game, together);
+    }
+
+    /** Deals with what has arrived, in the order it was sent. */
+    private void readMail(Game game) {
+        for (int i = 0; i < mail.size; i++) {
+            Link.Message message = mail.get(i);
+            if (message.type == Link.LEVEL) {
+                takeLevel(game, message.body);
+                continue;
             }
-        } else {
-            if (together) monsters.hold(game);
-            takeHits(game, together);
+            ByteBuffer body = ByteBuffer.wrap(message.body);
+            for (Feature feature : features) {
+                if (feature.received(message.type, body, game)) break;
+            }
         }
+        mail.clear();
     }
 
     /** Whether both players are in the same level, each knowing where the other is. */
     private boolean together(Game game) {
         return theirsKnown && sharedId != 0 && theirLevel == sharedId && game.level == shared;
-    }
-
-    private void sendHits() {
-        for (RemotePlayer.Hit hit : monsters.other.hits) {
-            ByteBuffer body = ByteBuffer.allocate(9);
-            body.put((byte) (hit.roll ? 1 : 0)).putInt(hit.amount).putInt(hit.type == null ? -1 : hit.type.ordinal());
-            link.send(Link.HIT, body.array());
-            log("a monster " + (hit.roll ? "attacked the other player with strength " : "did the other player damage of ") + hit.amount);
-        }
-        monsters.other.hits.clear();
-    }
-
-    /** Works out, with this player's own armour and luck, what the host's monsters did. */
-    private void takeHits(Game game, boolean together) {
-        if (together) {
-            Player player = game.player;
-            for (RemotePlayer.Hit hit : hitsWaiting) {
-                int before = player.hp;
-                int dealt = hit.roll ? player.damageRoll(hit.amount, hit.type, null) : player.takeDamage(hit.amount, hit.type, null);
-                if (dealt > 0) player.hitEffect(game.level, hit.type);
-                log("hit by the host's monster: health " + before + " to " + player.hp);
-            }
-        }
-        hitsWaiting.clear();
     }
 
     /** The game, when a level is being played; null in menus and on the screens between levels. */
@@ -309,13 +301,12 @@ public final class Main implements Runnable {
         link = null;
         Link unused = arrived.getAndSet(null);
         if (unused != null) unused.close();
-        levelWaiting = null;
+        mail.clear();
         theirsKnown = false;
         shared = null;
         sharedId = 0;
         removeStandIn();
-        monsters.stop();
-        hitsWaiting.clear();
+        for (Feature feature : features) feature.stopped();
     }
 
     private void receive() {
@@ -328,15 +319,8 @@ public final class Main implements Runnable {
                 theirZ = body.getFloat();
                 theirRot = body.getFloat();
                 theirsKnown = true;
-            } else if (message.type == Link.HIT && message.body.length == 9 && !hosting) {
-                ByteBuffer body = ByteBuffer.wrap(message.body);
-                boolean roll = body.get() != 0;
-                int amount = body.getInt(), type = body.getInt();
-                Weapon.DamageType[] types = Weapon.DamageType.values();
-                hitsWaiting.add(new RemotePlayer.Hit(roll, amount, type < 0 || type >= types.length ? Weapon.DamageType.PHYSICAL : types[type]));
-            } else if (message.type == Link.LEVEL && !hosting) {
-                // Loaded once this game is in a level of its own to swap it for.
-                levelWaiting = message;
+            } else if (!(hosting && message.type == Link.LEVEL)) {
+                mail.add(message);
             }
         }
     }
@@ -365,6 +349,7 @@ public final class Main implements Runnable {
             out.write(level);
             link.send(Link.LEVEL, bytes.toByteArray());
             log("sent level " + sharedId + " (" + game.level.levelName + ", " + level.length / 1024 + " KB)");
+            for (Feature feature : features) feature.levelShared(game);
         } catch (IOException impossible) {
             throw new IllegalStateException(impossible);
         }
@@ -441,6 +426,7 @@ public final class Main implements Runnable {
             shared = level;
             sharedId = id;
             if (dev != null) dev.levelTaken(game);
+            for (Feature feature : features) feature.levelShared(game);
             tell("You are in the host's level");
             log("took level " + id + " (" + level.levelName + ", " + bytes.length / 1024 + " KB)");
         } catch (Throwable problem) {
@@ -512,8 +498,37 @@ public final class Main implements Runnable {
         return standIn == null ? null : new float[] {standIn.x, standIn.y, standIn.z};
     }
 
+    // What a Feature may ask of Main.
+
     boolean hosting() {
         return hosting;
+    }
+
+    /** Sends a message to the other game; quietly does nothing when there is no connection. */
+    void send(byte type, byte[] body) {
+        if (link != null) link.send(type, body);
+    }
+
+    /** Where the other player last said they were. Only meaningful while "together". */
+    float otherX() {
+        return theirX;
+    }
+
+    float otherY() {
+        return theirY;
+    }
+
+    float otherZ() {
+        return theirZ;
+    }
+
+    float otherRot() {
+        return theirRot;
+    }
+
+    /** The sprite that shows the other player in this game's level, or null when they are not shown. */
+    Sprite standIn() {
+        return standIn;
     }
 
     void tell(String text) {

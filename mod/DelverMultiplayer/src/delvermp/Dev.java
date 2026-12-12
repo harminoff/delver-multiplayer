@@ -32,6 +32,8 @@ import com.interrupt.dungeoneer.tiles.Tile;
  *   tough       give the player 200 health, to outlast a test
  *   shot=DIR    save a picture of the screen to DIR every two seconds
  *   quit=N      close the game N seconds after it starts
+ *   small       a 640 by 360 window, so several test games fit on one screen
+ *   at=X:Y      where on the screen to put the window
  */
 final class Dev {
     private final Main main;
@@ -47,9 +49,34 @@ final class Dev {
     private float quitAfter = -1f;
 
     private int framesWithScreen, framesPlaying;
-    private boolean started, connected;
+    private boolean started, connected, placed;
     private float shotClock, playClock, reportClock, runClock;
     private int shots;
+
+    /** Every option asked for, by name, with its value ("" for one without); empty when not testing. */
+    private static final java.util.Map<String, String> options = new java.util.LinkedHashMap<String, String>();
+
+    static {
+        String wanted = System.getenv("DELVERMP_TEST");
+        if (wanted != null) {
+            for (String part : wanted.split(",")) {
+                String word = part.trim();
+                if (word.isEmpty()) continue;
+                int equals = word.indexOf('=');
+                options.put(equals < 0 ? word : word.substring(0, equals), equals < 0 ? "" : word.substring(equals + 1));
+            }
+        }
+    }
+
+    /** For a feature's own test behaviour: whether DELVERMP_TEST names this option. */
+    static boolean has(String option) {
+        return options.containsKey(option);
+    }
+
+    /** The value given to an option ("name=value"), or null when it was not asked for. */
+    static String value(String option) {
+        return options.get(option);
+    }
 
     static Dev ifWanted(Main main) {
         String wanted = System.getenv("DELVERMP_TEST");
@@ -83,6 +110,14 @@ final class Dev {
                 started = true;
                 GameApplication.SetScreen(new LoadingScreen("LOADING", slot));
                 Main.log("test helper: starting slot " + slot);
+            }
+        }
+        if (!placed) {
+            placed = true;
+            if (has("small")) Gdx.graphics.setWindowedMode(640, 360);
+            String at = value("at");
+            if (at != null && at.contains(":")) {
+                org.lwjgl.opengl.Display.setLocation(Integer.parseInt(at.split(":")[0].trim()), Integer.parseInt(at.split(":")[1].trim()));
             }
         }
         float delta = Gdx.graphics.getDeltaTime();
