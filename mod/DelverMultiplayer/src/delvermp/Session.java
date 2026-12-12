@@ -41,7 +41,7 @@ import java.nio.ByteBuffer;
  *
  * Joining: the joiner connects first, still in the menu or its own game, and says who it is (Identity). The
  * host answers: a player in the run is welcome at any time and gets their character back as last kept; a new
- * player only while the party has not gone below the level the run began on; otherwise the joiner is told
+ * player only while the party has not gone below the camp; otherwise the joiner is told
  * why not and stays where it was. Only when welcome does the joiner leave its game and start the scratch one.
  *
  * The joiner's character belongs to the run and is kept by the host (CoopSave): the joiner's game sends it
@@ -56,6 +56,8 @@ import java.nio.ByteBuffer;
  */
 final class Session {
     static final int PROTOCOL = 1;
+    /** The camp's level number. A first run begins above it, in the wilderness (-1); the dungeon is below. */
+    private static final int CAMP = 0;
     private static final float ASK_TIMEOUT = 15f, HELLO_TIMEOUT = 10f;
     private static final float SEND_EVERY = 10f, CHANGE_CHECK = 0.5f, CHANGE_GAP = 1f, AFTER_LEVEL = 1f;
 
@@ -272,13 +274,13 @@ final class Session {
             if (CoopSave.runSaved()) {
                 // A run the game saved without the mod's records: treat where it stands as its start.
                 run.startLevel = Math.min(game.player.levelNum, 0);
-                run.descended = game.player.levelNum > run.startLevel;
+                run.descended = game.player.levelNum > CAMP;
             }
             run.save();
             Main.log("co-op run begun in " + game.level.levelName + " (level " + game.player.levelNum + ")");
         } else {
             Main.log("co-op run from " + run.created + " continued in " + game.level.levelName + " (level " + game.player.levelNum
-                    + "); began at level " + run.startLevel + (run.descended ? ", has gone below it" : ", still at its start")
+                    + "); began at level " + run.startLevel + (run.descended ? ", has gone below the camp" : ", not yet below the camp")
                     + "; players in it: " + run.members);
         }
         Main.log("host's character: " + Characters.describe(game.player));
@@ -299,10 +301,10 @@ final class Session {
             // The game started the slot again (after everyone was down): a new run, with the same party.
             adoptRunGame(game);
         }
-        if (!run.descended && game.player.levelNum > run.startLevel) {
+        if (!run.descended && game.player.levelNum > Math.max(run.startLevel, CAMP)) {
             run.descended = true;
             run.save();
-            Main.log("the party has gone below where the run began: new players can no longer join it");
+            Main.log("the party has gone below the camp: new players can no longer join it");
         }
     }
 

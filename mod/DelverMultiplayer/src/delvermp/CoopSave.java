@@ -103,7 +103,7 @@ final class CoopSave {
     static final class Run {
         /** The host's level number when the run began (-1 for the game's first-run wilderness, else 0). */
         int startLevel;
-        /** The party has been below the level it started on: new players may no longer join. */
+        /** The party has been below the camp: new players may no longer join. */
         boolean descended;
         String created = "";
         /** Joiners in the run, by identity, with their names. */

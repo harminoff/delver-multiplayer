@@ -32,10 +32,15 @@ evenly among the players when anyone picks it up.
 As built: the host decides who was first. The one who picks gold up keeps the odd coin. A key is used from
 the pack of the player who opens the door.
 
-### Characters: fresh for each run
+### Characters: fresh for each run (built, for two players)
 A co-op run starts at the camp with a new character for every player. It is saved as a co-op run on the
 host's PC, apart from the three single-player slots, and the same group can continue it later. Nobody's
 single-player save is read or written.
+
+As built: the run is `save\20` on the host's PC, and it holds each joiner's character. Starting a new run
+moves the old one aside instead of deleting it. A character saved while downed comes back standing with a
+quarter of its health. A first-ever run starts in the game's opening wilderness, as a first single-player
+game does, not at the camp.
 
 ## Proposed
 
@@ -48,8 +53,8 @@ single-player save is read or written.
 | Difficulty | The same monsters as single player to begin with; tuned after playing. |
 | Pausing | Nothing pauses the world: not the inventory, not the menu. |
 | Party size | Two players first. Nothing in the design fixes the number; four is the aim. |
-| Joining | New players join at the camp, before the first descent. A player who was in the run can rejoin at any time and appears beside the party. |
-| Leaving | A player who disconnects keeps their character in the run's save. If the host leaves, the session ends and the run is saved. |
+| Joining (built) | New players join at the camp, before the first descent. A player who was in the run can rejoin at any time and appears beside the party. As built: a new player can join until the party goes below the camp, and is refused, and told why, after that; one joiner at a time. |
+| Leaving (built) | A player who disconnects keeps their character in the run's save. If the host leaves, the session ends and the run is saved. As built: the character is as the host last received it (at most a second or so old); the joiner goes back to the main menu. |
 | Winning | The run is won when the party leaves the dungeon with the orb, whoever carries it. |
 
 ## What each rule needs from the game
@@ -74,5 +79,5 @@ single-player save is read or written.
 3. Joiner's actions: attacks, pickups, doors and switches go through the host. Done 2026-12-12.
 4. Stairs rule. Done 2026-12-12.
 5. Downed and revive. Done 2026-12-12.
-6. Co-op save, fresh characters, continue a run.
+6. Co-op save, fresh characters, continue a run. Done 2026-12-12.
 7. Steam lobbies and P2P in place of the socket.

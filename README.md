@@ -24,6 +24,9 @@ The rules it is being built towards are in [RULES.md](RULES.md).
 - The floor changes only when both players are at the same stairs: press Use on them and stay within a tile
   and a half. Warps between levels wait the same way. The host's game then takes the stairs and the joiner
   comes along.
+- A co-op run has a save of its own on the host's PC, apart from the three single-player slots, which the
+  mod never reads, writes or deletes. Every player starts a run with a new character. The joiner's
+  character is kept in the host's save, and the same player gets it back on rejoining.
 - A player at zero health is downed, not dead. The other player stands over them and holds Use for 3
   seconds; they get up with a quarter of their health. Monsters leave a downed player alone and go for the
   one still standing. When both are down, the run ends in both games as an ordinary death does.
@@ -51,9 +54,10 @@ The rules it is being built towards are in [RULES.md](RULES.md).
   revive progress, and the pause menu doesn't open while down.
 - The way out of the dungeon (the exit in Dungeon 1) is not held by the stairs rule, and checks only the
   host for the orb.
-- If the connection drops, a downed player gets up, and the joiner's level becomes its own world again.
-- There is no co-op save yet: each player uses an ordinary save slot, and the joiner's slot is overwritten
-  with the host's levels.
+- The joiner's character is kept the moment the host receives it, but the host's levels are saved only at a
+  level change or on leaving. If the host's game crashes, an item the joiner took since then exists twice.
+- Each game loads what the other sends (levels, items, characters) with the game's own loaders, which were
+  not written to be safe against a hostile sender. Play with people you trust.
 - Two players only. The connection is a plain TCP socket (port 47800): same PC, LAN, or a forwarded port.
   Steam lobbies and Steam P2P are in the game's jar and are the plan, behind `Link`.
 
@@ -72,32 +76,52 @@ copies the mod into the game's `mods` folder. `-InstallTo <folder>` installs int
 
 ## Play
 
-Both players start or continue a game, then:
-
 | Key | |
 |-----|---|
-| F9  | host |
-| F10 | join |
-| F11 | stop |
+| F9 | host the co-op run: continue it if one is saved, otherwise start one with a new character |
+| Shift+F9 | host a new co-op run; the saved one is moved to `save\coop-old-<date>`, not deleted |
+| F10 | join the host's co-op run |
+| F11 | joiner: leave. Host: end the session and save the run. Both go back to the main menu |
+
+All of them work from the main menu or from inside a single-player game, which the game first saves and
+leaves as it does on Quit.
 
 The joiner connects to the address on the first line of `multiplayer-join.txt` beside `delver.jar`
 (`host` or `host:port`), or to this PC when there is no such file.
 
-**Join from a save slot you don't mind losing.** The joiner's game saves the host's level into its own slot.
+### Co-op runs
+
+- The run is the folder `save\20` and the file `save\game_20.dat` in the host's game folder. The game's
+  menus don't list it. Only one run exists at a time.
+- The joiner plays in a scratch slot (`save\21`), which is cleared whenever the session ends. Nothing in it
+  is ever read back.
+- The joiner's character belongs to the run. The joiner's game sends it to the host after every level
+  change, within a second or so of a change to its pack, gold, experience or equipment, every ten seconds
+  anyway, and on leaving. A player who drops out keeps what the host last received.
+- A player who was in the run can rejoin at any time and appears beside the host. A new player can join
+  until the party goes below the camp; after that the host refuses, and the joiner is told why.
+- Each game knows itself by a random id and a name in `multiplayer-id.txt` beside `delver.jar` (the name on
+  the second line can be changed). A Steam id is to replace it.
+- When the host stops, quits or closes the window, the run is saved and the joiner goes back to the menu.
+  When the joiner drops, the host keeps playing and keeps listening.
+- When everyone is down the run is over, and the game deletes the co-op save as it deletes any slot on
+  death. A win does the same.
+- Every file the mod writes, moves or deletes goes through `SaveGuard`, which allows only `save\20`,
+  `save\21`, their `game_N.dat` and `save\coop-old-*`, and refuses everything else.
 
 ## Testing without two people
 
-`DELVERMP_TEST` switches on a helper (`Dev.java`) that starts a slot, hosts or joins, moves the player and
+`DELVERMP_TEST` switches on a helper (`Dev.java`) that hosts or joins from the menu, moves the player and
 saves pictures; the options are listed at the top of that file. Test games run from a separate copy of the
 game in `test\game` (not committed), so the real saves and mods are never touched:
 
     .\tools\make-test-copy.ps1          makes the copy, or refreshes the mod in it after a change
 
-    tools/run-pair.sh [--fresh] "<host options>" "<join options>" [port]
+    tools/run-pair.sh [--fresh | --fresh-coop] "<host options>" "<join options>" [port]
 
 `run-pair.sh` starts a hosting game and, eight seconds later, a joining one, in small windows side by side,
-and waits for both to close; give each a `quit=N`. `--fresh` wipes the copy's saves so both start at the
-camp. Their output is in `test\host.log` and `test\join.log`, where each game says every two seconds where
+and waits for both to close; give each a `quit=N`. `--fresh` wipes all of the copy's saves; `--fresh-coop` wipes only the
+co-op run, so the next run is a new one; with neither, the pair continues the run the last pair saved. Their output is in `test\host.log` and `test\join.log`, where each game says every two seconds where
 its player is and where it shows the other. A port of its own lets several pairs run at once.
 
     tools/run-pair.sh --fresh "spin,descend=22,quit=60" "apart,walk,quit=50"
@@ -106,6 +130,11 @@ The monster test goes down to the first dungeon level, stands both players in a 
 a skeleton three tiles past the joiner:
 
     tools/run-pair.sh --fresh "tough,dungeon,arena,monster,quit=85" "arena,tough,quit=75"
+
+`tools/decoys.sh make` puts decoy saves in slots 0 to 2 of the test copy, `record` notes a checksum of
+every file in them, and `check` says whether any has changed since. `run-pair.sh` can also give the joiner
+another identity (`--join-id NAME`), kill the joiner's process (`--kill-join N`) and start a second joiner
+(`--rejoin N "<options>"`); see the top of the script.
 
 Each feature's own test options are listed at the top of its test class:
 
@@ -117,6 +146,7 @@ Each feature's own test options are listed at the top of its test class:
 | `FightTest` | `arm=ITEM`, `fight=T`, `toss=T`, `aim=player`, `reach`, `fightfor=S`, `away=T` | `"tough,dungeon,arena,clear,spawn=SKELETON,quit=80" "arena,tough,arm=Iron sword,fight=6,reach,quit=70"` |
 | `LootTest` | `loot` (a scripted run of pickups, drops, races and a level change, in both games) | `"tough,dungeon,arena,clear,loot,quit=185" "arena,tough,loot,quit=175"` |
 | `FixturesTest` | `opendoor=T`, `watchdoor=T`, `gate`, `lock`, `key=T`, `press=T`, `smash=T`, `plate=T` | `"tough,dungeon,arena,clear,opendoor=6,gate,lock,press=24,smash=30,onward=60,quit=95" "arena,tough,watchdoor=3,opendoor=12:21,key=16,press=17,smash=38,plate=46,quit=90"` |
+| `SaveTest` | `census`, `mark=N:T`, `checkmarks`, `wear=T`, `win=T`, `restart=T`, `guardcheck` | `--fresh-coop "tough,dungeon,arena,clear,loot,census,mark=2:20,quit=185" "arena,tough,loot,census,quit=175"`, then `"census,checkmarks,quit=50" "census,quit=42"` |
 
 The joiner's log has a "mirror check" line comparing where it draws each monster with where the host has
 it.
@@ -126,7 +156,10 @@ them, and one swapped underneath it hangs with its window open.
 
 ## How the code is laid out
 
-`Main` owns the connection (`Link`), the shared level and the other player's position. Everything else is a
+`Main` owns the connection (`Link`), the shared level and the other player's position. `Session` owns the
+co-op run: the keys, who hosts and who may join, which save each game plays, and the joiner's character
+(with `CoopSave` for where it all lives on disk, `SaveGuard` for every file operation, `Characters` for a
+character as the game saves one, and `Identity` for who a game is). Everything else is a
 `Feature`: a class of its own that `Main` calls each frame and hands its messages to. A new piece of shared
 play is a new `Feature` on the list in `Main`, with message types from a range of its own.
 
@@ -202,6 +235,35 @@ both games know a level's entities by) and `EntityBytes` (one entity as the game
   - From the agents' own runs, not repeated on the combined mod: wands (including paralyse and ice), a
     thrown dagger, the host's kills crediting the joiner, a kill with the host far away, and players
     attacking each other with every kind of weapon for no damage.
+- The game saves nothing when its window is closed; only a level change, Quit and death save. The mod saves
+  the host's co-op run on a window close.
+- A player saved while lying down would load lying down for good. A downed character is written as a revive
+  would leave it: standing, with a quarter of its health.
+- The game reads and writes whichever slot number its loading screen was given, and its menus know only
+  slots 0 to 2 (the editor uses 3). Two more numbers gave co-op saves of its own without changing anything
+  in the game.
+- A first game starts in the wilderness (level -1). Its way down leads to the camp (level 0), which sends a
+  first-time player straight on to a short level named "???"; the dungeon starts at level 1.
+- Tests of the co-op save on the combined mod, 2026-12-12, with decoy saves in slots 0 to 2 whose nine files
+  were byte-identical after every run:
+  - `SaveGuard` was asked for 24 operations on the game's own slots, the options and paths climbing out
+    with `..`; it refused all 24. A junction planted in the scratch slot, pointing outside the save folder,
+    was removed without anything behind it being touched.
+  - A new run, hosted and joined from the main menu: the joiner got a new character. A new player was let
+    in while the host was at camp level, and one with another identity was refused once the run was in
+    Dungeon 2.
+  - A run taken to Dungeon 2 with loot picked up, both games closed, then continued: the host was back in
+    Dungeon 2 with the same door open, the same crate gone and the same 73 items lying there; the joiner
+    got back its level, experience, health, gold and all 14 items.
+  - The joiner's process killed mid-run after putting on armour and losing health: on rejoining it had the
+    armour on, the weapon in hand and the health it had.
+  - Shift+F9 moved the run, with the joiner's character in it, to `save\coop-old-<date>`.
+  - Everyone down: the co-op save and the scratch slot were gone, and nothing else.
+  - The fight, loot, and stairs-and-revive tests still passed.
+  - From the agent's own runs, not repeated on the combined mod: F9 and F10 from inside a single-player
+    game (that slot was saved once, on leaving, and never again), a win, the host's F11, and going on
+    after everyone is down.
 - Not tested: picking up by mouse click; drops other than the Drop key; spikes and falling floors against
-  the joiner; the party going through a warp together; disconnects; two PCs with real network delay; and
-  how a downed player looks in the other game.
+  the joiner; the party going through a warp together; a real keyboard on the co-op keys; a window closed
+  by its close button; a win by carrying the orb out; two PCs with real network delay; and how a downed
+  player looks in the other game.

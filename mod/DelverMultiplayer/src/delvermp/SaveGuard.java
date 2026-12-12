@@ -4,6 +4,8 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.StandardCopyOption;
 
 /**
@@ -111,10 +113,12 @@ final class SaveGuard {
     }
 
     private static void deleteTree(File path, String top) throws IOException {
-        // Links (and Windows junctions, which Java does not call links) are deleted, never followed: anything
-        // whose real place is not inside the folder being deleted is not ours to empty.
+        // Links and Windows junctions are removed, never followed: what they point at is not ours to empty.
+        // Java 8 calls a junction neither a link nor, by its canonical path, somewhere else; its attributes,
+        // read without following it, say "other" (a reparse point), and only a plain folder is gone into.
         boolean ours = (path.getCanonicalPath() + File.separator).startsWith(top);
-        if (ours && path.isDirectory() && !Files.isSymbolicLink(path.toPath())) {
+        BasicFileAttributes is = Files.readAttributes(path.toPath(), BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+        if (ours && is.isDirectory() && !is.isSymbolicLink() && !is.isOther()) {
             File[] inside = path.listFiles();
             if (inside != null) for (File child : inside) deleteTree(child, top);
         }
