@@ -135,7 +135,7 @@ final class Downed extends Feature {
     private final Array<Integer> heldBack = new Array<Integer>();
     private static Field[] mouseFlags;
 
-    /** For the stand-in of a knocked-down player: darker and lower, as if lying down. */
+    /** For the stand-in of a knocked-down player: darker. */
     private final Color downTint = new Color(0.6f, 0.2f, 0.2f, 1f);
 
     // What other features and the tests may ask. meDown and otherDown mean "leave this player alone".
@@ -809,13 +809,12 @@ final class Downed extends Feature {
         if (otherState == OUT) {
             standIn.hidden = true;
         } else if (otherState == KNOCKED) {
+            // Lying on the floor (Main's Figure shows the game's own frame for it), and darker.
             standIn.hidden = false;
             standIn.color = downTint;
-            standIn.yOffset = -0.3f;
         } else if (standIn.color == downTint || standIn.hidden) {
             standIn.hidden = false;
             standIn.color = Color.WHITE;
-            standIn.yOffset = 0f;
         }
     }
 

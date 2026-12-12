@@ -60,7 +60,7 @@ import java.nio.ByteBuffer;
  */
 final class Session {
     /** 2: HELLO also carries the player's file id, so a run recorded under it knows them by their Steam id. */
-    static final int PROTOCOL = 3;
+    static final int PROTOCOL = 4;
     /** The camp's level number. A first run begins above it, in the wilderness (-1); the dungeon is below. */
     private static final int CAMP = 0;
     private static final float ASK_TIMEOUT = 15f, HELLO_TIMEOUT = 10f, CONNECT_TIMEOUT = 60f;

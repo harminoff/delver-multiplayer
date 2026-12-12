@@ -8,6 +8,7 @@ import com.interrupt.dungeoneer.GameApplication;
 import com.interrupt.dungeoneer.GameManager;
 import com.interrupt.dungeoneer.entities.Entity;
 import com.interrupt.dungeoneer.entities.Player;
+import com.interrupt.dungeoneer.entities.items.Weapon;
 import com.interrupt.dungeoneer.entities.Sprite;
 import com.interrupt.dungeoneer.game.Game;
 import com.interrupt.dungeoneer.game.Level;
@@ -52,7 +53,6 @@ public final class Main implements Runnable {
     private static final float SEND_EVERY = 0.05f;
     /** The thief from the game's own monster sheet stands in for the other player. */
     private static final int STAND_IN_TEX = 48;
-    private static final String STAND_IN_ATLAS = "entities_dungeon";
 
     private final Dev dev = Dev.ifWanted(this);
     /** The co-op run: the keys, who hosts and joins, which save each game plays, the joiner's character. */
@@ -80,6 +80,15 @@ public final class Main implements Runnable {
     private boolean theirsKnown;
     private int theirLevel;
     private float theirX, theirY, theirZ, theirRot;
+    /** What the other player is doing, as their game last said: winding up an attack, and their count of attacks. */
+    private boolean theirWinding;
+    private int theirAttacks;
+    /** Seconds since their position last changed. */
+    private float theirStill = 99f;
+    /** This player's attacks so far (a count that wraps), and whether one was under way last frame. */
+    private int myAttacks;
+    private boolean wasSwinging;
+    private final Figure figure = new Figure();
     private Sprite standIn;
 
     final Monsters monsters = new Monsters();
@@ -469,13 +478,19 @@ public final class Main implements Runnable {
         for (Link.Message message = link.poll(); message != null; message = link.poll()) {
             if (Link.isSession(message.type)) {
                 session.received(message);
-            } else if (message.type == Link.POSITION && message.body.length == 20) {
+            } else if (message.type == Link.POSITION && message.body.length >= 20) {
                 ByteBuffer body = ByteBuffer.wrap(message.body);
                 theirLevel = body.getInt();
-                theirX = body.getFloat();
-                theirY = body.getFloat();
-                theirZ = body.getFloat();
+                float x = body.getFloat(), y = body.getFloat(), z = body.getFloat();
+                if (Math.abs(x - theirX) + Math.abs(y - theirY) > 0.004f) theirStill = 0f;
+                theirX = x;
+                theirY = y;
+                theirZ = z;
                 theirRot = body.getFloat();
+                if (body.remaining() >= 2) {
+                    theirWinding = (body.get() & 1) != 0;
+                    theirAttacks = body.get() & 0xff;
+                }
                 theirsKnown = true;
             } else if (!(hosting && message.type == Link.LEVEL)) {
                 mail.add(message);
@@ -603,13 +618,20 @@ public final class Main implements Runnable {
     }
 
     private void sendPosition(Game game) {
+        Player player = game.player;
+        // Seen every frame, so that no attack falls between two positions: the weapon's attack animation
+        // playing with the charge spent is a swing, a shot or a cast under way.
+        boolean armed = player.GetHeldItem() instanceof Weapon && !player.isDead;
+        boolean swinging = armed && player.attackCharge <= 0f && player.handAnimation != null && player.handAnimation.playing;
+        if (swinging && !wasSwinging) myAttacks = (myAttacks + 1) & 0xff;
+        wasSwinging = swinging;
         sendClock += Gdx.graphics.getDeltaTime();
         if (sendClock < SEND_EVERY) return;
         sendClock = 0f;
-        Player player = game.player;
-        ByteBuffer body = ByteBuffer.allocate(20);
+        ByteBuffer body = ByteBuffer.allocate(22);
         body.putInt(game.level == shared ? sharedId : 0);
         body.putFloat(player.x).putFloat(player.y).putFloat(player.z).putFloat(player.rot);
+        body.put((byte) (armed && player.attackCharge > 0f ? 1 : 0)).put((byte) myAttacks);
         link.send(Link.POSITION, body.array());
     }
 
@@ -620,9 +642,11 @@ public final class Main implements Runnable {
         }
         boolean fresh = standIn == null;
         if (fresh) {
+            figure.look();
+            figure.fresh();
             standIn = new Sprite(theirX, theirY, theirZ, STAND_IN_TEX);
             standIn.id = "delvermp-player";
-            standIn.setSpriteAtlas(STAND_IN_ATLAS);
+            standIn.setSpriteAtlas(figure.atlas);
             standIn.persists = false;   // never written to a save or sent with a level
             standIn.isSolid = false;
             standIn.fullbrite = true;
@@ -638,6 +662,10 @@ public final class Main implements Runnable {
         standIn.x += dx * ease;
         standIn.y += dy * ease;
         standIn.z += dz * ease;
+        // Standing, walking, attacking or lying, with the game's own frames for it.
+        float delta = Gdx.graphics.getDeltaTime();
+        theirStill += delta;
+        standIn.tex = figure.frame(Math.min(delta, 0.083f) * 60f, theirStill < 0.2f, theirWinding, theirAttacks, downed.otherKnocked());
         standIn.updateDrawable();
     }
 
