@@ -29,18 +29,22 @@ final class Characters {
     }
 
     /**
-     * The player as the game would save it, or null. A downed player is written as a revive would leave them
-     * (up, with a quarter of their health), so a character saved while down comes back standing.
+     * The player as the game would save it, or null. A player knocked down or out (Downed) is written as getting
+     * up would leave them (standing, solid, touching what they walk into, with a quarter of their health), so a
+     * character saved while down comes back standing.
      */
     static byte[] write(Player player, boolean down) {
         Item hovering = player.hovering;
         int hp = player.hp;
+        boolean solid = player.isSolid, touchesNothing = player.inEditor;
         com.interrupt.dungeoneer.gfx.animation.lerp3d.LerpedAnimation dying = player.dyingAnimation;
         try {
             player.hovering = null;   // something under the mouse in the level, not the player's
             if (down) {
                 player.dyingAnimation = null;
                 player.hp = Math.max(1, player.maxHp / 4);
+                player.isSolid = true;
+                player.inEditor = false;
             }
             String json = JsonUtil.toJson(player);
             // JsonUtil answers "{}" when it could not write the object.
@@ -52,6 +56,8 @@ final class Characters {
         } finally {
             player.hovering = hovering;
             player.hp = hp;
+            player.isSolid = solid;
+            player.inEditor = touchesNothing;
             player.dyingAnimation = dying;
         }
     }

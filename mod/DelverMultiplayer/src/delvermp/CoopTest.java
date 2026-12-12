@@ -6,6 +6,7 @@ import com.badlogic.gdx.utils.Array;
 import com.interrupt.dungeoneer.GameInput;
 import com.interrupt.dungeoneer.entities.Entity;
 import com.interrupt.dungeoneer.entities.Player;
+import com.interrupt.dungeoneer.entities.Sprite;
 import com.interrupt.dungeoneer.entities.Stairs;
 import com.interrupt.dungeoneer.entities.triggers.TriggeredWarp;
 import com.interrupt.dungeoneer.game.Game;
@@ -13,8 +14,9 @@ import com.interrupt.dungeoneer.game.Level;
 import com.interrupt.dungeoneer.input.Actions;
 
 /**
- * Test behaviour for the stairs rule and downed players, for games with nobody at the keyboard. Off unless
- * DELVERMP_TEST names one of these (times are seconds since this game first had both players in a level):
+ * Test behaviour for the stairs rule and knocked-down players, for games with nobody at the keyboard. Off
+ * unless DELVERMP_TEST names one of these (times are seconds since this game first had both players in a
+ * level):
  *
  *   stairs=T[:T...]    at each time, stand on the stairs down and press Use (the press goes through the
  *                      game's input, so the stairs rule has to catch it)
@@ -22,20 +24,33 @@ import com.interrupt.dungeoneer.input.Actions;
  *   warp=T[:T...]      the same with the level's warp (the game's other way between levels)
  *   firewarp=T         fire the level's warp from where the player stands, as the game's own Use on it
  *                      would (the stairs rule has to hold it back)
- *   down=T             set this player's health to zero
- *   revive=T           stand on the other player and hold Use until they are up (ten seconds at most)
- *   coop               say every four seconds what the stairs rule and Downed think (on with any of the above)
+ *   down=T[:T...]      at each time, set this player's health to zero
+ *   downcount=N        when the clock starts, count N knock-downs already in this run (set directly)
+ *   revive=T[:T...]    at each time, stand on the other player and hold Use (the key, in the game's input)
+ *                      until they are up (ten seconds at most)
+ *   tease=T[:T...]     at each time, stand on the other player, hold Use for 1.2 seconds and let go
+ *   crawl=T[:T...]     at each time, hold the move-forward key (in the game's input) for crawlfor=S seconds
+ *                      (3 if not given)
+ *   leave=T            leave the session at that time, as F11 does (Session.stopKey, called directly)
+ *   coop               say every four seconds what the stairs rule and Downed think (on with any of the above),
+ *                      and every second while anyone is down: who is down, the time left, where both players
+ *                      and the other player's stand-in are, and, while out, where the view is
  */
 final class CoopTest extends Feature {
     private final float[] downStairs = times("stairs"), upStairs = times("upstairs"), warps = times("warp");
-    private final float downAt = time("down"), reviveAt = time("revive"), fireAt = time("firewarp");
-    private final boolean on = Dev.has("coop") || downStairs.length > 0 || upStairs.length > 0 || warps.length > 0 || downAt >= 0f || reviveAt >= 0f || fireAt >= 0f;
+    private final float[] downs = times("down"), revives = times("revive"), teases = times("tease"), crawls = times("crawl");
+    private final float fireAt = time("firewarp"), leaveAt = time("leave"), crawlFor = time("crawlfor") > 0f ? time("crawlfor") : 3f;
+    private final int downCount = (int) time("downcount");
+    private final boolean on = Dev.has("coop") || downStairs.length > 0 || upStairs.length > 0 || warps.length > 0 || downs.length > 0
+            || revives.length > 0 || teases.length > 0 || crawls.length > 0 || fireAt >= 0f || leaveAt >= 0f || downCount >= 0;
 
-    private float clock = -1f, reportClock;
-    private int downDone, upDone, warpDone;
-    private boolean fell, revived, fired;
+    private float clock = -1f, reportClock, downReportClock;
+    private int downDone, upDone, warpDone, fellDone, reviveDone, teaseDone, crawlDone;
+    private boolean fired, left;
     private boolean holdingUse;
-    private float heldFor;
+    private float heldFor, holdLimit;
+    private boolean crawlKey;
+    private float crawledFor, crawlFromX, crawlFromY;
     /** Stairs (or warp) stood on, waiting for the camera to catch up before Use is pressed; then checked. */
     private Entity standing;
     private Level standingIn;
@@ -43,15 +58,16 @@ final class CoopTest extends Feature {
 
     @Override
     void frame(Game game, boolean together) {
-        if (!on) return;
+        if (!on || game.player == null || game.level == null) return;
         float delta = Gdx.graphics.getDeltaTime();
+        Player player = game.player;
         if (clock < 0f) {
             if (!together) return;
             clock = 0f;
             Main.log("coop test: both players in " + game.level.levelName + "; the clock starts");
+            if (downCount >= 0) main.downed.pretendKnockDowns(player, downCount);
         }
         clock += delta;
-        Player player = game.player;
 
         if (standing != null) press(game);
         if (downDone < downStairs.length && clock >= downStairs[downDone]) {
@@ -74,32 +90,34 @@ final class CoopTest extends Feature {
                 warp.use(player, 0f, 0f);
             }
         }
-        if (!fell && downAt >= 0f && clock >= downAt) {
-            fell = true;
+        if (fellDone < downs.length && clock >= downs[fellDone]) {
+            fellDone++;
             Main.log("coop test: health " + player.hp + " to 0");
             player.hp = 0;
         }
-        if (!revived && reviveAt >= 0f && clock >= reviveAt) {
-            revived = true;
-            if (together) {
-                player.x = main.otherX() + 0.3f;
-                player.y = main.otherY();
-                player.z = main.otherZ();
-                player.xa = 0f;
-                player.ya = 0f;
-            }
-            holdingUse = true;
-            heldFor = 0f;
-            Main.log("coop test: standing on the other player at " + player.x + ", " + player.y + " and holding Use (the other player is " + (main.downed.otherDown() ? "down" : "up") + ")");
+        if (reviveDone < revives.length && clock >= revives[reviveDone]) {
+            reviveDone++;
+            standOnOther(game, together, 10f, "until they are up");
+        }
+        if (teaseDone < teases.length && clock >= teases[teaseDone]) {
+            teaseDone++;
+            standOnOther(game, together, 1.2f, "for 1.2 s, then letting go");
         }
         if (holdingUse) {
             heldFor += delta;
-            boolean done = heldFor > 0.5f && !main.downed.otherDown();
-            hold(game.input, !done && heldFor < 10f);
-            if (done || heldFor >= 10f) {
+            boolean done = heldFor > 0.5f && !main.downed.otherKnocked();
+            hold(game.input, Actions.Action.USE, !done && heldFor < holdLimit);
+            if (done || heldFor >= holdLimit) {
                 holdingUse = false;
-                Main.log("coop test: let go of Use after " + round(heldFor) + " s; the other player is " + (main.downed.otherDown() ? "still down" : "up"));
+                Main.log("coop test: let go of Use after " + round(heldFor) + " s; the other player is " + Downed.name(otherState()));
             }
+        }
+        crawl(game, together, delta);
+        if (!left && leaveAt >= 0f && clock >= leaveAt) {
+            left = true;
+            Main.log("coop test: leaving the session, as F11 does (the other player is " + Downed.name(otherState()) + ", this one " + Downed.name(myState()) + ")");
+            main.session.stopKey();
+            return;
         }
 
         reportClock += delta;
@@ -112,12 +130,95 @@ final class CoopTest extends Feature {
                     + "; health " + player.hp + " of " + player.maxHp + (player.isDead ? " (lying down)" : "")
                     + "; save folder " + (save.exists() ? "there (" + save.list().length + " entries)" : "missing"));
         }
+        downReportClock += delta;
+        if (downReportClock >= 1f && main.downed.anyDown()) {
+            downReportClock = 0f;
+            downReport(game, together);
+        }
     }
 
     @Override
     void stopped() {
-        if (holdingUse && Game.instance != null) hold(Game.instance.input, false);
+        Game game = Game.instance;
+        if (holdingUse && game != null) hold(game.input, Actions.Action.USE, false);
+        if (crawlKey && game != null) hold(game.input, Actions.Action.FORWARD, false);
         holdingUse = false;
+        crawlKey = false;
+    }
+
+    private byte myState() {
+        Downed downed = main.downed;
+        return downed.meKnocked() ? Downed.KNOCKED : downed.meOut() ? Downed.OUT : Downed.UP;
+    }
+
+    private byte otherState() {
+        Downed downed = main.downed;
+        return downed.otherKnocked() ? Downed.KNOCKED : downed.otherOut() ? Downed.OUT : Downed.UP;
+    }
+
+    /** Every second while anyone is down: what each game knows, and where everything is. */
+    private void downReport(Game game, boolean together) {
+        Downed downed = main.downed;
+        Player player = game.player;
+        StringBuilder out = new StringBuilder("coop test t=").append(round(clock)).append(" down report: me ").append(Downed.name(myState()));
+        if (downed.meKnocked()) out.append(" (").append(round(downed.secondsLeft())).append(" s of ").append(round(downed.secondsAllowed())).append(" left)");
+        out.append(", other ").append(Downed.name(otherState()));
+        if (downed.otherKnocked()) out.append(" (").append(round(downed.otherSecondsLeft())).append(" s left)");
+        out.append("; me at ").append(round(player.x)).append(", ").append(round(player.y));
+        out.append(" (").append(player.isSolid ? "solid" : "not solid").append(player.inEditor ? ", touching nothing" : "").append(")");
+        if (together) out.append("; other at ").append(round(main.otherX())).append(", ").append(round(main.otherY()));
+        Sprite standIn = main.standIn();
+        if (standIn != null) out.append("; their stand-in here at ").append(round(standIn.x)).append(", ").append(round(standIn.y)).append(standIn.hidden ? " (hidden)" : " (shown)");
+        else out.append("; no stand-in here");
+        float[] view = downed.watchingFrom(player);
+        if (view != null) {
+            out.append("; watching from ").append(round(view[0])).append(", ").append(round(view[1])).append(", height ").append(round(view[2]));
+            if (together) out.append(" (").append(round((float) Math.hypot(view[0] - main.otherX(), view[1] - main.otherY()))).append(" from the other player)");
+        }
+        out.append("; health ").append(player.hp).append(" of ").append(player.maxHp);
+        Main.log(out.toString());
+    }
+
+    /** Stands on the other player and holds Use, for at most this long. */
+    private void standOnOther(Game game, boolean together, float limit, String how) {
+        Player player = game.player;
+        if (together) {
+            player.x = main.otherX() + 0.3f;
+            player.y = main.otherY();
+            player.z = main.otherZ();
+            player.xa = 0f;
+            player.ya = 0f;
+        }
+        holdingUse = true;
+        heldFor = 0f;
+        holdLimit = limit;
+        Main.log("coop test: standing on the other player at " + round(player.x) + ", " + round(player.y) + " and holding Use " + how
+                + " (the other player is " + Downed.name(otherState()) + ")");
+    }
+
+    /** Holds the move-forward key, in the game's own input, for crawlfor seconds at each crawl time. */
+    private void crawl(Game game, boolean together, float delta) {
+        Player player = game.player;
+        if (!crawlKey && crawlDone < crawls.length && clock >= crawls[crawlDone]) {
+            crawlDone++;
+            crawlKey = true;
+            crawledFor = 0f;
+            crawlFromX = player.x;
+            crawlFromY = player.y;
+            // Towards the other player (turned directly, as the mouse would), so the way ahead is open.
+            if (together) player.rot = (float) Math.atan2(main.otherX() - player.x, main.otherY() - player.y);
+            Main.log("coop test: holding the move-forward key for " + round(crawlFor) + " s, from " + round(player.x) + ", " + round(player.y)
+                    + " towards the other player (this player is " + Downed.name(myState()) + ")");
+        }
+        if (!crawlKey) return;
+        crawledFor += delta;
+        boolean still = crawledFor < crawlFor;
+        hold(game.input, Actions.Action.FORWARD, still);
+        if (still) return;
+        crawlKey = false;
+        float distance = (float) Math.hypot(player.x - crawlFromX, player.y - crawlFromY);
+        Main.log("coop test: let go of the move-forward key after " + round(crawledFor) + " s: moved " + round(distance) + " tiles to " + round(player.x) + ", "
+                + round(player.y) + " (" + round(distance / crawledFor) + " tiles a second; this player is " + Downed.name(myState()) + ")");
     }
 
     /** Stands on the stairs and looks down at them; Use is pressed two frames later, once the camera is there. */
@@ -192,7 +293,7 @@ final class CoopTest extends Feature {
         } else if (frames == 5) {
             if (main.stairs.lastCaught == standing) {
                 Main.log("coop test: the Use press put this player at the " + PartyStairs.name(standing));
-            } else if (game.level == standingIn) {
+            } else if (game.level == standingIn && !main.downed.meDown()) {
                 Main.log("coop test: the Use press did not reach the " + PartyStairs.name(standing) + "; putting this player there directly");
                 main.stairs.ready(standing, "test helper");
             }
@@ -200,8 +301,9 @@ final class CoopTest extends Feature {
         }
     }
 
-    private static void hold(GameInput input, boolean down) {
-        Integer key = Actions.keyBindings.get(Actions.Action.USE);
+    /** Holds a key down (or lets it go) in the game's own input, as a key held on the keyboard does. */
+    private static void hold(GameInput input, Actions.Action action, boolean down) {
+        Integer key = Actions.keyBindings.get(action);
         if (input != null && key != null && key > 0 && key < input.keysDown.length) input.keysDown[key] = down;
     }
 
