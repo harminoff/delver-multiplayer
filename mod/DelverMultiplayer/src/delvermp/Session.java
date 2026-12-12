@@ -1,0 +1,718 @@
+package delvermp;
+
+import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.Input;
+import com.badlogic.gdx.utils.Array;
+import com.interrupt.dungeoneer.GameApplication;
+import com.interrupt.dungeoneer.GameInput;
+import com.interrupt.dungeoneer.GameManager;
+import com.interrupt.dungeoneer.entities.Player;
+import com.interrupt.dungeoneer.game.Game;
+import com.interrupt.dungeoneer.game.Level;
+import com.interrupt.dungeoneer.overlays.OverlayManager;
+import com.interrupt.dungeoneer.screens.IntroScreen;
+import com.interrupt.dungeoneer.screens.LoadingScreen;
+import com.interrupt.dungeoneer.screens.MainMenuScreen;
+import com.interrupt.dungeoneer.screens.SplashScreen;
+import com.interrupt.dungeoneer.tiles.Tile;
+
+import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.nio.ByteBuffer;
+
+/**
+ * A co-op run, from the keys to the save: who hosts, who joins, which game plays which save, and the
+ * joiner's character.
+ *
+ *   F9        host the co-op run: continue it if one is saved, else start a new one with a new character
+ *   Shift+F9  host a new co-op run; the saved one, if any, is moved aside, not deleted
+ *   F10       join the host named in multiplayer-join.txt (or this PC)
+ *   F11       stop: the host saves the run and goes to the menu; the joiner leaves and goes to the menu
+ *
+ * Each works from the main menu and from inside a game. A game being played is first left the way the game
+ * leaves one (its LoadingScreen hides the game, and the game saves it), so a single-player game is saved to
+ * its own slot as usual; after that, no single-player slot is read or written. The host plays the co-op run
+ * in RUN_SLOT and the joiner a throwaway game in SCRATCH_SLOT (CoopSave), each started with the game's own
+ * LoadingScreen. Until the joiner's game is the scratch game and the host's the run, Main touches neither:
+ * no level is sent, taken or shared with any other game.
+ *
+ * Joining: the joiner connects first, still in the menu or its own game, and says who it is (Identity). The
+ * host answers: a player in the run is welcome at any time and gets their character back as last kept; a new
+ * player only while the party has not gone below the level the run began on; otherwise the joiner is told
+ * why not and stays where it was. Only when welcome does the joiner leave its game and start the scratch one.
+ *
+ * The joiner's character belongs to the run and is kept by the host (CoopSave): the joiner's game sends it
+ * (Characters) after each level it is given, within a second or so of any change to its gold, level,
+ * experience, keys, pack or equipment (a pickup, a drop, a kill), every ten seconds anyway, and when it
+ * leaves or closes. A player who drops out keeps what was last received.
+ *
+ * Ending: the host's F11, quitting to the menu, or closing the window ends the session; the run is saved by
+ * the game's own Game.save (on a window close too, which the game alone would not save), and the joiner is
+ * told and goes back to the menu. When everyone is down, both games end the run as the game does, and the
+ * game deletes the save of the slot it plays: the co-op run, and the scratch game.
+ */
+final class Session {
+    static final int PROTOCOL = 1;
+    private static final float ASK_TIMEOUT = 15f, HELLO_TIMEOUT = 10f;
+    private static final float SEND_EVERY = 10f, CHANGE_CHECK = 0.5f, CHANGE_GAP = 1f, AFTER_LEVEL = 1f;
+
+    enum State { IDLE, STARTING_HOST, HOSTING, CONNECTING, ASKING, STARTING_JOIN, JOINED }
+
+    private final Main main;
+    private State state = State.IDLE;
+    private final boolean[] wasDown = new boolean[3];
+
+    // Host
+    private CoopSave.Run run;
+    private Game runGame;
+    private boolean continuing;
+    /** Connections that have not said who they are yet. */
+    private final Array<Pending> pending = new Array<Pending>();
+    /** Who is on the connection Main has, and what they are called. */
+    private String joinerId, joinerName;
+    private int charactersKept;
+
+    // Joiner
+    private Link asking;
+    private float askClock;
+    private volatile String connectFailure;
+    /** The last refusal, for the test helper (it does not try again after one). */
+    String refusedBecause;
+    private String endReason;
+    private boolean besideWanted;
+    private Level lastLevel;
+    private float sendClock, changeClock, sinceSent, levelClock = -1f;
+    private long lastPrint;
+    private int charactersSent;
+
+    private static final class Pending {
+        final Link link;
+        float waited;
+
+        Pending(Link link) {
+            this.link = link;
+        }
+    }
+
+    Session(Main main) {
+        this.main = main;
+    }
+
+    State state() {
+        return state;
+    }
+
+    boolean hostingRun() {
+        return state == State.HOSTING;
+    }
+
+    boolean joined() {
+        return state == State.JOINED || state == State.STARTING_JOIN;
+    }
+
+    /** Whether Main may share this game with the other: the host's co-op run, or the joiner's scratch game. */
+    boolean isSessionGame(Game game) {
+        if (game == null) return false;
+        if (state == State.HOSTING) return game.getSaveSlot() == CoopSave.RUN_SLOT;
+        if (state == State.JOINED) return game.getSaveSlot() == CoopSave.SCRATCH_SLOT;
+        return false;
+    }
+
+    // Every frame
+
+    void frame() {
+        keys();
+        if (state == State.STARTING_HOST) startedHosting();
+        if (state == State.HOSTING) hostFrame();
+        if (state == State.CONNECTING && connectFailure != null) {
+            main.tell(connectFailure);
+            connectFailure = null;
+            state = State.IDLE;
+        }
+        if (state == State.ASKING) askFrame();
+        if (state == State.STARTING_JOIN) startedJoining();
+        if (state == State.JOINED) joinerFrame();
+        hellos();
+    }
+
+    private void keys() {
+        boolean shift = down(Input.Keys.SHIFT_LEFT) || down(Input.Keys.SHIFT_RIGHT);
+        if (pressed(0, Input.Keys.F9)) hostKey(shift);
+        if (pressed(1, Input.Keys.F10)) joinKey();
+        if (pressed(2, Input.Keys.F11)) stopKey();
+    }
+
+    /** A key is down on the keyboard, or in the game's own input (where the test helper presses it). */
+    private static boolean down(int key) {
+        if (Gdx.input.isKeyPressed(key)) return true;
+        GameApplication app = GameApplication.instance;
+        GameInput input = app == null ? null : app.input;
+        return input != null && key > 0 && key < input.keysDown.length && input.keysDown[key];
+    }
+
+    private boolean pressed(int slot, int key) {
+        boolean down = down(key);
+        boolean justNow = down && !wasDown[slot];
+        wasDown[slot] = down;
+        return justNow;
+    }
+
+    /** Where the keys can act: in a game being played, or in the menus before one. Not mid-load or on a game-over screen. */
+    private static boolean canAct() {
+        if (Main.playing() != null) return true;
+        GameApplication app = GameApplication.instance;
+        Object screen = app == null ? null : app.getScreen();
+        return screen instanceof MainMenuScreen || screen instanceof SplashScreen || screen instanceof IntroScreen;
+    }
+
+    // The keys
+
+    void hostKey(boolean fresh) {
+        Main.log("host key" + (fresh ? " (new run)" : "") + " in state " + state);
+        if (state == State.HOSTING && !fresh) {
+            if (!main.listening()) main.listen();
+            main.tell("You are hosting this co-op run (Shift+F9 starts a new one)");
+            return;
+        }
+        if (busy() || !canAct()) {
+            main.tell("Not now: wait until the game or the menu is up");
+            return;
+        }
+        boolean wasJoined = joined();
+        endSession(state == State.HOSTING ? "The host is starting a new run" : "You left the co-op run");
+        startGame(CoopSave.RUN_SLOT, fresh ? "STARTING A NEW CO-OP RUN" : "STARTING THE CO-OP RUN");
+        // The scratch game, if that was what was being played, has just saved itself: throw it away.
+        if (wasJoined) CoopSave.wipeScratch("left for hosting");
+        if (fresh && CoopSave.runFolderExists()) {
+            CoopSave.moveAside("a new run was asked for");
+        } else if (CoopSave.runFolderExists() && !CoopSave.runSaved()) {
+            CoopSave.moveAside("it held no saved game");
+        }
+        continuing = CoopSave.runSaved();
+        state = State.STARTING_HOST;
+        Main.log(continuing ? "continuing the saved co-op run" : "starting a new co-op run");
+    }
+
+    void joinKey() {
+        Main.log("join key in state " + state);
+        if (joined() || state == State.CONNECTING || state == State.ASKING) {
+            main.tell("Already joining or joined");
+            return;
+        }
+        if (busy() || !canAct()) {
+            main.tell("Not now: wait until the game or the menu is up");
+            return;
+        }
+        if (state == State.HOSTING) endSession("The host is going to join another run");
+        refusedBecause = null;
+        connectFailure = null;
+        state = State.CONNECTING;
+        main.connect(Main.address());
+    }
+
+    void stopKey() {
+        Main.log("stop key in state " + state);
+        if (state == State.IDLE) {
+            main.tell("Multiplayer is off");
+            return;
+        }
+        State was = state;
+        endSession(was == State.HOSTING ? "The host ended the session" : "You left the co-op run");
+        if (was == State.HOSTING || was == State.JOINED || was == State.STARTING_JOIN) toMenu();
+        if (was == State.JOINED || was == State.STARTING_JOIN) CoopSave.wipeScratch("the session ended");
+        main.tell(was == State.HOSTING ? "The session is over; the run is saved" : "Multiplayer off");
+    }
+
+    private boolean busy() {
+        return state == State.STARTING_HOST || state == State.STARTING_JOIN;
+    }
+
+    /**
+     * Leaves whatever game is being played and starts the given slot, as the game does after a death
+     * (GameOverScreen: didStart off, then a LoadingScreen). Setting the screen hides the game being played,
+     * which saves it, in its own slot, there and then; the new game starts a few frames later.
+     */
+    private static void startGame(int slot, String text) {
+        GameApplication app = GameApplication.instance;
+        if (OverlayManager.instance != null) OverlayManager.instance.clear();
+        app.mainScreen.didStart = false;
+        GameApplication.SetScreen(new LoadingScreen(text, slot));
+    }
+
+    /** Leaves the game being played for the menu, as the pause menu's Quit does (the game saves it). */
+    private static void toMenu() {
+        GameApplication app = GameApplication.instance;
+        if (app == null) return;
+        Object screen = app.getScreen();
+        if (screen instanceof MainMenuScreen) return;
+        if (OverlayManager.instance != null) OverlayManager.instance.clear();
+        GameApplication.ShowMainMenuScreen();
+    }
+
+    // Host
+
+    private void startedHosting() {
+        Game game = Main.playing();
+        if (game == null || game.getSaveSlot() != CoopSave.RUN_SLOT) return;
+        state = State.HOSTING;
+        adoptRunGame(game);
+        main.listen();
+        main.tell((continuing ? "Continuing the co-op run" : "A new co-op run") + ": hosting on port " + Main.PORT);
+    }
+
+    /** The run's own records for the game now playing it: read back, or begun with this game. */
+    private void adoptRunGame(Game game) {
+        runGame = game;
+        run = CoopSave.runSaved() ? CoopSave.Run.load() : null;
+        if (run == null) {
+            run = CoopSave.Run.begin(game.player.levelNum);
+            if (CoopSave.runSaved()) {
+                // A run the game saved without the mod's records: treat where it stands as its start.
+                run.startLevel = Math.min(game.player.levelNum, 0);
+                run.descended = game.player.levelNum > run.startLevel;
+            }
+            run.save();
+            Main.log("co-op run begun in " + game.level.levelName + " (level " + game.player.levelNum + ")");
+        } else {
+            Main.log("co-op run from " + run.created + " continued in " + game.level.levelName + " (level " + game.player.levelNum
+                    + "); began at level " + run.startLevel + (run.descended ? ", has gone below it" : ", still at its start")
+                    + "; players in it: " + run.members);
+        }
+        Main.log("host's character: " + Characters.describe(game.player));
+    }
+
+    private void hostFrame() {
+        GameApplication app = GameApplication.instance;
+        Game current = Game.instance;
+        if (app.getScreen() instanceof MainMenuScreen || current == null || current.getSaveSlot() != CoopSave.RUN_SLOT) {
+            // Left the run the game's own way (the pause menu's Quit), which saved it.
+            endSession("The host left the run");
+            main.tell("The session is over; the run is saved");
+            return;
+        }
+        Game game = Main.playing();
+        if (game == null) return;
+        if (game != runGame) {
+            // The game started the slot again (after everyone was down): a new run, with the same party.
+            adoptRunGame(game);
+        }
+        if (!run.descended && game.player.levelNum > run.startLevel) {
+            run.descended = true;
+            run.save();
+            Main.log("the party has gone below where the run began: new players can no longer join it");
+        }
+    }
+
+    /** Host: a connection arrived. It counts for nothing until it says who it is. */
+    void arrived(Link link) {
+        if (state == State.CONNECTING) {
+            asking = link;
+            askClock = 0f;
+            state = State.ASKING;
+            try {
+                ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+                DataOutputStream out = new DataOutputStream(bytes);
+                out.writeInt(PROTOCOL);
+                out.writeUTF(Identity.id());
+                out.writeUTF(Identity.name());
+                link.send(Link.HELLO, bytes.toByteArray());
+            } catch (IOException impossible) {
+                throw new IllegalStateException(impossible);
+            }
+            main.tell("Connected; asking the host to join its run");
+            return;
+        }
+        if (state != State.HOSTING) {
+            link.close();
+            return;
+        }
+        pending.add(new Pending(link));
+    }
+
+    /** Host: answers each new connection once it has said who it is. */
+    private void hellos() {
+        for (int i = pending.size - 1; i >= 0; i--) {
+            Pending waiting = pending.get(i);
+            waiting.waited += Gdx.graphics.getDeltaTime();
+            Link.Message hello = null;
+            for (Link.Message message = waiting.link.poll(); message != null; message = waiting.link.poll()) {
+                if (message.type == Link.HELLO) hello = message;
+            }
+            if (hello != null) {
+                pending.removeIndex(i);
+                answer(waiting.link, hello.body);
+            } else if (!waiting.link.open() || waiting.waited > HELLO_TIMEOUT || state != State.HOSTING) {
+                pending.removeIndex(i);
+                waiting.link.close();
+                Main.log("a connection closed without saying who it was");
+            }
+        }
+    }
+
+    private void answer(Link link, byte[] hello) {
+        int protocol = -1;
+        String id = null, name = "";
+        try {
+            DataInputStream in = new DataInputStream(new ByteArrayInputStream(hello));
+            protocol = in.readInt();
+            id = in.readUTF();
+            name = Identity.cleanName(in.readUTF());
+        } catch (IOException unreadable) {
+            // refused below
+        }
+        String who = (name.isEmpty() ? "a player" : name) + " (" + id + ")";
+        String refusal = null;
+        Game game = Game.instance;
+        boolean returning = false;
+        if (protocol != PROTOCOL) refusal = "The host has a different version of the multiplayer mod";
+        else if (!Identity.valid(id)) refusal = "Your game did not say who you are";
+        else if (game == null || game.gameOver || game.getSaveSlot() != CoopSave.RUN_SLOT || run == null) refusal = "The host is not playing its co-op run right now";
+        else if (main.connected() && joinerId != null && !joinerId.equals(id)) refusal = "The party is full (two players for now)";
+        else if (run.member(id)) returning = true;
+        else if (run.descended) refusal = "This run has gone below the camp: new players can join only at the camp, before the first descent";
+        if (refusal != null) {
+            Main.log("refused " + who + ": " + refusal);
+            send(link, Link.REFUSE, refusal);
+            link.finish(1000);
+            return;
+        }
+        if (!returning) {
+            run.members.put(id, name);
+            run.save();
+        }
+        byte[] character = returning ? CoopSave.character(id) : null;
+        boolean tutorial = run.startLevel < 0;
+        try {
+            ByteArrayOutputStream bytes = new ByteArrayOutputStream(character == null ? 64 : character.length + 64);
+            DataOutputStream out = new DataOutputStream(bytes);
+            out.writeByte((character != null ? 1 : 0) | (tutorial ? 2 : 0));
+            out.writeUTF(Identity.name());
+            out.writeInt(character == null ? 0 : character.length);
+            if (character != null) out.write(character);
+            link.send(Link.WELCOME, bytes.toByteArray());
+        } catch (IOException impossible) {
+            throw new IllegalStateException(impossible);
+        }
+        joinerId = id;
+        joinerName = name.isEmpty() ? "The other player" : name;
+        Main.log("welcomed " + who + (returning ? (character != null ? ", returning, with their character: " + Characters.describe(Characters.read(character))
+                : ", returning, with no character kept yet: a new one") : ", new to the run: a new character"));
+        main.adopt(link);
+        main.tell(joinerName + (returning ? " is back" : " joined the run"));
+    }
+
+    /** Host: the joiner's character arrived. It is kept only if it reads back as one, and only while the run is on. */
+    private void keep(ByteBuffer body) {
+        int number = body.getInt();
+        byte[] json = new byte[body.remaining()];
+        body.get(json);
+        Game game = Game.instance;
+        if (state != State.HOSTING || joinerId == null || run == null || game == null || game.gameOver || game.getSaveSlot() != CoopSave.RUN_SLOT) {
+            Main.log("did not keep a character (" + json.length + " bytes): the run is not being played");
+            return;
+        }
+        Player player = Characters.read(json);
+        if (player == null) {
+            Main.log("did not keep a character that does not read back (" + json.length + " bytes); the last one stays");
+            return;
+        }
+        if (!run.member(joinerId)) {
+            run.members.put(joinerId, joinerName);
+            run.save();
+        }
+        if (!CoopSave.storeCharacter(joinerId, json)) return;
+        charactersKept++;
+        ByteBuffer answer = ByteBuffer.allocate(4);
+        answer.putInt(number);
+        main.send(Link.SAVED, answer.array());
+        Main.log("kept " + joinerName + "'s character #" + number + " (" + json.length + " bytes): " + Characters.describe(player));
+    }
+
+    // Joiner
+
+    private void askFrame() {
+        askClock += Gdx.graphics.getDeltaTime();
+        for (Link.Message message = asking.poll(); message != null; message = asking.poll()) {
+            if (message.type == Link.REFUSE) {
+                refusedBecause = readText(message.body);
+                main.tell("The host said no: " + refusedBecause);
+                asking.close();
+                asking = null;
+                state = State.IDLE;
+                return;
+            }
+            if (message.type == Link.WELCOME) {
+                welcomed(message.body);
+                return;
+            }
+        }
+        if (!asking.open() || askClock > ASK_TIMEOUT) {
+            main.tell("The host did not answer");
+            asking.close();
+            asking = null;
+            state = State.IDLE;
+        }
+    }
+
+    private void welcomed(byte[] body) {
+        byte[] character = null;
+        boolean tutorial;
+        String host;
+        try {
+            DataInputStream in = new DataInputStream(new ByteArrayInputStream(body));
+            int flags = in.readByte();
+            tutorial = (flags & 2) != 0;
+            host = in.readUTF();
+            int length = in.readInt();
+            if (length > 0) {
+                character = new byte[length];
+                in.readFully(character);
+            }
+        } catch (IOException unreadable) {
+            main.tell("The host's answer could not be read");
+            asking.close();
+            asking = null;
+            state = State.IDLE;
+            return;
+        }
+        Game current = Game.instance;
+        if (current != null && current.getSaveSlot() == CoopSave.SCRATCH_SLOT && GameApplication.instance.getScreen() == GameApplication.instance.mainScreen) {
+            // Never happens (a session always leaves its scratch game), but the scratch game would save over what is made below.
+            main.tell("Leave this game first");
+            asking.close();
+            asking = null;
+            state = State.IDLE;
+            return;
+        }
+        if (!CoopSave.prepareScratch(character, tutorial)) {
+            main.tell("Could not make a save for the co-op game; not joining");
+            CoopSave.wipeScratch("could not make it ready");
+            asking.finish(500);
+            asking = null;
+            state = State.IDLE;
+            return;
+        }
+        Main.log("welcomed by " + host + (character != null ? "; my character from the run: " + Characters.describe(Characters.read(character)) : "; with a new character"));
+        Link link = asking;
+        asking = null;
+        main.adopt(link);
+        startGame(CoopSave.SCRATCH_SLOT, "JOINING " + host.toUpperCase());
+        state = State.STARTING_JOIN;
+        besideWanted = true;
+        endReason = null;
+        lastLevel = null;
+        levelClock = -1f;
+        sendClock = 0f;
+        sinceSent = 0f;
+        lastPrint = 0;
+    }
+
+    private void startedJoining() {
+        Game game = Main.playing();
+        if (game == null || game.getSaveSlot() != CoopSave.SCRATCH_SLOT) return;
+        state = State.JOINED;
+        lastPrint = Characters.fingerprint(game.player);
+        Main.log("joined; my character: " + Characters.describe(game.player));
+    }
+
+    private void joinerFrame() {
+        GameApplication app = GameApplication.instance;
+        Game current = Game.instance;
+        if (app.getScreen() instanceof MainMenuScreen || current == null || current.getSaveSlot() != CoopSave.SCRATCH_SLOT) {
+            // Left the game the game's own way (the pause menu's Quit).
+            endSession("You left the co-op run");
+            CoopSave.wipeScratch("the joiner left");
+            main.tell("Multiplayer off");
+            return;
+        }
+        Game game = Main.playing();
+        if (game == null || game.gameOver || !main.connected()) return;
+        float delta = Gdx.graphics.getDeltaTime();
+        sendClock += delta;
+        sinceSent += delta;
+        changeClock += delta;
+        if (game.level != lastLevel && main.isShared(game.level)) {
+            lastLevel = game.level;
+            levelClock = 0f;
+        }
+        if (levelClock >= 0f) levelClock += delta;
+        String why = null;
+        if (levelClock >= AFTER_LEVEL) {
+            levelClock = -1f;
+            why = "a level was taken";
+        }
+        if (why == null && changeClock >= CHANGE_CHECK) {
+            changeClock = 0f;
+            long print = Characters.fingerprint(game.player);
+            if (print != lastPrint && sinceSent >= CHANGE_GAP) why = "it changed";
+        }
+        if (why == null && sendClock >= SEND_EVERY) why = "the regular send";
+        if (why != null) sendCharacter(game.player, why);
+    }
+
+    private void sendCharacter(Player player, String why) {
+        // Downed's flag outlives a run that ended with everyone down; only a player lying there now is down.
+        boolean down = main.downed.meDown() && player.isDead;
+        byte[] json = Characters.write(player, down);
+        sendClock = 0f;
+        sinceSent = 0f;
+        lastPrint = Characters.fingerprint(player);
+        if (json == null) return;
+        ByteBuffer body = ByteBuffer.allocate(4 + json.length);
+        body.putInt(++charactersSent).put(json);
+        main.send(Link.CHARACTER, body.array());
+        Main.log("sent my character #" + charactersSent + " (" + why + (down ? ", down, so written as up with a quarter of its health" : "")
+                + "): " + Characters.describe(player));
+    }
+
+    /** For Main.takeLevel: put the joiner beside the host the first time, not on top of them. */
+    void placeJoiner(Game game) {
+        if (!besideWanted) return;
+        besideWanted = false;
+        Level level = game.level;
+        Player player = game.player;
+        int px = (int) player.x, py = (int) player.y;
+        Tile here = level.getTile(px, py);
+        if (here == null) return;
+        int[][] steps = {{1, 0}, {0, 1}, {-1, 0}, {0, -1}, {1, 1}, {-1, 1}, {1, -1}, {-1, -1}};
+        for (int[] step : steps) {
+            Tile tile = level.getTile(px + step[0], py + step[1]);
+            if (tile == null || !tile.IsFree() || tile.isWater() || Math.abs(tile.floorHeight - here.floorHeight) > 0.3f) continue;
+            if (level.checkEntityCollision(px + step[0] + 0.5f, py + step[1] + 0.5f, tile.floorHeight + 0.5f, 0.3f) != null) continue;
+            player.x = px + step[0] + 0.5f;
+            player.y = py + step[1] + 0.5f;
+            player.z = tile.floorHeight + 0.5f;
+            Main.log("standing beside the host at " + player.x + ", " + player.y);
+            return;
+        }
+    }
+
+    // Messages on Main's connection, at once, wherever the game is
+
+    void received(Link.Message message) {
+        ByteBuffer body = ByteBuffer.wrap(message.body);
+        switch (message.type) {
+            case Link.CHARACTER:
+                if (state == State.HOSTING && message.body.length >= 4) keep(body);
+                break;
+            case Link.SAVED:
+                if (message.body.length >= 4) Main.log("the host kept my character #" + body.getInt());
+                break;
+            case Link.BYE:
+                Main.log(joinerName + " is leaving");
+                break;
+            case Link.END:
+                endReason = readText(message.body);
+                Main.log("the host ended the session: " + endReason);
+                break;
+            default:
+                break;
+        }
+    }
+
+    /** Main's connection closed. */
+    void linkLost() {
+        if (state == State.HOSTING) {
+            Main.log((joinerName == null ? "the joiner" : joinerName) + " is gone; their character stays in the run as last kept (" + charactersKept + " kept this session)");
+            joinerId = null;
+            return;
+        }
+        if (joined()) {
+            String why = endReason != null ? endReason : "The connection to the host was lost";
+            Main.log("the session is over: " + why);
+            state = State.IDLE;
+            main.leave();
+            toMenu();
+            CoopSave.wipeScratch("the session ended");
+            main.tell(why + ": back to the menu");
+        }
+    }
+
+    /**
+     * Ends whatever session there is, saying so to the other game first: the host says the session is over;
+     * the joiner sends its character one last time and says goodbye. The games being played are left as they
+     * are (the callers decide where to go).
+     */
+    private void endSession(String why) {
+        State was = state;
+        state = State.IDLE;
+        if (asking != null) {
+            asking.close();
+            asking = null;
+        }
+        for (Pending waiting : pending) waiting.link.close();
+        pending.clear();
+        if (was == State.HOSTING) {
+            if (main.connected()) {
+                main.send(Link.END, text(why));
+                main.finishLink(1000);
+            }
+            joinerId = null;
+            runGame = null;
+            run = null;
+        } else if (was == State.JOINED || was == State.STARTING_JOIN) {
+            Game game = Game.instance;
+            if (was == State.JOINED && main.connected() && game != null && game.player != null && game.getSaveSlot() == CoopSave.SCRATCH_SLOT && !game.gameOver) {
+                sendCharacter(game.player, "leaving");
+            }
+            if (main.connected()) {
+                main.send(Link.BYE, new byte[0]);
+                main.finishLink(1000);
+            }
+        }
+        if (was != State.IDLE) Main.log("session ended (" + why + ")");
+        main.leave();
+    }
+
+    /** Main gave up after repeated failures and stopped everything. */
+    void reset() {
+        state = State.IDLE;
+        joinerId = null;
+        run = null;
+        runGame = null;
+    }
+
+    /**
+     * The game is closing (its window, or the test helper's quit). The base game saves nothing then; a host
+     * saves the co-op run with the game's own Game.save, after the session ends (so a downed host is saved
+     * standing), and a joiner sends its character and clears its scratch save.
+     */
+    void closing() {
+        State was = state;
+        if (was == State.IDLE) return;
+        endSession(was == State.HOSTING ? "The host closed the game" : "The joiner closed the game");
+        Game game = Game.instance;
+        if (was == State.HOSTING && GameManager.gameHasStarted && game != null && game.getSaveSlot() == CoopSave.RUN_SLOT
+                && !game.gameOver && game.level != null && game.player != null) {
+            try {
+                game.save();
+                Main.log("saved the co-op run as the game closes: " + game.level.levelName + "; host's character: " + Characters.describe(game.player));
+            } catch (Throwable problem) {
+                Main.log("could not save the co-op run as the game closed: " + problem);
+            }
+        }
+        if (was == State.JOINED || was == State.STARTING_JOIN) CoopSave.wipeScratch("the game is closing");
+    }
+
+    // Helpers
+
+    private static byte[] text(String text) {
+        return text.getBytes(Characters.UTF8);
+    }
+
+    private static String readText(byte[] body) {
+        return new String(body, Characters.UTF8);
+    }
+
+    private static void send(Link link, byte type, String text) {
+        link.send(type, text(text));
+    }
+
+    /** For Main.join's thread: the connection could not be made. */
+    void connectFailed(String why) {
+        connectFailure = why;
+    }
+}

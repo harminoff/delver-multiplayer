@@ -29,14 +29,13 @@ import java.util.concurrent.atomic.AtomicReference;
 /**
  * Delver Multiplayer, proof of concept: two games, one level, each player sees the other move.
  *
- * It needs a code mod loader (see the README). One game hosts (F9) and one joins (F10). The host sends
- * the level it is standing in, the same bytes the game writes to a save, and the joiner loads them in
- * place of its own level. From then on each sends where its player is twenty times a second, and shows
- * the other as a sprite. When the host changes level it sends the new one and the joiner follows.
+ * It needs a code mod loader (see the README). One game hosts a co-op run (F9) and one joins it (F10);
+ * Session decides which save each game plays and who may join. The host sends the level it is standing
+ * in, the same bytes the game writes to a save, and the joiner loads them in place of its own level. From
+ * then on each sends where its player is twenty times a second, and shows the other as a sprite. When the
+ * host changes level it sends the new one and the joiner follows. Everything else shared is a Feature.
  *
- * The host's monsters go for whichever player is nearer (Monsters), and what they do to the joiner is
- * sent there to be worked out. The joiner's own monsters are held still. Nothing else is shared yet: the
- * joiner does not see the host's monsters, and each game still runs its own doors and loot.
+ * Only the co-op games are ever shared: the host's run and the joiner's scratch game (Session.isSessionGame).
  */
 public final class Main implements Runnable {
     /** 47800, or DELVERMP_PORT (so several pairs of test games can run on one PC). */
@@ -56,6 +55,8 @@ public final class Main implements Runnable {
     private static final String STAND_IN_ATLAS = "entities_dungeon";
 
     private final Dev dev = Dev.ifWanted(this);
+    /** The co-op run: the keys, who hosts and joins, which save each game plays, the joiner's character. */
+    final Session session = new Session(this);
 
     private ServerSocket server;
     private boolean hosting;
@@ -101,8 +102,8 @@ public final class Main implements Runnable {
     private final Array<Link.Message> mail = new Array<Link.Message>();
 
     private float sendClock;
-    private final boolean[] wasDown = new boolean[3];
     private int failures;
+    private boolean closingWatched;
 
     @Override
     public void run() {
@@ -138,7 +139,8 @@ public final class Main implements Runnable {
                 if (failures > 120) {
                     log("stopping after repeated failures: " + problem);
                     leave();
-                    return;
+                    session.reset();
+                    failures = 0;
                 }
             }
             Gdx.app.postRunnable(this);
@@ -146,35 +148,31 @@ public final class Main implements Runnable {
     };
 
     private void frame() {
+        if (!closingWatched) watchClosing();
         if (dev != null) dev.everyFrame();
         String say = notice;
         if (say != null) {
             notice = null;
             tell(say);
         }
+        session.frame();
+        // A new connection is the session's until it has said who it is (host) or been welcomed (joiner).
         Link newcomer = arrived.getAndSet(null);
-        if (newcomer != null) {
-            if (link != null) link.close();
-            link = newcomer;
-            theirsKnown = false;
-            mail.clear();
-            levelOwed = hosting;
-            tell(hosting ? "A player joined" : "Connected, waiting for the host's level");
-        }
+        if (newcomer != null) session.arrived(newcomer);
+        if (link != null) receive();
         if (link != null && !link.open()) {
             link = null;
             theirsKnown = false;
             mail.clear();
             removeStandIn();
             for (Feature feature : features) feature.stopped();
-            tell("The other player left");
+            if (hosting) tell("The other player left");
+            session.linkLost();
         }
-        if (link != null) receive();
 
         Game game = playing();
-        if (game == null) return;
-        keys();
-        if (link == null) return;
+        // Only the co-op game is ever shared: the host's run, the joiner's scratch game. Never another.
+        if (game == null || link == null || !session.isSessionGame(game)) return;
 
         if (hosting && (levelOwed || game.level != shared)) sendLevel(game);
         readMail(game);
@@ -220,22 +218,6 @@ public final class Main implements Runnable {
         return game;
     }
 
-    private void keys() {
-        if (pressed(0, Input.Keys.F9)) host();
-        if (pressed(1, Input.Keys.F10)) join(address());
-        if (pressed(2, Input.Keys.F11)) {
-            leave();
-            tell("Multiplayer off");
-        }
-    }
-
-    private boolean pressed(int slot, int key) {
-        boolean down = Gdx.input.isKeyPressed(key);
-        boolean justNow = down && !wasDown[slot];
-        wasDown[slot] = down;
-        return justNow;
-    }
-
     /** Who to join: DELVERMP_HOST, or the first line of multiplayer-join.txt beside the game, or this PC. */
     static String address() {
         String named = System.getenv("DELVERMP_HOST");
@@ -252,15 +234,16 @@ public final class Main implements Runnable {
         return "127.0.0.1";
     }
 
-    void host() {
+    /** Listens for a joiner (Session decides who may join). */
+    void listen() {
         leave();
+        hosting = true;
         try {
             server = new ServerSocket(PORT);
         } catch (IOException problem) {
             tell("Could not host: " + problem.getMessage());
             return;
         }
-        hosting = true;
         final ServerSocket listening = server;
         Thread accepter = new Thread(new Runnable() {
             @Override
@@ -280,7 +263,12 @@ public final class Main implements Runnable {
         tell("Hosting on port " + PORT);
     }
 
-    void join(final String address) {
+    boolean listening() {
+        return server != null && !server.isClosed();
+    }
+
+    /** Connects to a host; Session says who this is once connected. */
+    void connect(final String address) {
         leave();
         tell("Joining " + address);
         Thread connecter = new Thread(new Runnable() {
@@ -294,7 +282,7 @@ public final class Main implements Runnable {
                     socket.connect(new InetSocketAddress(name, port), 5000);
                     arrived.set(new Link(socket));
                 } catch (Throwable problem) {
-                    notice = "Could not join " + address + ": " + problem.getMessage();
+                    session.connectFailed("Could not join " + address + ": " + problem.getMessage());
                 }
             }
         }, "Delver Multiplayer join");
@@ -324,9 +312,66 @@ public final class Main implements Runnable {
         for (Feature feature : features) feature.stopped();
     }
 
+    /** Session: this connection is the other player's now (the host has let them in, or let this game in). */
+    void adopt(Link newcomer) {
+        if (link != null && link != newcomer) {
+            link.close();
+            removeStandIn();
+            for (Feature feature : features) feature.stopped();
+        }
+        link = newcomer;
+        theirsKnown = false;
+        mail.clear();
+        levelOwed = hosting;
+        if (!hosting) {
+            shared = null;
+            sharedId = 0;
+        }
+    }
+
+    boolean connected() {
+        return link != null && link.open();
+    }
+
+    /** Closes the connection once what is queued has gone (at most this long). */
+    void finishLink(long millis) {
+        if (link != null) link.finish(millis);
+    }
+
+    /** Whether this level is the one both games share. */
+    boolean isShared(Level level) {
+        return level != null && level == shared && sharedId != 0;
+    }
+
+    /** The game is closing: the session gets its last word in (and the host's run is saved). */
+    private void watchClosing() {
+        if (Gdx.app == null) return;
+        closingWatched = true;
+        Gdx.app.addLifecycleListener(new com.badlogic.gdx.LifecycleListener() {
+            @Override
+            public void pause() {
+            }
+
+            @Override
+            public void resume() {
+            }
+
+            @Override
+            public void dispose() {
+                try {
+                    session.closing();
+                } catch (Throwable problem) {
+                    problem.printStackTrace();
+                }
+            }
+        });
+    }
+
     private void receive() {
         for (Link.Message message = link.poll(); message != null; message = link.poll()) {
-            if (message.type == Link.POSITION && message.body.length == 20) {
+            if (Link.isSession(message.type)) {
+                session.received(message);
+            } else if (message.type == Link.POSITION && message.body.length == 20) {
                 ByteBuffer body = ByteBuffer.wrap(message.body);
                 theirLevel = body.getInt();
                 theirX = body.getFloat();
@@ -416,6 +461,7 @@ public final class Main implements Runnable {
 
             removeStandIn();
             Level old = game.level;
+            if (game.getSaveSlot() != CoopSave.SCRATCH_SLOT) throw new IOException("not the co-op game (slot " + game.getSaveSlot() + ")");
             try {
                 old.preSaveCleanup();   // stops its sounds and lights, as leaving a level does
             } catch (Throwable untidy) {
@@ -440,6 +486,7 @@ public final class Main implements Runnable {
 
             shared = level;
             sharedId = id;
+            session.placeJoiner(game);
             if (dev != null) dev.levelTaken(game);
             for (Feature feature : features) feature.levelShared(game);
             tell("You are in the host's level");

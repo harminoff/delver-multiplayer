@@ -1,11 +1,13 @@
 package delvermp;
 
 import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.Input;
 import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.PixmapIO;
 import com.badlogic.gdx.utils.ScreenUtils;
 import com.interrupt.dungeoneer.GameApplication;
+import com.interrupt.dungeoneer.GameInput;
 import com.interrupt.dungeoneer.entities.Monster;
 import com.interrupt.dungeoneer.entities.Player;
 import com.interrupt.dungeoneer.entities.Stairs;
@@ -17,8 +19,14 @@ import com.interrupt.dungeoneer.tiles.Tile;
 /**
  * For testing the mod without a person at each game. Off unless DELVERMP_TEST is set, to a comma list of:
  *
- *   slot=N      start the game in save slot N as soon as the menu is up
- *   host, join  host or join once a level is being played
+ *   slot=N      start the game in save slot N as soon as the menu is up (then host or join from inside it)
+ *   host, join  press F9 or F10: from the menu once it is up, or with slot=N once that game is being played
+ *               (the key goes into the game's own input, where Session reads it); a join that finds nobody
+ *               listening is tried again every four seconds, eight times at most, but not after a refusal
+ *   newrun      with host: Shift+F9, a new co-op run (the saved one is moved aside)
+ *   stop=N      press F11 N seconds after the game starts
+ *   save=N      N seconds after the game starts, leave the game for the menu as the pause menu's Quit does
+ *               (the game saves it); quit=M later closes the window
  *   apart       on joining, stand two tiles from the host instead of on top of them
  *   spin        turn the player slowly, so a picture catches whatever is around
  *   walk        move the player round a small circle, so the other game has movement to show
@@ -48,8 +56,15 @@ final class Dev {
     private String shotFolder;
     private float quitAfter = -1f;
 
-    private int framesWithScreen, framesPlaying;
-    private boolean started, connected, placed;
+    private int framesWithScreen, framesPlaying, framesInMenu;
+    private boolean started, connected, placed, saved, stopped;
+    private float saveAfter = -1f, stopAfter = -1f, retryClock;
+    private int tries;
+    private boolean joinedOnce;
+    /** A key held in the game's input for a few frames: its code, the shift held with it, frames left. */
+    private int keyHeld = -1, keyFrames;
+    private boolean shiftHeld;
+    private final SaveTest saveTest = new SaveTest();
     private float shotClock, playClock, reportClock, runClock;
     private int shots;
 
@@ -90,6 +105,8 @@ final class Dev {
             if (word.startsWith("slot=")) slot = Integer.parseInt(word.substring(5));
             else if (word.startsWith("shot=")) shotFolder = word.substring(5);
             else if (word.startsWith("quit=")) quitAfter = Float.parseFloat(word.substring(5));
+            else if (word.startsWith("save=")) saveAfter = Float.parseFloat(word.substring(5));
+            else if (word.startsWith("stop=")) stopAfter = Float.parseFloat(word.substring(5));
             else if (word.equals("host")) host = true;
             else if (word.equals("join")) join = true;
             else if (word.equals("apart")) apart = true;
@@ -121,18 +138,42 @@ final class Dev {
             }
         }
         float delta = Gdx.graphics.getDeltaTime();
+        holdKey();
         // Counted in menus and on a game-over screen too, so a test game always closes.
         runClock += delta;
         if (quitAfter > 0f && runClock > quitAfter) {
+            quitAfter = -1f;
+            saveTest.closing(Main.playing());
+            Main.log("test helper: closing the game");
             Gdx.app.exit();
             return;
         }
-        Game game = Main.playing();
-        if (game == null) return;
-        if (!connected && ++framesPlaying > 60) {
+        if (!saved && saveAfter > 0f && runClock > saveAfter) {
+            saved = true;
+            saveTest.closing(Main.playing());
+            Main.log("test helper: leaving the game for the menu, as the pause menu's Quit does");
+            if (com.interrupt.dungeoneer.overlays.OverlayManager.instance != null) com.interrupt.dungeoneer.overlays.OverlayManager.instance.clear();
+            GameApplication.ShowMainMenuScreen();
+            return;
+        }
+        if (!stopped && stopAfter > 0f && runClock > stopAfter) {
+            stopped = true;
+            Main.log("test helper: pressing F11");
+            press(Input.Keys.F11, false);
+        }
+        // From the menu, unless a slot was asked for: once the menu (or the screens before it) has been up a while.
+        if (slot < 0 && !connected && (host || join) && GameApplication.instance != null && Main.playing() == null
+                && GameApplication.instance.getScreen() != null && ++framesInMenu > 90) {
             connected = true;
-            if (host) main.host();
-            if (join) main.join(Main.address());
+            pressHostOrJoin("from the menu");
+        }
+        retryJoin(delta);
+        Game game = Main.playing();
+        saveTest.frame(game, main);
+        if (game == null) return;
+        if (slot >= 0 && !connected && ++framesPlaying > 60) {
+            connected = true;
+            pressHostOrJoin("from inside the game in slot " + game.getSaveSlot());
         }
         if (spin) game.player.rot += delta * 0.8f;
         if (tough) {
@@ -190,6 +231,59 @@ final class Dev {
             GameApplication.ShowLevelChangeScreen(new Stairs(Stairs.StairDirection.down));
             return;
         }
+    }
+
+    private void pressHostOrJoin(String where) {
+        if (host) {
+            Main.log("test helper: pressing " + (has("newrun") ? "Shift+F9" : "F9") + " " + where);
+            press(Input.Keys.F9, has("newrun"));
+        } else if (join) {
+            tries++;
+            Main.log("test helper: pressing F10 " + where);
+            press(Input.Keys.F10, false);
+        }
+    }
+
+    /** A join that found nobody listening (the host's game still starting) is tried again. */
+    private void retryJoin(float delta) {
+        if (main.session.joined()) joinedOnce = true;
+        // Only until the first join: a game that left on purpose (stop=N) or was refused stays out.
+        if (!join || !connected || joinedOnce || tries >= 8 || main.session.refusedBecause != null) return;
+        if (main.session.state() != Session.State.IDLE) {
+            retryClock = 0f;
+            return;
+        }
+        retryClock += delta;
+        if (retryClock > 4f) {
+            retryClock = 0f;
+            pressHostOrJoin("again");
+        }
+    }
+
+    /** Puts a key down in the game's own input for three frames (with shift, if asked), then lets it go. */
+    private void press(int key, boolean shift) {
+        keyHeld = key;
+        shiftHeld = shift;
+        keyFrames = 3;
+        setKey(key, true);
+        if (shift) setKey(Input.Keys.SHIFT_LEFT, true);
+    }
+
+    private void holdKey() {
+        if (keyHeld < 0) return;
+        if (--keyFrames > 0) {
+            setKey(keyHeld, true);
+            if (shiftHeld) setKey(Input.Keys.SHIFT_LEFT, true);
+            return;
+        }
+        setKey(keyHeld, false);
+        if (shiftHeld) setKey(Input.Keys.SHIFT_LEFT, false);
+        keyHeld = -1;
+    }
+
+    private static void setKey(int key, boolean down) {
+        GameInput input = GameApplication.instance == null ? null : GameApplication.instance.input;
+        if (input != null && key > 0 && key < input.keysDown.length) input.keysDown[key] = down;
     }
 
     private static boolean inDungeon(Game game) {
