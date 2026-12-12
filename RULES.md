@@ -1,8 +1,8 @@
 # Co-op rules
 
 How a co-op run of Delver plays. "Decided" rules were chosen on 2026-12-12; "proposed" ones are defaults
-nobody has confirmed yet. None of this is built: the mod today only shares a level and the players' positions
-(see the README).
+nobody has confirmed yet. Rules marked "built" are in the mod and tested with two games on one PC; the rest
+are not built (see the README for where the mod stands).
 
 ## Decided
 
@@ -10,11 +10,14 @@ nobody has confirmed yet. None of this is built: the mod today only shares a lev
 There is one dungeon, and the host's game runs it: monsters, doors, traps, chests and loot. The other
 players' games show what the host's game says and send it what their player does.
 
-### Stairs: everyone must be ready
+### Stairs: everyone must be ready (built)
 The floor changes only when every living player is standing at the stairs. A player waiting there sees who
 the party is waiting for. Players are never on different floors (the game holds one level at a time).
 
-### Death: your partner can revive you
+As built: being at the stairs means having pressed Use on them and staying within a tile and a half. Warps
+between levels follow the same rule. The way out of the dungeon does not yet.
+
+### Death: your partner can revive you (built)
 A player who runs out of health is downed where they fell, not dead. Another player revives them by standing
 over them. The run ends, as a normal death does, when every player is down at the same time.
 
@@ -31,9 +34,9 @@ single-player save is read or written.
 
 | Rule | Default |
 |------|---------|
-| Reviving | Hold Use on a downed player for 3 seconds; they get up with a quarter of their health. Downed players don't bleed out and monsters ignore them. |
-| Downed and stairs | A downed player doesn't count for "everyone ready" and can't be left behind: the stairs stay shut until they are revived. |
-| Friendly fire | Off. Players' weapons, spells and thrown items don't hurt other players. Traps and explosions hurt everyone. |
+| Reviving (built) | Hold Use on a downed player for 3 seconds; they get up with a quarter of their health. Downed players don't bleed out and monsters ignore them. As built, the reviver must be within 1.25 tiles, and a downed player whose partner disconnects gets up. |
+| Downed and stairs (built) | A downed player doesn't count for "everyone ready" and can't be left behind: the stairs stay shut until they are revived. |
+| Friendly fire (partly built) | Off. Players' weapons, spells and thrown items don't hurt other players. Traps and explosions hurt everyone. As built: monsters' explosions, bombs and pressure-plate traps on the host hurt both players; an explosive the host throws does not hurt the joiner, which this rule leaves open. |
 | Experience | Every living player gets the full experience for every kill, whoever made it. |
 | Difficulty | The same monsters as single player to begin with; tuned after playing. |
 | Pausing | Nothing pauses the world: not the inventory, not the menu. |
@@ -59,9 +62,11 @@ single-player save is read or written.
 
 1. Spike: the host's monsters notice and attack a second player. Done 2026-12-12; it works (see "Found along
    the way" in the README).
-2. Host-run world: the joiner mirrors the host's monsters, doors and items.
+2. Host-run world: the joiner mirrors the host's monsters, doors and items. Monsters done 2026-12-12 (and
+   monsters' arrows, spells and explosions hit the joiner); doors, items and what monsters leave behind are
+   not.
 3. Joiner's actions: attacks, pickups, doors and switches go through the host.
-4. Stairs rule.
-5. Downed and revive.
+4. Stairs rule. Done 2026-12-12.
+5. Downed and revive. Done 2026-12-12.
 6. Co-op save, fresh characters, continue a run.
 7. Steam lobbies and P2P in place of the socket.

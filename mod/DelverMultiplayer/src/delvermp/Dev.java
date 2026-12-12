@@ -151,7 +151,11 @@ final class Dev {
             if (spawned != null && other != null) {
                 Main.log("skeleton at " + spawned.x + ", " + spawned.y + (spawned.isAlive() ? "" : " (dead)") + (spawned.alerted ? ", alerted" : ", not alerted")
                         + ", " + away(spawned, other[0], other[1]) + " from the other player, " + away(spawned, me.x, me.y) + " from me; "
-                        + main.monsters.tookOver + " monster(s) on the other player;" + inside(spawned));
+                        + main.monsters.tookOver + " monster(s) on the other player;" + inside(spawned)
+                        + "; sees the other player: through the level " + game.level.canSee(spawned.x, spawned.y, main.monsters.other.x, main.monsters.other.y)
+                        + ", past doors " + game.level.canSeeIncludingDoors(spawned.x, spawned.y, main.monsters.other.x, main.monsters.other.y, 17f)
+                        + "; stand-in for monsters at " + main.monsters.other.x + ", " + main.monsters.other.y
+                        + "; hostile " + spawned.hostile + "; other down " + main.downed.otherDown() + ", me down " + main.downed.meDown());
             }
         }
         // After any descent asked for, and again every two seconds until there is somewhere to put it.
@@ -251,10 +255,16 @@ final class Dev {
                 boolean good = Math.abs(floor - here) < 3f;
                 for (int i = 0; i < 6 && good; i++) {
                     Tile tile = level.getTile(x + i, y);
-                    good = tile.IsFree() && !tile.isWater() && Math.abs(tile.floorHeight - floor) < 0.26f && tile.ceilHeight - tile.floorHeight >= 1f
+                    // Whole open tiles only: the middle of a tile with an angled wall can be behind the wall,
+                    // where nothing sees the player put there.
+                    good = tile.IsFree() && !tile.isWater() && !tile.hide && tile.tileSpaceType == Tile.TileSpaceType.EMPTY
+                            && Math.abs(tile.floorHeight - floor) < 0.26f && tile.ceilHeight - tile.floorHeight >= 1f
                             && level.checkEntityCollision(x + i + 0.5f, y + 0.5f, tile.floorHeight + 0.5f, 0.3f) == null;
                 }
-                if (good) return new int[] {x, y};
+                // ...and each end of the run in sight of the other.
+                if (good && level.canSee(x + 0.5f, y + 0.5f, x + 5.5f, y + 0.5f) && level.canSee(x + 5.5f, y + 0.5f, x + 0.5f, y + 0.5f)) {
+                    return new int[] {x, y};
+                }
             }
         }
         return null;

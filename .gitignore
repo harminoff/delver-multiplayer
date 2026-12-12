@@ -3,3 +3,4 @@
 
 # Test copies of the game and their output
 /test/
+/.claude/worktrees/
