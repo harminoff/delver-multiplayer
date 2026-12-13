@@ -38,16 +38,16 @@ import java.lang.reflect.Field;
  * The multiplayer menu: a "Multiplayer" button on the game's main menu and on its pause menu, and the window
  * it opens, made of the game's own menu parts (its WindowOverlay, its skin, its buttons). Everything the keys
  * do can be done here: host the co-op run or a new one, join a Steam friend or an address, leave. The window
- * also holds what used to be set in text files: the address to join, the name shown to the other player (when
- * Steam gives none), the figure the other player sees and whether names are shown over heads.
+ * also holds what used to be set in text files: the address to join, the name shown to the other players (when
+ * Steam gives none), the figure the other players see and whether names are shown over heads.
  *
  * No game class is changed: the buttons are added to tables the game has already built, each time it builds
  * them. The main menu's row of buttons is a private field of the game's, read by name; if it cannot be read
  * the button is put on the menu's stage instead, in a corner.
  *
- * Hosting from the window opens a waiting room first (Session): the window then shows who is in it, how each
- * looks and whether the joiner is ready, with the host's Start, Remove, Close and an invite list of online
- * Steam friends, and the joiner's Ready and Leave. A joiner's window opens by itself when they get into a
+ * Hosting from the window opens a waiting room first (Session): the window then shows a row for everyone in
+ * it (the same rows in every game), how each looks and whether each guest is ready, with the host's Start,
+ * a Remove on each guest's row, Close and an invite list of online Steam friends, and a guest's Ready and Leave. A joiner's window opens by itself when they get into a
  * host's room, on the menu or over their game.
  *
  * Hosting and joining start from the main menu or a game being played, never from inside another screen, so
@@ -200,21 +200,40 @@ final class Menu {
     String line() {
         Session.State state = main.session.state();
         switch (state) {
-            case ROOM: return main.session.guestName() == null ? "Waiting room open" : "Waiting room: " + main.session.guestName() + (main.session.guestReady() ? " is ready" : " is here");
+            case ROOM: return roomLine();
             case IN_ROOM: return "In " + main.session.roomHost() + "'s waiting room";
             case STARTING_HOST: return "Starting the co-op run...";
             case STARTING_JOIN: return "Joining...";
             case CONNECTING:
             case ASKING: return "Connecting...";
             case HOSTING: return main.connected() ? "Hosting: " + others() + (main.peers().size() > 1 ? " are" : " is") + " with you" : "Hosting: waiting for a player";
-            case JOINED: return "In " + host() + "'s co-op run";
+            case JOINED: return "In " + host() + "'s co-op run" + (joinersBesideMe() == null ? "" : ", with " + joinersBesideMe());
             default: return saidClock < SAID_FOR ? said : "";
         }
     }
 
     private String others() {
         String names = main.session.othersNames();
-        return names == null || names.isEmpty() ? "the other player" : names;
+        return names == null || names.isEmpty() ? "nobody" : names;
+    }
+
+    /** Joiner: the other joiners in the run ("Ben and Cy"), or null when the host is the only other player. */
+    private String joinersBesideMe() {
+        java.util.List<String> names = new java.util.ArrayList<String>();
+        for (Peer peer : main.peers()) {
+            if (!peer.isHost()) names.add(peer.name());
+        }
+        return Session.names(names);
+    }
+
+    /** The host's waiting room in a line: who is in it and who is ready. */
+    private String roomLine() {
+        Session session = main.session;
+        int guests = session.roomGuests();
+        if (guests == 0) return "Waiting room open";
+        String waiting = session.notReady();
+        return "Waiting room: " + (guests + 1) + " of " + Session.roomSize() + " players, "
+                + (waiting == null ? "everyone is ready" : waiting + " not ready");
     }
 
     private String host() {
@@ -284,6 +303,10 @@ final class Menu {
         return open != null;
     }
 
+    Main main() {
+        return main;
+    }
+
     private static boolean click(Actor actor) {
         boolean any = false;
         for (EventListener listener : actor.getListeners()) {
@@ -318,6 +341,36 @@ final class Menu {
             // On the main menu there is no game behind the window to dim (the game's own Options does the same).
             this.dimScreen = inGame;
         }
+
+        /**
+         * The game's own layout, then shrunk if the page is taller than the screen. A small game window has
+         * little room (the game sizes its windows by the screen), and a waiting room of four players with a
+         * Remove button each, or a long note, would otherwise run off the top and bottom.
+         */
+        @Override
+        protected void makeLayout() {
+            super.makeLayout();
+            fitToScreen();
+        }
+
+        private void fitToScreen() {
+            if (stageTable == null || ui == null) return;
+            stageTable.setTransform(false);
+            stageTable.setScale(1f);
+            float tall = stageTable.getPrefHeight();
+            float room = ui.getHeight();
+            if (tall <= 0f || room <= 0f || tall <= room * 0.97f) return;
+            float scale = room * 0.95f / tall;
+            stageTable.setTransform(true);
+            stageTable.setOrigin(ui.getWidth() / 2f, ui.getHeight() / 2f);
+            stageTable.setScale(scale);
+            int percent = Math.round(scale * 100f);
+            if (percent != shrunkTo) Main.log("menu: the page is taller than the screen; shown at " + percent + "% of its size");
+            shrunkTo = percent;
+        }
+
+        /** The last size a too-tall page was shrunk to, in percent, so the log says it once. */
+        private int shrunkTo = 100;
 
         @Override
         public void onShow() {
@@ -651,28 +704,55 @@ final class Menu {
             content.add(foot).colspan(3).fillX().padTop(8f);
         }
 
-        /** One player in the room: how they look, their name, and a word on them. */
-        private void playerRow(Table content, String figure, String name, String note, boolean lit) {
-            TextureRegion picture = Figure.picture(figure);
-            if (picture != null) content.add(new Image(new TextureRegionDrawable(picture))).size(20f).padRight(4f).padTop(2f);
-            else content.add().size(20f).padRight(4f);
-            String shownName = name.length() > 20 ? name.substring(0, 19) + "..." : name;
-            content.add(label(shownName)).align(8).expandX().padTop(2f);
+        /**
+         * One player in the room: how they look, their name, a word on them, and on the host's page a Remove
+         * button for a guest (named "Remove N", N counting the guests from 1 in the order shown).
+         */
+        private void playerRow(Table content, String figure, String name, String note, boolean lit, final int removeNumber) {
+            Table line = new Table();
+            TextureRegion picture = figure == null ? null : Figure.picture(figure);
+            // Small enough that four players, each with a Remove, fit the window in a 1280 by 720 game.
+            if (picture != null) line.add(new Image(new TextureRegionDrawable(picture))).size(16f).padRight(4f);
+            else line.add().size(16f).padRight(4f);
+            int longest = removeNumber > 0 ? 10 : 18;
+            String shownName = name.length() > longest ? name.substring(0, longest - 1) + "..." : name;
+            Label who = label(shownName);
+            if (figure == null) who.setColor(0.6f, 0.6f, 0.6f, 1f);
+            line.add(who).align(8).expandX();
             Label word = label(note);
             word.setColor(lit ? new Color(0.5f, 0.9f, 0.4f, 1f) : new Color(0.6f, 0.6f, 0.6f, 1f));
-            content.add(word).align(16).padTop(2f);
+            line.add(word).align(16);
+            if (removeNumber > 0) {
+                TextButton remove = add(content, "Remove", new Runnable() {
+                    @Override
+                    public void run() {
+                        main.session.removeGuest(removeNumber);
+                    }
+                });
+                remove.setName("Remove " + removeNumber);
+                line.add(remove).padLeft(4f);
+            }
+            content.add(line).colspan(3).fillX().padTop(1f);
             content.row();
         }
 
-        /** The waiting room: who is in it, and what each player can do there. */
+        /** The waiting room: everyone in it (the same rows in every game), and what each player can do there. */
         private void roomPage(Table content) {
             final Session session = main.session;
             roomShown = session.roomNow();
             boolean host = shown == Session.State.ROOM;
-            String guest = session.guestName();
+            java.util.List<Session.RoomRow> rows = session.roomRows();
+            int guests = Math.max(0, rows.size() - 1);
+            boolean full = rows.size() >= Session.roomSize();
             String said;
-            if (host) said = guest == null ? (Session.publicChosen() ? "Waiting for a player to join" : "Waiting for a friend to join") : session.guestReady() ? guest + " is ready" : guest + " is here, not ready yet";
-            else said = session.myReady() ? "Waiting for " + session.roomHost() + " to start" : "Tick Ready when you are";
+            if (host) {
+                String waiting = session.notReady();
+                if (guests == 0) said = Session.publicChosen() ? "Waiting for players to join" : "Waiting for friends to join";
+                else if (waiting != null) said = waiting + (waiting.contains(" and ") ? " are" : " is") + " not ready yet";
+                else said = "Everyone is ready";
+            } else {
+                said = session.myReady() ? "Waiting for " + session.roomHost() + " to start" : "Tick Ready when you are";
+            }
             status = null;
             Label top = label(said);
             top.setAlignment(1);
@@ -683,25 +763,22 @@ final class Menu {
             Label run = label(session.roomRunText());
             run.setAlignment(1);
             run.setColor(0.7f, 0.7f, 0.7f, 1f);
-            content.add(run).colspan(3).width(210f).padBottom(4f);
+            content.add(run).colspan(3).width(210f).padBottom(2f);
             content.row();
-            if (host) {
-                playerRow(content, Main.myFigure(), Identity.name(), "host", true);
-                if (guest == null) playerRow(content, Figure.DEFAULT, "(a free place)", "", false);
-                else playerRow(content, session.guestFigure(), guest, session.guestReady() ? "ready" : "not ready", session.guestReady());
-            } else {
-                playerRow(content, session.roomHostFigure(), session.roomHost(), "host", true);
-                playerRow(content, Main.myFigure(), Identity.name(), session.myReady() ? "ready" : "not ready", session.myReady());
+            int number = 0;
+            for (Session.RoomRow row : rows) {
+                String note = row.host ? "host" : row.ready ? "ready" : "not ready";
+                String name = row.name + (row.you && !host ? " (you)" : "");
+                playerRow(content, row.figure, name, note, row.host || row.ready, host && !row.host ? ++number : 0);
             }
-            if (host && guest != null && session.guestReturning()) {
-                Label back = label(guest + " has a character in this run");
-                back.setColor(0.7f, 0.7f, 0.7f, 1f);
-                content.add(back).colspan(3).padTop(2f);
-                content.row();
-            } else if (!host && session.roomReturning()) {
-                Label back = label("Your character from this run is kept");
-                back.setColor(0.7f, 0.7f, 0.7f, 1f);
-                content.add(back).colspan(3).padTop(2f);
+            if (!full) playerRow(content, null, "(a free place)", "", false, 0);
+            String back = host ? session.returningGuests() : session.roomReturning() ? "you" : null;
+            if (back != null) {
+                Label kept = label(host ? back + (back.contains(" and ") ? " have characters" : " has a character") + " in this run" : "Your character from this run is kept");
+                kept.setColor(0.7f, 0.7f, 0.7f, 1f);
+                kept.setWrap(true);
+                kept.setAlignment(1);
+                content.add(kept).colspan(3).width(210f).padTop(2f);
                 content.row();
             }
             if (host) {
@@ -728,8 +805,9 @@ final class Menu {
                 TextButton start = add(content, "Start the run", new Runnable() {
                     @Override
                     public void run() {
-                        if (session.guestName() != null && !session.guestReady()) {
-                            say(session.guestName() + " is not ready yet");
+                        String waiting = session.notReady();
+                        if (waiting != null) {
+                            say(waiting + (waiting.contains(" and ") ? " are" : " is") + " not ready yet");
                             return;
                         }
                         choose(new Runnable() {
@@ -740,19 +818,9 @@ final class Menu {
                         });
                     }
                 });
-                content.add(start).colspan(3).fillX().padTop(6f).padBottom(1f);
+                content.add(start).colspan(3).fillX().padTop(4f).padBottom(1f);
                 content.row();
-                if (guest != null) {
-                    TextButton remove = add(content, "Remove " + (guest.length() > 16 ? guest.substring(0, 15) + "..." : guest), new Runnable() {
-                        @Override
-                        public void run() {
-                            session.removeGuest();
-                        }
-                    });
-                    remove.setName("Remove");
-                    content.add(remove).colspan(3).fillX().padBottom(1f);
-                    content.row();
-                } else if (main.steam.ready()) {
+                if (!full && main.steam.ready()) {
                     content.add(add(content, "Invite a Steam friend", new Runnable() {
                         @Override
                         public void run() {
@@ -763,8 +831,8 @@ final class Menu {
                         }
                     })).colspan(3).fillX().padBottom(1f);
                     content.row();
-                } else {
-                    Label off = label("Steam is off: a friend can join by your address");
+                } else if (!full) {
+                    Label off = label("Steam is off: join by address");
                     off.setColor(0.6f, 0.6f, 0.6f, 1f);
                     off.setWrap(true);
                     off.setAlignment(1);
@@ -790,7 +858,7 @@ final class Menu {
                 ready.setName("Ready");
                 pressable.add(ready);
                 buttonOrder.add(ready);
-                content.add(ready).colspan(3).padTop(6f).padBottom(2f);
+                content.add(ready).colspan(3).padTop(4f).padBottom(2f);
                 content.row();
                 content.add(add(content, "Leave the room", new Runnable() {
                     @Override
@@ -815,7 +883,7 @@ final class Menu {
                     makeLayout();
                 }
             })).align(16);
-            content.add(foot).colspan(3).fillX().padTop(8f);
+            content.add(foot).colspan(3).fillX().padTop(6f);
         }
 
         /** Public runs found on Steam, each with a button to join it; a run that cannot be joined says why. */
@@ -961,7 +1029,7 @@ final class Menu {
             content.add(foot).colspan(3).fillX().padTop(8f);
         }
 
-        /** The player's own choices: what they are called, how they look to the other player, names over heads. */
+        /** The player's own choices: what they are called, how they look to the other players, names over heads. */
         private void playerPage(Table content) {
             content.add(label("Name")).align(8).padRight(6f).padTop(6f);
             if (Identity.fromSteam()) {
@@ -983,7 +1051,7 @@ final class Menu {
             })).colspan(3).align(8).padTop(8f);
         }
 
-        /** How this player looks to the other, and names over heads. */
+        /** How this player looks to the others, and names over heads. */
         private void options(Table content) {
             final String mine = Main.myFigure();
             content.add(label("Figure")).align(8).padRight(6f).padTop(4f);

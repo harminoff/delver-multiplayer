@@ -21,8 +21,10 @@ import java.io.File;
  * Steps: "mainmenu" (leave the splash screen for the main menu), "open" (press the Multiplayer button of the
  * main menu or of the pause menu, whichever is up), "pause" (open the game's pause menu), "close" (close the
  * menu on top, as Escape does), "address TEXT" and
- * "name TEXT" (type into that field), "shot NAME" (a picture of the screen, ../menu/NAME.png), and anything
- * else is the text of a button or tick box of the window to press, e.g. "Host a co-op run", "Join address".
+ * "name TEXT" (type into that field), "shot NAME" (a picture of the screen, ../menu/NAME.png), "room" (log the
+ * rows the waiting room shows in this game, in order), and anything else is the text of a button or tick box of
+ * the window to press, e.g. "Host a co-op run", "Join address". In the host's waiting room each guest's row has a
+ * Remove button: "Remove N" presses the N-th guest's (counted from 1 below the host), "Remove" the first's.
  */
 final class MenuTest {
     private final Menu menu;
@@ -86,6 +88,16 @@ final class MenuTest {
         }
         if (what.startsWith("address ")) return menu.type("address", what.substring(8).trim());
         if (what.startsWith("name ")) return menu.type("name", what.substring(5).trim());
+        if (what.equals("room")) {
+            if (!menu.main().session.inRoom()) return false;
+            StringBuilder rows = new StringBuilder("menu test: the room shows");
+            for (Session.RoomRow row : menu.main().session.roomRows()) {
+                rows.append(" [").append(row.name).append(", ").append(row.figure).append(row.host ? ", host" : row.ready ? ", ready" : ", not ready")
+                        .append(row.inRun ? ", in the run" : "").append(row.you ? ", this game" : "").append(']');
+            }
+            Main.log(rows.toString());
+            return true;
+        }
         if (what.startsWith("shot ")) {
             shot(what.substring(5).trim());
             return true;
