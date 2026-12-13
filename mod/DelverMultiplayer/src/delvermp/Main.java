@@ -51,8 +51,6 @@ public final class Main implements Runnable {
     }
 
     private static final float SEND_EVERY = 0.05f;
-    /** The thief from the game's own monster sheet stands in for the other player. */
-    private static final int STAND_IN_TEX = 48;
 
     private final Dev dev = Dev.ifWanted(this);
     /** The co-op run: the keys, who hosts and joins, which save each game plays, the joiner's character. */
@@ -90,6 +88,9 @@ public final class Main implements Runnable {
     private boolean wasSwinging;
     private final Figure figure = new Figure();
     private Sprite standIn;
+    /** The figure the other player chose (Link.FIGURE; the thief until their game says), and their name (Session). */
+    private String theirFigure = Figure.DEFAULT;
+    private String theirName = "";
 
     final Monsters monsters = new Monsters();
     /** The host's monsters as the joiner shows them, and the numbers both games know them by. */
@@ -194,6 +195,8 @@ public final class Main implements Runnable {
             Link lost = link;
             link = null;
             theirsKnown = false;
+            theirFigure = Figure.DEFAULT;
+            theirName = "";
             mail.clear();
             removeStandIn();
             for (Feature feature : features) feature.stopped();
@@ -412,9 +415,11 @@ public final class Main implements Runnable {
         steam.leave();
         mail.clear();
         theirsKnown = false;
+        theirFigure = Figure.DEFAULT;
+        theirName = "";
+        removeStandIn();
         shared = null;
         sharedId = 0;
-        removeStandIn();
         for (Feature feature : features) feature.stopped();
     }
 
@@ -427,10 +432,12 @@ public final class Main implements Runnable {
         }
         link = newcomer;
         theirsKnown = false;
+        theirFigure = Figure.DEFAULT;
         mail.clear();
         levelOwed = hosting;
         if (hosting) steam.partyFull(true);
         log("the other player's connection is " + newcomer.carrierName());
+        sendFigure();
         if (!hosting) {
             shared = null;
             sharedId = 0;
@@ -494,6 +501,8 @@ public final class Main implements Runnable {
                     theirAttacks = body.get() & 0xff;
                 }
                 theirsKnown = true;
+            } else if (message.type == Link.FIGURE) {
+                theirFigureSaid(new String(message.body, Characters.UTF8));
             } else if (!(hosting && message.type == Link.LEVEL)) {
                 mail.add(message);
             }
@@ -643,17 +652,21 @@ public final class Main implements Runnable {
             return;
         }
         boolean fresh = standIn == null;
+        boolean changed = figure.use(theirFigure);
         if (fresh) {
-            figure.look();
             figure.fresh();
-            standIn = new Sprite(theirX, theirY, theirZ, STAND_IN_TEX);
+            standIn = new Sprite(theirX, theirY, theirZ, figure.idle());
             standIn.id = "delvermp-player";
-            standIn.setSpriteAtlas(figure.atlas);
+            standIn.setSpriteAtlas(figure.atlas());
             standIn.persists = false;   // never written to a save or sent with a level
             standIn.isSolid = false;
             standIn.fullbrite = true;
             standIn.color = Color.WHITE;
-            log("the other player is in view of this level at " + theirX + ", " + theirY);
+            log("the other player is in view of this level at " + theirX + ", " + theirY + ", drawn as the " + figure.name());
+        } else if (changed) {
+            // Their new figure at once: its sheet (Backs turns it to the back sheet's when they look away) and its frames.
+            standIn.setSpriteAtlas(figure.atlas());
+            log("figure: the other player's stand-in now shows the " + figure.name() + " (" + figure.atlas() + ")");
         }
         // A save takes it out of the level (it does not persist); it goes back the next frame.
         Array<Entity> loose = game.level.non_collidable_entities;
@@ -681,6 +694,64 @@ public final class Main implements Runnable {
             shared.non_collidable_entities.removeValue(standIn, true);
         }
         standIn = null;
+    }
+
+    // Figures and names
+
+    /** This player's figure, as kept in the settings (the thief if none, or one this version does not offer). */
+    static String myFigure() {
+        String kept = Figure.known(Settings.get(Settings.FIGURE, Figure.DEFAULT));
+        return kept == null ? Figure.DEFAULT : kept;
+    }
+
+    /**
+     * This player's figure from now on: kept in the settings and told to the other game, which draws this player
+     * with it. A name that is not one of Figure.NAMES changes nothing. Says whether the name was taken.
+     */
+    boolean chooseFigure(String name) {
+        String chosen = Figure.known(name);
+        if (chosen == null) {
+            log("figure: \"" + name + "\" is not one of " + java.util.Arrays.toString(Figure.NAMES) + "; still the " + myFigure());
+            return false;
+        }
+        boolean news = !chosen.equals(myFigure());
+        Settings.set(Settings.FIGURE, chosen);
+        if (news) {
+            log("figure: this player is now drawn as the " + chosen + " in the other game");
+            sendFigure();
+        }
+        return true;
+    }
+
+    /** The F7 key: the next figure, said on screen. */
+    void nextFigure() {
+        String next = Figure.next(myFigure());
+        chooseFigure(next);
+        MenuLine.show("Your partner sees you as: " + Figure.label(next) + " (" + Figure.place(next) + " of " + Figure.NAMES.length + ", F7 for the next)", 3f);
+    }
+
+    /** Tells the other game which figure this player chose. */
+    private void sendFigure() {
+        if (link == null) return;
+        link.send(Link.FIGURE, myFigure().getBytes(Characters.UTF8));
+        log("figure: told the other game this player is the " + myFigure());
+    }
+
+    /** The other game said which figure its player chose; shown from the next frame on. */
+    private void theirFigureSaid(String name) {
+        String chosen = Figure.known(name);
+        log("figure: the other player chose the " + (chosen != null ? chosen : "\"" + name + "\", which this game does not offer, so the thief"));
+        theirFigure = chosen != null ? chosen : Figure.DEFAULT;
+    }
+
+    /** Session: the other player's name, for their name tag. */
+    void otherName(String name) {
+        theirName = Identity.cleanName(name);
+    }
+
+    /** For tests: the figure the other player's stand-in shows. */
+    String otherFigure() {
+        return figure.name();
     }
 
     /** For Backs: whether the other player is knocked down. */

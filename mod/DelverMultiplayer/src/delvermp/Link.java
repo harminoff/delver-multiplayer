@@ -14,6 +14,13 @@ abstract class Link {
      * own and says so here, so two never pick the same number.
      */
     static final byte LEVEL = 1, POSITION = 2, HIT = 3;
+    /**
+     * FIGURE, each game of its own player: the name of the figure they chose to be drawn as (Figure), UTF-8. Sent
+     * as soon as the two games are connected and again whenever the choice changes; dealt with at once, in
+     * menus too. A game that does not know FIGURE (0.3.2 and before) takes no notice and keeps showing the thief,
+     * and a name the receiving game does not offer is shown as the thief.
+     */
+    static final byte FIGURE = 4;
     /** 16 to 39: Mirror, the host's monsters (and later its other entities) shown in the joiner's game. */
     static final byte MIRROR_MANIFEST = 16, MIRROR_REPORT = 17, MIRROR_SPAWN = 18, MIRROR_DESPAWN = 19, MIRROR_STATE = 20,
             MIRROR_ASK = 21;
