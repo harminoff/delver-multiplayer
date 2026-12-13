@@ -25,7 +25,8 @@ The rules it is being built towards are in [RULES.md](RULES.md).
   and a half. Warps between levels wait the same way. The host's game then takes the stairs and the joiner
   comes along.
 - A co-op run has a save of its own on the host's PC, apart from the three single-player slots, which the
-  mod never reads, writes or deletes. Every player starts a run with a new character. The joiner's
+  mod never reads, writes or deletes. Every player starts a run with a new character, at the camp: a co-op
+  run never begins in the game's tutorial (the run's progression is marked as having seen it). The joiner's
   character is kept in the host's save, and the same player gets it back on rejoining.
 - A player at zero health is knocked down, not dead, with 16 seconds to be revived (2 less each further
   time in a run, never under 4). They can crawl slowly. The other player stands over them and holds Use for

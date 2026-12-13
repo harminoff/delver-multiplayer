@@ -78,6 +78,33 @@ final class CoopSave {
     }
 
     /**
+     * A new co-op run begins at the camp, never in the game's tutorial: the game starts a new game in the
+     * tutorial unless the slot's progression says it was seen, so the run's progression is made to say so
+     * (keeping whatever else it holds). For the moment before the game starts a new game in RUN_SLOT.
+     */
+    static void skipTutorial() {
+        try {
+            File file = progression(RUN_SLOT);
+            Progression progression = null;
+            byte[] kept = file.isFile() ? SaveGuard.read(file) : null;
+            if (kept != null) {
+                try {
+                    progression = JsonUtil.fromJson(Progression.class, new String(kept, Characters.UTF8));
+                } catch (Throwable unreadable) {
+                    Main.log("the co-op run's progression could not be read (" + unreadable + "); a new one is made");
+                }
+            }
+            if (progression != null && progression.sawTutorial) return;
+            if (progression == null) progression = new Progression();
+            progression.sawTutorial = true;
+            boolean written = SaveGuard.write(file, JsonUtil.toJson(progression).getBytes(Characters.UTF8));
+            Main.log(written ? "the new co-op run skips the tutorial" : "could NOT mark the tutorial as seen: the new co-op run may begin in it");
+        } catch (Throwable problem) {
+            Main.log("could not mark the tutorial as seen (" + problem + "): the new co-op run may begin in it");
+        }
+    }
+
+    /**
      * Moves the co-op run (its folder and its game_20.dat) to save/coop-old-DATE/, so starting a new one never
      * loses an old one. True when nothing is left in the run's place.
      */

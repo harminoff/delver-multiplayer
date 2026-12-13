@@ -206,6 +206,8 @@ final class Session {
             CoopSave.moveAside("it held no saved game");
         }
         continuing = CoopSave.runSaved();
+        // The game starts the slot a few frames from now: a new run begins at the camp, not in the tutorial.
+        if (!continuing) CoopSave.skipTutorial();
         state = State.STARTING_HOST;
         Main.log(continuing ? "continuing the saved co-op run" : "starting a new co-op run");
     }
