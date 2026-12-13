@@ -33,6 +33,10 @@ import java.util.regex.Pattern;
  *   --notes FILE         the change notes for this upload
  *   --description FILE   the item's description (left as it is if not given)
  *   --visibility WHO     public, friends or private (left as it is if not given; FRIENDS-ONLY for a new item)
+ *   --screenshots DIR    pictures for the item's page beside its preview: every screenshot-*.png or .jpg in DIR,
+ *                        in name order. The ones an earlier upload put there are taken off first, so the page
+ *                        shows exactly these. (The game's Steam library is too old to offer this call, so it is
+ *                        made straight to steam_api64.dll, which has it: see Pictures.)
  *   --create             make a new item when the folder has no modInfo.json; without it that is an error
  *   --check              upload nothing: say what would be sent, and what Steam has for the item now
  *   --plan               upload nothing and ask Steam nothing: only say what would be sent
@@ -53,6 +57,8 @@ public final class WorkshopUpload implements SteamUGCCallback, SteamUserCallback
     private boolean agreement;
     private long made;
     private SteamUGCDetails found;
+    /** The original file names of the pictures the item's page has beside its preview, by their index there. */
+    private final java.util.List<String> there = new java.util.ArrayList<String>();
     private static boolean steamStarted;
 
     public static void main(String[] args) {
@@ -73,7 +79,7 @@ public final class WorkshopUpload implements SteamUGCCallback, SteamUserCallback
     }
 
     private int run(String[] args) throws Throwable {
-        String folderName = null, title = null, notesFile = null, descriptionFile = null, visibilityName = null;
+        String folderName = null, title = null, notesFile = null, descriptionFile = null, visibilityName = null, screenshotsName = null;
         boolean create = false, check = false, plan = false;
         for (int i = 0; i < args.length; i++) {
             String arg = args[i];
@@ -87,9 +93,23 @@ public final class WorkshopUpload implements SteamUGCCallback, SteamUserCallback
             else if (arg.equals("--notes")) notesFile = args[++i];
             else if (arg.equals("--description")) descriptionFile = args[++i];
             else if (arg.equals("--visibility")) visibilityName = args[++i];
+            else if (arg.equals("--screenshots")) screenshotsName = args[++i];
             else throw new IllegalArgumentException("unknown: " + arg);
         }
         if (check && plan) throw new IllegalArgumentException("--check and --plan: one or the other");
+        java.util.List<File> screenshots = new java.util.ArrayList<File>();
+        if (screenshotsName != null) {
+            File[] all = new File(screenshotsName).listFiles();
+            if (all == null) throw new IllegalArgumentException("no folder " + screenshotsName);
+            java.util.Arrays.sort(all);
+            for (File one : all) {
+                String name = one.getName().toLowerCase();
+                if (!one.isFile() || !name.startsWith("screenshot-") || !(name.endsWith(".png") || name.endsWith(".jpg"))) continue;
+                if (one.length() >= 1024 * 1024) throw new IllegalArgumentException(one.getName() + " is " + one.length() + " bytes; keep a picture under 1 MB");
+                screenshots.add(one);
+            }
+            System.out.println("Pictures for the page: " + screenshots.size() + " in " + screenshotsName);
+        }
         if (folderName == null) throw new IllegalArgumentException("--folder is needed");
         File folder = new File(folderName).getCanonicalFile();
         if (!folder.isDirectory()) throw new IllegalArgumentException("no such folder: " + folder);
@@ -141,6 +161,7 @@ public final class WorkshopUpload implements SteamUGCCallback, SteamUserCallback
             // What Steam has now, and whose it is: an update to somebody else's item would only fail at the end.
             SteamUGCQuery query = ugc.createQueryUGCDetailsRequest(new SteamPublishedFileID(id));
             ugc.setReturnLongDescription(query, true);
+            ugc.setReturnAdditionalPreviews(query, true);
             answered = false;
             ugc.sendQueryUGCRequest(query);
             await(30, "asking Steam about the item");
@@ -150,6 +171,7 @@ public final class WorkshopUpload implements SteamUGCCallback, SteamUserCallback
                     + new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm").format(new java.util.Date(found.getTimeUpdated() * 1000L))
                     + ", " + (mine ? "yours" : "NOT this Steam account's"));
             if (!mine) throw new IllegalStateException("item " + id + " belongs to another Steam account than the one signed in");
+            System.out.println("Pictures on the page now, beside the preview: " + (there.isEmpty() ? "none" : there.toString()));
             if (description != null) {
                 String there = found.getDescription() == null ? "" : found.getDescription().replace("\r\n", "\n").trim();
                 String wanted = description.replace(ID, String.valueOf(id));
@@ -158,6 +180,10 @@ public final class WorkshopUpload implements SteamUGCCallback, SteamUserCallback
             }
         }
         if (check) {
+            if (!screenshots.isEmpty()) {
+                new Pictures();   // finds Steam's DLL and its two calls; changes nothing
+                System.out.println("Pictures: Steam's library has the calls to add " + screenshots.size() + " and take the old ones off");
+            }
             System.out.println("Checked: Steam answers" + (id == 0 ? "" : " and the item is yours") + ". Nothing was uploaded.");
             return 0;
         }
@@ -187,6 +213,19 @@ public final class WorkshopUpload implements SteamUGCCallback, SteamUserCallback
         if (visibility != null && !ugc.setItemVisibility(update, visibility)) throw new IllegalStateException("Steam did not take the visibility");
         if (!ugc.setItemPreview(update, preview.getPath())) throw new IllegalStateException("Steam did not take the preview image");
         if (!ugc.setItemContent(update, folder.getPath())) throw new IllegalStateException("Steam did not take the folder");
+        if (!screenshots.isEmpty()) {
+            Pictures pictures = new Pictures();
+            int taken = 0;
+            for (int i = there.size() - 1; i >= 0; i--) {
+                if (!there.get(i).startsWith("screenshot-")) continue;
+                if (!pictures.remove(update.getNativeHandle(), i)) throw new IllegalStateException("Steam did not take picture " + there.get(i) + " off");
+                taken++;
+            }
+            for (File picture : screenshots) {
+                if (!pictures.add(update.getNativeHandle(), picture.getAbsolutePath())) throw new IllegalStateException("Steam did not take " + picture.getName());
+            }
+            System.out.println("Pictures: " + screenshots.size() + " added" + (taken > 0 ? ", " + taken + " from an earlier upload taken off" : ""));
+        }
         submit(update, notes);
         if (result != SteamResult.OK) throw new IllegalStateException("the upload failed: " + result);
         System.out.println("Uploaded: https://steamcommunity.com/sharedfiles/filedetails/?id=" + id + (visibility != null ? " (" + name(visibility) + ")" : ""));
@@ -195,6 +234,61 @@ public final class WorkshopUpload implements SteamUGCCallback, SteamUserCallback
                     + " https://steamcommunity.com/sharedfiles/workshoplegalagreement");
         }
         return 0;
+    }
+
+    /**
+     * Adding and taking off the pictures an item's page shows beside its preview. The Steam library the game
+     * ships (steamworks4j 1.6.0) has no call for it, but the steam_api64.dll it loads does, so the two calls
+     * are made straight to that DLL, already loaded and started in this process (Java's own foreign function
+     * interface, Java 22 or later). The interface name is the one the game's library itself asks for.
+     */
+    private static final class Pictures {
+        private final java.lang.foreign.Arena arena = java.lang.foreign.Arena.global();
+        private final java.lang.foreign.Linker linker = java.lang.foreign.Linker.nativeLinker();
+        private final java.lang.foreign.SymbolLookup steam;
+        private final java.lang.foreign.MemorySegment ugc;
+        private final java.lang.invoke.MethodHandle add, remove;
+
+        Pictures() throws Throwable {
+            steam = library();
+            java.lang.foreign.ValueLayout.OfInt INT = java.lang.foreign.ValueLayout.JAVA_INT;
+            java.lang.foreign.AddressLayout PTR = java.lang.foreign.ValueLayout.ADDRESS;
+            java.lang.foreign.MemorySegment client = (java.lang.foreign.MemorySegment) call("SteamClient", java.lang.foreign.FunctionDescriptor.of(PTR)).invoke();
+            int user = (int) call("SteamAPI_GetHSteamUser", java.lang.foreign.FunctionDescriptor.of(INT)).invoke();
+            int pipe = (int) call("SteamAPI_GetHSteamPipe", java.lang.foreign.FunctionDescriptor.of(INT)).invoke();
+            if (client.address() == 0L || user == 0 || pipe == 0) throw new IllegalStateException("steam_api64.dll is not the one Steam was started through");
+            ugc = (java.lang.foreign.MemorySegment) call("SteamAPI_ISteamClient_GetISteamUGC", java.lang.foreign.FunctionDescriptor.of(PTR, PTR, INT, INT, PTR))
+                    .invoke(client, user, pipe, arena.allocateFrom("STEAMUGC_INTERFACE_VERSION009"));
+            if (ugc.address() == 0L) throw new IllegalStateException("Steam has no STEAMUGC_INTERFACE_VERSION009");
+            add = call("SteamAPI_ISteamUGC_AddItemPreviewFile", java.lang.foreign.FunctionDescriptor.of(java.lang.foreign.ValueLayout.JAVA_BOOLEAN, PTR, java.lang.foreign.ValueLayout.JAVA_LONG, PTR, INT));
+            remove = call("SteamAPI_ISteamUGC_RemoveItemPreview", java.lang.foreign.FunctionDescriptor.of(java.lang.foreign.ValueLayout.JAVA_BOOLEAN, PTR, java.lang.foreign.ValueLayout.JAVA_LONG, INT));
+        }
+
+        /** One more picture (k_EItemPreviewType_Image is 0). */
+        boolean add(long update, String path) throws Throwable {
+            return (boolean) add.invoke(ugc, update, arena.allocateFrom(path), 0);
+        }
+
+        boolean remove(long update, int index) throws Throwable {
+            return (boolean) remove.invoke(ugc, update, index);
+        }
+
+        private java.lang.invoke.MethodHandle call(String name, java.lang.foreign.FunctionDescriptor shape) {
+            return linker.downcallHandle(steam.find(name).orElseThrow(() -> new IllegalStateException("steam_api64.dll has no " + name)), shape);
+        }
+
+        /** The steam_api64.dll the game's library unpacked into this run's temporary folder and loaded: the same one, by its path. */
+        private java.lang.foreign.SymbolLookup library() throws java.io.IOException {
+            java.nio.file.Path newest = null;
+            try (java.util.stream.Stream<java.nio.file.Path> all = Files.walk(new File(System.getProperty("java.io.tmpdir")).toPath())) {
+                for (java.nio.file.Path one : (Iterable<java.nio.file.Path>) all::iterator) {
+                    if (!one.getFileName().toString().equalsIgnoreCase("steam_api64.dll")) continue;
+                    if (newest == null || Files.getLastModifiedTime(one).compareTo(Files.getLastModifiedTime(newest)) > 0) newest = one;
+                }
+            }
+            if (newest == null) throw new IllegalStateException("no steam_api64.dll under " + System.getProperty("java.io.tmpdir"));
+            return java.lang.foreign.SymbolLookup.libraryLookup(newest, arena);
+        }
     }
 
     /** Sends an update off and waits for Steam to say how it went (in result), saying each stage as it comes. */
@@ -303,6 +397,12 @@ public final class WorkshopUpload implements SteamUGCCallback, SteamUserCallback
         if (result == SteamResult.OK && returned > 0) {
             SteamUGCDetails details = new SteamUGCDetails();
             if (ugc.getQueryUGCResult(query, 0, details) && details.getResult() == SteamResult.OK) found = details;
+            there.clear();
+            int pictures = ugc.getQueryUGCNumAdditionalPreviews(query, 0);
+            for (int i = 0; i < pictures; i++) {
+                SteamUGC.ItemAdditionalPreview one = new SteamUGC.ItemAdditionalPreview();
+                there.add(ugc.getQueryUGCAdditionalPreview(query, 0, i, one) && one.getOriginalFileName() != null ? one.getOriginalFileName() : "");
+            }
         }
         ugc.releaseQueryUserUGCRequest(query);
         answered = true;

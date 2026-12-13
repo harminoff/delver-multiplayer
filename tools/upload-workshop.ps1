@@ -8,6 +8,8 @@
 #   .\tools\upload-workshop.ps1 -Create              # the first upload: makes the item, FRIENDS-ONLY unless -Visibility says otherwise
 #   .\tools\upload-workshop.ps1                      # every upload after that (the item's id is in mod\DelverMultiplayer\modInfo.json)
 #   .\tools\upload-workshop.ps1 -Visibility public   # and show it to everyone (or friends, or private); without it, it stays as it is
+#   The pictures in workshop\screenshots (screenshot-*.png) go on the item's page beside the preview, replacing
+#   the ones an earlier upload put there. Needs Java 22 or later (one call goes straight to Steam's own DLL).
 #   .\tools\upload-workshop.ps1 -NoDescription       # leave the description on Steam as it is
 #
 # -Check and -Plan look at the upload folder as it is (run tools\package-workshop.ps1 first); an upload makes it
@@ -23,6 +25,7 @@ param(
     [string]$Title = 'Delver Multiplayer',
     [string]$Notes,
     [string]$Description,
+    [string]$Screenshots,
     [ValidateSet('', 'public', 'friends', 'private')][string]$Visibility = '',
     [switch]$Create,
     [switch]$Check,
@@ -36,6 +39,7 @@ $mod = Join-Path $root 'mod\DelverMultiplayer'
 if (-not $Folder) { $Folder = Join-Path $root 'dist\Workshop\DelverMultiplayer' }
 if (-not $Notes) { $Notes = Join-Path $root 'workshop\changenotes.txt' }
 if (-not $Description) { $Description = Join-Path $root 'workshop\description.txt' }
+if (-not $Screenshots) { $Screenshots = Join-Path $root 'workshop\screenshots' }
 if ($Check -and $Plan) { throw "-Check or -Plan, not both" }
 if ($Create -and ($Check -or $Plan)) { Write-Host "(-Create with -$(if ($Check) { 'Check' } else { 'Plan' }): nothing is made; it says what the first upload would send)" }
 
@@ -64,6 +68,7 @@ else { [IO.File]::WriteAllText($appId, '249630') }
 $arguments = @('--folder', $Folder, '--title', $Title, '--notes', $Notes)
 if (-not $NoDescription) { $arguments += @('--description', $Description) }
 if ($Visibility) { $arguments += @('--visibility', $Visibility) }
+if ($Screenshots -and (Test-Path -LiteralPath $Screenshots)) { $arguments += @('--screenshots', $Screenshots) }
 if ($Create) { $arguments += '--create' }
 if ($Check) { $arguments += '--check' }
 if ($Plan) { $arguments += '--plan' }
@@ -72,7 +77,7 @@ $had = Test-Path -LiteralPath (Join-Path $Folder 'modInfo.json')
 Push-Location $run
 try {
     # Its own temporary folder: Steam's library is unpacked there, and the game or the editor may have theirs open.
-    & java "-Djava.io.tmpdir=$(Join-Path $work 'tmp')" -cp "$classes;$editor" WorkshopUpload @arguments
+    & java --enable-native-access=ALL-UNNAMED "-Djava.io.tmpdir=$(Join-Path $work 'tmp')" -cp "$classes;$editor" WorkshopUpload @arguments
     $code = $LASTEXITCODE
 } finally {
     Pop-Location
