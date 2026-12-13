@@ -371,6 +371,12 @@ public final class Main implements Runnable {
         steam.joinLobby(lobby, friend);
     }
 
+    /** Joins a run chosen from the public list, whose host may be a stranger. */
+    void joinOpenSteamLobby(long lobby, long owner, String name) {
+        leave();
+        steam.joinOpenLobby(lobby, owner, name);
+    }
+
     /** Steam: this game is in the host's lobby; the connection to its owner goes to Session as any new one does. */
     void joinOverSteam(String peer) {
         Packets hub = packets();

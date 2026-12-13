@@ -88,8 +88,11 @@ game does, not at the camp.
 
 - Messages go over a socket (an address, or a LAN) or over Steam P2P to a Steam friend in the host's lobby.
   Both carry the same messages.
-- Over Steam the host connects only to a Steam friend who is a member of its lobby. The joiner joins only a
-  friend's lobby and talks only to its owner. Anything from anyone else is dropped unread.
+- Over Steam the host connects only to a member of its lobby who is a Steam friend, or, when the host chose
+  Public, to any member. The joiner joins a friend's lobby, or a public one it chose from the public list,
+  and talks only to its owner. Anything from anyone else is dropped unread.
+- Public is the host's choice, off until ticked, and remembered. A public run is listed for anyone with this
+  mod, with the host's Steam name.
 - The lobby has room for eight, so someone who enters it and never plays keeps no one out; who plays is the
   mod's to say (two players). It is marked full, and can't be joined, while the party is full, and is closed
   when the host's session ends.

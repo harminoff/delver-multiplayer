@@ -39,6 +39,7 @@ The main menu and the pause menu each have a Multiplayer button. Everything is d
   Host a new run         shown beside Continue: starts afresh (the saved run is moved to
                          save\coop-old-<date>, not deleted)
   Join a Steam friend    lists your Steam friends who are hosting right now; press Join beside one
+  Find a public game     lists runs anyone can join, waiting rooms first; press Join beside one
   Join (by address)      type the host's address and press Join; it is remembered for next time
   Leave / End the session  the joiner leaves, or the host ends the session and the run is saved; both go
                          back to the main menu
@@ -46,8 +47,9 @@ The main menu and the pause menu each have a Multiplayer button. Everything is d
                          the skeleton), whether names show over heads, and your name (your Steam name
                          when Steam is running)
 
-The waiting room shows both of you and how each looks. The host can invite an online Steam friend from
-it, remove the player in it or close it; the joiner ticks Ready, and the host's Start the run starts the
+The waiting room shows both of you and how each looks. The host can tick Public, to let anyone on Steam
+find and join the run (they see the host's Steam name; the choice is remembered), invite an online Steam
+friend, remove the player in it or close it; the joiner ticks Ready, and the host's Start the run starts the
 run in both games at once. Back leaves the room open.
 
 Hosting or joining from inside a single-player game saves and leaves that game first, as Quit does. A line at
@@ -56,7 +58,8 @@ a join failed. What you choose is kept in multiplayer-settings.txt in Delver's f
 
 To find each other you need to be Steam friends, both with Steam running. One of you hosts; the other opens
 Join a Steam friend and picks them: no addresses, no ports. The host can also invite a friend from the
-waiting room, or from Steam itself (Shift+Tab, then the friends list). Only Steam friends can join each other.
+waiting room, or from Steam itself (Shift+Tab, then the friends list). Unless the host ticks Public, only
+Steam friends can join each other.
 
 Without Steam, or on a LAN: type the host's address (and :port if not 47800) into the window and press Join.
 
@@ -71,11 +74,12 @@ If joining fails, send us multiplayer-log.txt and modloader-log.txt from Delver'
 
 A new player can join until the party goes below the camp; someone who was in the run can rejoin any time.
 
-PLAY WITH FRIENDS
+PLAYING WITH STRANGERS
 
 Code mods are not sandboxed: they run with the same access to your PC as the game. In co-op, what the
-other game sends is loaded only as game things (levels, items, characters), but a partner can still crash
-your game or cheat. Play with people you trust.
+other game sends is loaded only as game things (levels, items, characters): a stranger's game can't run
+anything on yours. But a partner can still crash your game or cheat, so keep your important runs for
+friends.
 
 KNOWN LIMITS
 

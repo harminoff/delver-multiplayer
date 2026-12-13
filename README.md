@@ -132,9 +132,8 @@ The rules it is being built towards are in [RULES.md](RULES.md).
 - Joining through Steam has not yet been played between two PCs. One Steam account cannot be both players,
   so on this PC only lobby creation and the stand-in for Steam's packets could be tested (see "Found along
   the way").
-- Only Steam friends can join each other, and the friends list shows only friends' runs. (A stranger who
-  enters a host's Steam lobby no longer takes the second place: the lobby has room for eight, and who plays
-  is the mod's to say.)
+- A stranger's public run has not been joined by a second Steam account: only this PC's one account has
+  seen its own public lobby listed (see the tests below).
 
 ## Getting it (Steam Workshop)
 
@@ -174,6 +173,10 @@ own menu parts, with everything the keys below do and what used to be set in tex
   with a Join button (a friend whose party is full, or who has another version of the mod, is listed
   without one). The list looks again every few seconds and has a Refresh button; without Steam it says so.
   F10 still joins the newest without asking.
+- **Find a public game** lists the runs anyone may join, friends' or strangers': each host's name, and
+  whether they are still in their waiting room or playing (waiting rooms first). A full run, or one with
+  another version of the mod, is listed without a Join button. It looks again every few seconds and has
+  Refresh; without Steam it says so.
 - Or type the host's address and press **Join**. The address is remembered.
 - **End the session** (host) or **Leave** (joiner), once a session is on.
 - **Your player**: your name (when Steam does not give one), the figure your partner sees you as, with its
@@ -184,6 +187,9 @@ with the figure each is drawn as, and whether the joiner is ready. A friend who 
 from your invite or by address) arrives here first, and their window opens on the room by itself. The joiner
 ticks **Ready**, or presses **Leave the room**. The host has:
 
+- **Public: anyone can join**: ticked, the run shows under Find a public game for anyone on Steam, with your
+  Steam name, and anyone may join it; unticked (the first time), only your friends. It is remembered in
+  `multiplayer-settings.txt` and can be changed while the room or the run is open.
 - **Start the run**: starts the run for both games at once (once the joiner is ready; alone, at any time).
 - **Invite a Steam friend**: your online Steam friends, six at a time, each with an Invite button. Steam
   shows them a message with a button to join; it is sent only when you press it.
@@ -236,9 +242,9 @@ the test joiner does) keeps its settings in a file named after it: `multiplayer-
 - **By address.** If `multiplayer-join.txt` beside `delver.jar` has an address on its first line (`host` or
   `host:port`), F10 connects there by socket in place of Steam. The host always listens on port 47800 as
   well, for LAN play or a forwarded port.
-- **Who may connect over Steam.** The host connects only to a Steam friend who is a member of its lobby.
-  The joiner joins only a friend's lobby and talks only to its owner. Packets from anyone else are dropped
-  unread.
+- **Who may connect over Steam.** The host connects only to a member of its lobby who is a Steam friend,
+  or, when it ticked Public, to any member. The joiner joins a friend's lobby, or a public one chosen from
+  Find a public game, and talks only to its owner. Packets from anyone else are dropped unread.
 - Everything the mod does is written to `multiplayer-log.txt` beside `delver.jar` (the run before it is
   kept as `multiplayer-log-previous.txt`). Send it, with `modloader-log.txt`, when something fails.
 
@@ -367,6 +373,15 @@ does what F9 does without ending what the room has (the listening, the lobby, th
 sends the joiner WELCOME at that moment, with their character if the run has one, so both games load
 together. Invites use the lobby invite of the game's Steam library, which has no overlay invite dialog; a test
 game never sends one.
+
+Public games: the host's lobby data says `open` = `1` when it ticked Public (`Settings.PUBLIC`, changed at
+once while the lobby is up) and `stage` = `room` or `run`; its `host` is the Steam name (in a test game
+"Ava", or `hostname=NAME`). The Steam lobby itself has been of type Public since 0.3.0 (it was the mod that
+listed only friends'), so nothing about it changes. `Steam.publicHosting` lists the open lobbies; a stranger's
+is named by its lobby data, as Steam knows no name for someone who is not a friend until it has met them.
+`Steam.joinOpenLobby` enters one and lets a stranger's lobby through only if it still says it is open; an
+invite or Steam's Join Game still joins only a friend's. A host whose lobby is open accepts a P2P session from
+any member of its lobby.
 
 `SafeLoad` is how a game takes what the other sends. The game's loaders (its Kryo for levels and entities,
 its JSON for a character) make whatever class the bytes name, with that class's own constructor, before
@@ -501,7 +516,13 @@ not (they live outside it); a monster or frame they did not cover keeps the pain
     Each was dropped with a line in the log ("could not be read"; the level: "it could not be read"), and
     both games went on to the end.
   - The waiting room again, by socket: room, Ready, Start, both in the camp.
-  - Not tested: a class from another installed mod (none was installed); 50 unreadable messages closing
+  - Public games: by socket, the host ticked and unticked Public in its room (both drawn, the setting kept),
+    the joiner opened Find a public game (Steam off: it says so) and then joined by address, Ready, Start,
+    both in the camp. One short Steam-on run: the host made a Public-type lobby with Public ticked; the
+    other game's Find a public game listed it, waiting, under the host's name, with a Join button; it was
+    not pressed (one account cannot be both players).
+  - Not tested: a stranger joining a public run (needs a second Steam account); a class from another
+    installed mod (none was installed); 50 unreadable messages closing
     the connection (every message type the mod reads checks its own length, so none could be made to fail
     there: that check is a backstop); a sender that makes the game use huge memory (not guarded against);
     Steam lobbies with a stranger in them.

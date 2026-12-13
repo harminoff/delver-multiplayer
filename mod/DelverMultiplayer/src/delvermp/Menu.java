@@ -300,7 +300,7 @@ final class Menu {
         private TextField address, name;
         private final Array<Actor> pressable = new Array<Actor>();
         /** The second page: the player's own name and looks. The third: Steam friends who are hosting. */
-        private boolean playerPage, friendsPage, invitePage;
+        private boolean playerPage, friendsPage, invitePage, publicPage;
         private String friendsShown = "", roomShown = "";
         /** The invite page: online friends when it was opened, which of them were invited, the page of them shown. */
         private java.util.List<Steam.Friend> online = new java.util.ArrayList<Steam.Friend>();
@@ -346,7 +346,7 @@ final class Menu {
             }
             if (status != null) status.setText(statusText());
             if (stageTable != null && main.session.inRoom() && !playerPage && !invitePage && !roomShown.equals(main.session.roomNow())) makeLayout();
-            if (friendsPage && stageTable != null) {
+            if ((friendsPage || publicPage) && stageTable != null) {
                 lookClock += delta;
                 if (lookClock > 4f) {
                     lookClock = 0f;
@@ -422,7 +422,9 @@ final class Menu {
             Table content = new Table();
             boolean room = shown == Session.State.ROOM || shown == Session.State.IN_ROOM;
             if (!room) invitePage = false;
-            Label header = label(playerPage ? "Your player" : invitePage ? "Invite a Steam friend" : room ? "Waiting room" : friendsPage && shown == Session.State.IDLE ? "Steam friends hosting" : "Multiplayer");
+            if (shown != Session.State.IDLE) publicPage = false;
+            Label header = label(playerPage ? "Your player" : invitePage ? "Invite a Steam friend" : room ? "Waiting room" : friendsPage && shown == Session.State.IDLE ? "Steam friends hosting"
+                    : publicPage ? "Public games" : "Multiplayer");
             header.setAlignment(1);
             content.add(header).colspan(3).width(210f).padBottom(2f);
             content.row();
@@ -434,6 +436,11 @@ final class Menu {
             if (friendsPage && shown == Session.State.IDLE) {
                 status = null;
                 friendsPage(content);
+                return content;
+            }
+            if (publicPage) {
+                status = null;
+                publicPage(content);
                 return content;
             }
             if (invitePage) {
@@ -495,6 +502,19 @@ final class Menu {
                     }
                 })).colspan(3).fillX().padBottom(1f).padTop(4f);
                 content.row();
+                if (!StandInCarrier.wanted()) {
+                    content.add(add(content, "Find a public game", new Runnable() {
+                        @Override
+                        public void run() {
+                            keep();
+                            publicPage = true;
+                            lookClock = 0f;
+                            main.steam.look();
+                            makeLayout();
+                        }
+                    })).colspan(3).fillX().padBottom(1f);
+                    content.row();
+                }
                 address = new TextField(Settings.get(ADDRESS, ""), fieldStyle());
                 address.setMessageText("host's address");
                 content.add(address).colspan(2).fillX().expandX().height(16f).padRight(4f).padTop(4f);
@@ -556,7 +576,9 @@ final class Menu {
         private String friendsNow() {
             Steam steam = main.steam;
             StringBuilder all = new StringBuilder(steam.ready() ? "up " : "down ").append(steam.looks() == 0 ? "looking" : "looked");
-            for (Steam.Hosting one : steam.friendsHosting()) all.append('|').append(one.lobby).append(one.sameVersion).append(one.full).append(one.name);
+            for (Steam.Hosting one : publicPage ? steam.publicHosting() : steam.friendsHosting()) {
+                all.append('|').append(one.lobby).append(one.sameVersion).append(one.full).append(one.waiting).append(one.name);
+            }
             return all.toString();
         }
 
@@ -644,7 +666,7 @@ final class Menu {
             boolean host = shown == Session.State.ROOM;
             String guest = session.guestName();
             String said;
-            if (host) said = guest == null ? "Waiting for a friend to join" : session.guestReady() ? guest + " is ready" : guest + " is here, not ready yet";
+            if (host) said = guest == null ? (Session.publicChosen() ? "Waiting for a player to join" : "Waiting for a friend to join") : session.guestReady() ? guest + " is ready" : guest + " is here, not ready yet";
             else said = session.myReady() ? "Waiting for " + session.roomHost() + " to start" : "Tick Ready when you are";
             status = null;
             Label top = label(said);
@@ -678,6 +700,26 @@ final class Menu {
                 content.row();
             }
             if (host) {
+                final CheckBox open = new CheckBox(" Public: anyone can join", UiSkin.getSkin());
+                open.setChecked(Session.publicChosen());
+                open.addListener(new ClickListener() {
+                    @Override
+                    public void clicked(InputEvent event, float x, float y) {
+                        session.setPublic(open.isChecked());
+                        makeLayout();
+                    }
+                });
+                open.setName("Public");
+                pressable.add(open);
+                buttonOrder.add(open);
+                content.add(open).colspan(3).padTop(4f);
+                content.row();
+                if (Session.publicChosen()) {
+                    Label who = label("Strangers see your Steam name");
+                    who.setColor(0.6f, 0.6f, 0.6f, 1f);
+                    content.add(who).colspan(3);
+                    content.row();
+                }
                 TextButton start = add(content, "Start the run", new Runnable() {
                     @Override
                     public void run() {
@@ -768,6 +810,77 @@ final class Menu {
                     makeLayout();
                 }
             })).align(16);
+            content.add(foot).colspan(3).fillX().padTop(8f);
+        }
+
+        /** Public runs found on Steam, each with a button to join it; a run that cannot be joined says why. */
+        private void publicPage(Table content) {
+            final Steam steam = main.steam;
+            friendsShown = friendsNow();
+            if (!steam.ready()) {
+                content.add(label("Steam is not running.")).colspan(3).padTop(6f);
+                content.row();
+                content.add(label("Start Delver from Steam to find a game.")).colspan(3).padTop(2f);
+                content.row();
+            } else if (steam.looks() == 0) {
+                content.add(label("Looking...")).colspan(3).padTop(6f);
+                content.row();
+            } else if (steam.publicHosting().isEmpty()) {
+                content.add(label("No public game right now.")).colspan(3).padTop(6f);
+                content.row();
+                content.add(label("Host one and tick Public in your room.")).colspan(3).padTop(2f);
+                content.row();
+            } else {
+                int listed = 0;
+                for (final Steam.Hosting one : steam.publicHosting()) {
+                    if (++listed > 6) break;
+                    final String who = one.name.length() > 18 ? one.name.substring(0, 17) + "..." : one.name;
+                    String what = one.waiting ? "waiting" : "playing";
+                    if (!one.sameVersion || one.full) {
+                        Label reason = label(who + (one.full ? ": full" : ": another version"));
+                        reason.setColor(0.6f, 0.6f, 0.6f, 1f);
+                        content.add(reason).colspan(3).padTop(2f);
+                    } else {
+                        TextButton join = add(content, "Join " + who + " (" + what + (one.friend ? ", friend" : "") + ")", new Runnable() {
+                            @Override
+                            public void run() {
+                                choose(new Runnable() {
+                                    @Override
+                                    public void run() {
+                                        main.session.publicJoinRequested(one.lobby, one.owner, who);
+                                    }
+                                });
+                            }
+                        });
+                        join.setName("Join public " + listed);
+                        content.add(join).colspan(3).fillX().padTop(2f);
+                    }
+                    content.row();
+                }
+                Label note = label("Strangers: their game can't run anything on yours, but they can cheat or crash it.");
+                note.setColor(0.6f, 0.6f, 0.6f, 1f);
+                note.setWrap(true);
+                note.setAlignment(1);
+                content.add(note).colspan(3).width(210f).padTop(4f);
+                content.row();
+            }
+            Table foot = new Table();
+            foot.add(add(content, "Back", new Runnable() {
+                @Override
+                public void run() {
+                    publicPage = false;
+                    makeLayout();
+                }
+            })).align(8).expandX();
+            if (steam.ready()) {
+                foot.add(add(content, "Refresh", new Runnable() {
+                    @Override
+                    public void run() {
+                        lookClock = 0f;
+                        main.steam.look();
+                    }
+                })).align(16);
+            }
             content.add(foot).colspan(3).fillX().padTop(8f);
         }
 

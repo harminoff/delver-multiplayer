@@ -21,6 +21,10 @@ For each upload, add a heading here and write the change notes for Steam in `wor
   see who is in it and how each looks, the joiner ticks Ready, and the host starts the run for both games at
   once. The host can invite an online Steam friend from the room, remove the player in it, or close it. F9
   still hosts at once, and a run being played still takes a joiner at any time.
+- Public games. The host ticks **Public** in the waiting room (remembered for next time), and anyone on Steam
+  can find the run under **Find a public game** on the Multiplayer window and join it, friend or not. The
+  list shows waiting rooms first, then runs being played; a full run, or one on another version, is listed
+  without a Join button. Strangers see the host's Steam name. Left unticked, only friends can join, as before.
 - Safer with people you don't know well. What the other game sends (levels, items, monsters, characters) is
   loaded only as the kinds of things a level, an item or a character holds: the other game can no longer make
   yours build anything else. A message that can't be read is dropped on its own, where before one could make

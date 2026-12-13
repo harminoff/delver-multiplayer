@@ -2,6 +2,7 @@
 
 [list]
 [*]A waiting room: hosting opens a room first, where you both see who is in and how each looks. Invite an online Steam friend from it; they tick Ready, and Start the run starts it in both games at once. The host can also remove the player or close the room.
+[*]Public games: tick Public in your waiting room and anyone on Steam can find your run under Find a public game and join it.
 [*]Safer joining: what the other game sends is loaded only as game things (levels, items, characters), a message that can't be read no longer ends the session, and a stranger sitting in a host's Steam lobby no longer keeps a friend out.
 [*]Menus no longer freeze the world for both of you. While you play together, neither game stops when one of you opens the pause menu, the map, a level-up or the options: the monsters keep coming. Alone, the menus pause the game as before.
 [*]The joiner now feels the host's world: monsters knock you back, explosions push you, slow or poison you, and teleport traps work for you too.
