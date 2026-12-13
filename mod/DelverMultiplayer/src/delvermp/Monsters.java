@@ -28,93 +28,138 @@ import com.interrupt.dungeoneer.statuseffects.StatusEffect;
 import java.lang.reflect.Field;
 import java.nio.ByteBuffer;
 import java.nio.charset.Charset;
-import java.util.Collections;
 import java.util.IdentityHashMap;
-import java.util.Set;
+import java.util.Iterator;
+import java.util.Map;
 
 /**
- * Makes the host's monsters, and what they shoot, deal with two players, without changing any of the
+ * Makes the host's monsters, and what they shoot, deal with every player, without changing any of the
  * game's classes.
  *
  * A monster finds "the player" in two places: the game's player seat, and the game's map of the way to
- * the player. Each frame, before the game runs, every living monster that is nearer the other player is
- * given its turn here instead of in the game's own loop, with the other player's stand-in in the seat and
- * the other player's map in place. The game's loop then skips that monster (it has a flag for that).
+ * the player. Each joiner has a stand-in here (RemotePlayer) and a map of their own (Paths). Each frame, before
+ * the game runs, every living monster is given its target by the rule for more than two players: the nearest
+ * player (the host's own included) who is standing and whom it could notice (in its sight, as the game's own
+ * check sees it); when it notices none of them, simply the nearest; knocked-down and out players are left
+ * alone. A swing or a spell already under way finishes against whoever it was begun at, and a monster keeps
+ * the player it went for unless another is clearly nearer, so it does not turn back and forth between two at
+ * the same distance. A monster whose target is a joiner is given its turn here instead of in the game's own
+ * loop, with that joiner's stand-in in the seat and that joiner's map in place; the game's loop then skips it
+ * (it has a flag for that). A monster whose target is the host's player takes its turn in the game's loop as
+ * in a game alone. With one joiner this is the rule of two players: the nearer of the two.
  *
  * Everything else that finds what is near it (a monster walking into someone, an arrow, a spell, an
- * explosion) asks the level's spatial hash, which the other player is never in. For the turns run here
- * the level's hash is one (JoinerHash) that also finds the stand-in, so those monsters stop at the other
- * player and their arrows, spells and explosions hit them. The monsters' missiles and bombs (a monster's
- * thrown potion), and explosions and traps, take their turn here for that reason, with the host's player
- * in its own seat; the host's own weapons, spells and thrown potions take theirs in the game's loop, where
- * the stand-in is not found, so the players never hurt each other.
+ * explosion) asks the level's spatial hash, which the joiners are never in. For the turns run here the
+ * level's hash is one (JoinerHash) that also finds every standing joiner's stand-in, so those monsters stop at
+ * the joiners and their arrows, spells and explosions hit them. The monsters' missiles and bombs (a monster's
+ * thrown potion), and explosions and traps, take their turn here for that reason, with the host's player in
+ * its own seat; the host's own weapons, spells and thrown potions take theirs in the game's loop, where no
+ * stand-in is found, so the players never hurt each other.
  *
- * What is done to the stand-in is sent to the other game: a swing to be rolled against that player's
- * armour (Link.HIT), or damage already decided (Link.HURT); what moved it, a monster's knockback or an
- * explosion's push (Link.PUSH); and a status effect put on it (Link.AFFLICT). The other game does each to
- * its own player by the game's own rules, in the order they happened.
+ * What is done to a stand-in is sent to that player's game alone: a swing to be rolled against their armour
+ * (Link.HIT), or damage already decided (Link.HURT); what moved it, a monster's knockback or an explosion's
+ * push (Link.PUSH); and a status effect put on it (Link.AFFLICT). That game does each to its own player by the
+ * game's own rules, in the order they happened.
  *
- * Traps: the game's trap looks for what stands on it in the level's list and in the player seat, where the
- * stand-in never is, so the stand-in on a trap sets it off here as the game's own player does.
+ * Traps: the game's trap looks for what stands on it in the level's list and in the player seat, where no
+ * stand-in ever is, so a stand-in on a trap sets it off here as the game's own player does.
  *
  * Teleport traps: the game's trap sends everything standing on it, and this game's player, to a place
- * picked from the trap's own position, never the other player. When a trap goes off with the stand-in on
- * it, the stand-in is sent by the game's own teleport with the same pick, and the other game is told where
- * its player now is (Link.MOVED).
+ * picked from the trap's own position, never a joiner. When a trap goes off with a stand-in on it, the
+ * stand-in is sent by the game's own teleport with the same pick, and that player's game is told where its
+ * player now is (Link.MOVED).
  *
- * Experience: the stand-in passes what it is given on to the host's player, and shares the host's player's
+ * Experience: each stand-in passes what it is given on to the host's player, and shares the host's player's
  * record of kills, so a monster that dies in its turn here counts as it would anywhere else in the host's
- * game. (Whose kill it then is, and what the host's player keeps of it, is Fight's business.) A dying monster far from the host's player but near the other player
- * is run here until it is gone, since the game's loop would leave it half-dead out of the host's reach.
+ * game. (Whose kill it then is, and what the host's player keeps of it, is Fight's business.) A dying monster
+ * far from the host's player but near a joiner is run here until it is gone, since the game's loop would leave
+ * it half-dead out of the host's reach.
  *
- * In the joiner's game the monsters are held still: the host's game is the one that runs them.
+ * In a joiner's game the monsters are held still: the host's game is the one that runs them, and what it sends
+ * here is taken only from the host.
  */
 final class Monsters extends Feature {
     private static final Charset UTF8 = Charset.forName("UTF-8");
     /** The animations a monster swings or casts with; one under way finishes against its first target. */
     private static final Field[] ATTACKS = fields("attackAnimation", "rangedAttackAnimation", "castAnimation");
-    /** How hard a monster standing inside the other player is pushed out, a sixtieth of a second. */
+    /** How hard a monster standing inside a joiner is pushed out, a sixtieth of a second. */
     private static final float SHOVE = 0.03f;
+    /** How far the game's monsters look (and run at all) from their player, in tiles. */
+    private static final float SIGHT = 17f;
+    /** How much nearer (in tiles) another player must be before a monster turns from the one it went for. */
+    private static final float HOLD = 0.5f;
 
-    @Deprecated   // stand-in until the feature is converted: remote(peer)
-    final RemotePlayer other = new RemotePlayer();
-    private Paths hostPaths, otherPaths;
-    private Level pathsLevel;
+    /** Host: one joiner as the monsters see them. */
+    private static final class Target {
+        final Peer peer;
+        final RemotePlayer stand;
+        final Paths paths = new Paths();
+        Level pathsLevel;
+        /** For the arrow's turn: where the stand-in was before it was moved by half a tile. */
+        float keptX, keptY;
+        /** Hits of each kind (RemotePlayer.MELEE, SHOT, BLAST) sent to this player, for the test logs. */
+        final int[] sent = new int[3];
+
+        Target(Peer peer) {
+            this.peer = peer;
+            stand = new RemotePlayer(peer);
+            paths.who = stand;
+        }
+    }
+
+    /** Host: every joiner's stand-in and map, made when they are first in the host's level, dropped when they go. */
+    private final Map<Peer, Target> targets = new IdentityHashMap<Peer, Target>();
+    /** Host, this frame: the joiners in this level who are standing (in the seat for their monsters, in the hash). */
+    private final Array<Target> able = new Array<Target>(false, 4);
+    private Paths hostPaths;
     private Level hashLevel;
     private final Color flashWas = new Color();
-    /** For the dev helper: how many monsters took their turn against the other player last frame. */
+    /** For the dev helper: how many monsters took their turn against a joiner last frame (all joiners together). */
     int tookOver;
-    /** How many hits of each kind (RemotePlayer.MELEE, SHOT, BLAST) have been sent, for the test logs. */
+    /** How many hits of each kind (RemotePlayer.MELEE, SHOT, BLAST) have been sent, to all joiners, for the test logs. */
     final int[] sent = new int[3];
     /** Joiner: what the host's monsters did to this player, waiting to be worked out here. */
     private final Array<RemotePlayer.Hit> hitsWaiting = new Array<RemotePlayer.Hit>();
-    /** The monsters that took their turn here this frame, and last frame. */
-    private Set<Monster> here = identitySet(), before = identitySet();
+    /** Host: the monsters that took their turn here this frame, and last frame, with the joiner each went for. */
+    private Map<Monster, Target> here = new IdentityHashMap<Monster, Target>(), before = new IdentityHashMap<Monster, Target>();
     private final Array<Entity> finished = new Array<Entity>();
     private final HazardTest test = HazardTest.ifWanted(this);
     /** Trap's own "set" flag (true while it is ready to go off), "triggered" and the time before it sets itself again. */
     private static Field trapSet, trapTriggered, trapReset;
     private static boolean trapSetMissing, trapFieldsMissing;
-    /** For the logs: pushes and status effects sent or taken, teleports done for the other player. */
+    /** For the logs: pushes and status effects sent or taken, teleports done for a joiner (all joiners together). */
     int pushes, afflictions, teleports;
+
+    /**
+     * The first other player's stand-in (an empty one when there is none), for the dev helper's report.
+     * Use remote(peer).
+     */
+    @Deprecated   // stand-in until the dev helper is converted: remote(peer)
+    RemotePlayer other = new RemotePlayer();
+    private final RemotePlayer nobody = other;
 
     @Override
     void frame(Game game, boolean together) {
         if (main.hosting()) {
-            if (!together) return;
-            host(game, main.otherX(), main.otherY(), main.otherZ());
-            if (test != null) test.frame(game, main.otherX(), main.otherY());
+            if (!together) {
+                here.clear();
+                return;
+            }
+            host(game);
+            if (test != null) test.frame(game);
             sendHits();
         } else {
             if (together) hold(game);
+            if (test != null) test.joinFrame(game);
             takeHits(game, together);
         }
     }
 
     @Override
-    boolean received(byte type, ByteBuffer body, Game game) {
+    boolean received(byte type, ByteBuffer body, Game game, Peer from) {
         if (type != Link.HIT && type != Link.HURT && type != Link.PUSH && type != Link.AFFLICT && type != Link.MOVED) return false;
-        if (main.hosting()) return true;
+        // The host's world, host to joiner only: from anyone else (or on the host) it is not this game's to do.
+        if (main.hosting() || from == null || !from.isHost()) return true;
         if (type == Link.MOVED) {
             if (body.remaining() >= 16) moved(game, body.getInt(), body.getFloat(), body.getFloat(), body.getFloat());
             return true;
@@ -152,36 +197,26 @@ final class Monsters extends Feature {
 
     @Override
     void levelShared(Game game) {
+        here.clear();
+        before.clear();
         if (test != null) test.levelShared(game, main.hosting());
     }
 
-    /** Whether the monster's last turn was taken here, against the other player. */
-    @Deprecated   // stand-in until the feature is converted: targetOf(monster)
-    boolean tookTurnHere(Monster monster) {
-        return here.contains(monster);
+    /** Host: the level went to one player alone; nothing here is per level for them (their stand-in comes when they are here). */
+    @Override
+    void levelSentTo(Game game, Peer peer) {
     }
 
-    // The same per player (protocol 5). Until this feature is converted, monsters know only the first other
-    // player (main.firstPeer()): every other player has no stand-in here and nothing happens to them.
-
-    /** Host: the player whose stand-in the monster's last turn was taken against, or null (the host's own player, or none). */
-    Peer targetOf(Monster monster) {
-        return here.contains(monster) ? main.firstPeer() : null;
-    }
-
-    /** Host: the stand-in monsters see for this player (in the seat for their turns, in the hash), or null when there is none. */
-    RemotePlayer remote(Peer peer) {
-        return peer != null && peer == main.firstPeer() ? other : null;
-    }
-
-    /** Host: whether this player stands where the game's teleport at (x, y) would take them along. */
-    boolean standsOn(Peer peer, float x, float y) {
-        return peer != null && peer == main.firstPeer() && standsOn(x, y);
-    }
-
-    /** Host: a teleport at (x, y) went off with this player on it: they are sent as the game sends what stands there. */
-    void teleport(Peer peer, Level level, float x, float y, String what) {
-        if (peer != null && peer == main.firstPeer()) teleportOther(level, x, y, what);
+    @Override
+    void left(Peer peer) {
+        Target gone = targets.remove(peer);
+        if (gone == null) return;
+        gone.stand.hits.clear();
+        gone.paths.who = null;
+        able.removeValue(gone, true);
+        forget(here, gone);
+        forget(before, gone);
+        if (other == gone.stand) other = nobody;
     }
 
     @Override
@@ -190,45 +225,123 @@ final class Monsters extends Feature {
         hitsWaiting.clear();
     }
 
+    private static void forget(Map<Monster, Target> turns, Target gone) {
+        for (Iterator<Map.Entry<Monster, Target>> it = turns.entrySet().iterator(); it.hasNext(); ) {
+            if (it.next().getValue() == gone) it.remove();
+        }
+    }
+
+    // What other features may ask (host).
+
+    /** Host: the player whose stand-in the monster's last turn was taken against, or null (the host's own player, or none). */
+    Peer targetOf(Monster monster) {
+        Target target = here.get(monster);
+        return target == null ? null : target.peer;
+    }
+
+    /** Whether the monster's last turn was taken here, against the first other player. */
+    @Deprecated   // stand-in until Backs is converted: targetOf(monster)
+    boolean tookTurnHere(Monster monster) {
+        Peer target = targetOf(monster);
+        return target != null && target == main.firstPeer();
+    }
+
+    /**
+     * Host: the stand-in monsters see for this player (in the seat for their turns, in the hash), made the first
+     * time it is asked for; null on a joiner, or for a player not in the session.
+     */
+    RemotePlayer remote(Peer peer) {
+        Target target = target(peer);
+        return target == null ? null : target.stand;
+    }
+
+    private Target target(Peer peer) {
+        if (peer == null || !main.hosting()) return null;
+        Target target = targets.get(peer);
+        if (target == null && main.peers().contains(peer)) {
+            target = new Target(peer);
+            targets.put(peer, target);
+        }
+        return target;
+    }
+
+    /**
+     * Host: whether this player stands where the game's teleport at (x, y) would take them along (its own
+     * measure): they are in this level, standing, and that close.
+     */
+    boolean standsOn(Peer peer, float x, float y) {
+        if (peer == null || !peer.here() || main.downed.down(peer)) return false;
+        Target target = target(peer);
+        return target != null && standsOn(target, x, y);
+    }
+
+    private static boolean standsOn(Target target, float x, float y) {
+        RemotePlayer stand = target.stand;
+        return Math.abs(stand.x - x) < 0.5f + stand.collision.x && Math.abs(stand.y - y) < 0.5f + stand.collision.y;
+    }
+
+    /**
+     * Host: a teleport at (x, y) went off with this player on it. Their stand-in is sent by the game's own
+     * teleport, with the pick the game makes from that place, and their game is told where its player is.
+     */
+    void teleport(Peer peer, Level level, float x, float y, String what) {
+        Target target = target(peer);
+        if (target != null) teleport(target, level, x, y, what);
+    }
+
+    // Host
+
     private void sendHits() {
-        for (RemotePlayer.Hit hit : other.hits) {
+        for (Peer peer : main.peers()) {
+            Target target = targets.get(peer);
+            if (target == null || target.stand.hits.size == 0) continue;
+            sendHits(target);
+        }
+    }
+
+    private void sendHits(Target target) {
+        Peer peer = target.peer;
+        for (RemotePlayer.Hit hit : target.stand.hits) {
             int kind = hit.type == null ? -1 : hit.type.ordinal();
             if (hit.how == RemotePlayer.KNOCK || hit.how == RemotePlayer.SHOVE) {
                 ByteBuffer body = ByteBuffer.allocate(13);
                 body.put(hit.how).putFloat(hit.x).putFloat(hit.y).putFloat(hit.z);
-                main.send(Link.PUSH, body.array());
+                main.sendTo(peer, Link.PUSH, body.array());
                 pushes++;
-                Main.log((hit.how == RemotePlayer.KNOCK ? "a monster (" + hit.by + ") knocked the other player back " : "pushed the other player (" + hit.by + ") ")
+                Main.log((hit.how == RemotePlayer.KNOCK ? "a monster (" + hit.by + ") knocked " + peer + " back " : "pushed " + peer + " (" + hit.by + ") ")
                         + Mirror.round(hit.x) + ", " + Mirror.round(hit.y) + (hit.how == RemotePlayer.SHOVE ? ", " + Mirror.round(hit.z) : ""));
                 continue;
             }
             if (hit.how == RemotePlayer.AFFLICT) {
                 ByteBuffer body = ByteBuffer.allocate(5);
                 body.put((byte) hit.effect).putFloat(hit.x);
-                main.send(Link.AFFLICT, body.array());
+                main.sendTo(peer, Link.AFFLICT, body.array());
                 afflictions++;
-                Main.log("put " + StatusEffect.StatusEffectType.values()[hit.effect] + " on the other player for " + Math.round(hit.x) + " ticks (" + hit.by + ")");
+                Main.log("put " + StatusEffect.StatusEffectType.values()[hit.effect] + " on " + peer + " for " + Math.round(hit.x) + " ticks (" + hit.by + ")");
                 continue;
             }
             if (hit.how == RemotePlayer.MELEE) {
                 ByteBuffer body = ByteBuffer.allocate(9);
                 body.put((byte) (hit.roll ? 1 : 0)).putInt(hit.amount).putInt(kind);
-                main.send(Link.HIT, body.array());
-                Main.log("a monster (" + hit.by + ") " + (hit.roll ? "attacked the other player with strength " : "did the other player damage of ") + hit.amount);
+                main.sendTo(peer, Link.HIT, body.array());
+                Main.log("a monster (" + hit.by + ") " + (hit.roll ? "attacked " + peer + " with strength " : "did " + peer + " damage of ") + hit.amount);
             } else {
                 byte[] name = hit.by.getBytes(UTF8);
                 if (name.length > 200) name = java.util.Arrays.copyOf(name, 200);
                 ByteBuffer body = ByteBuffer.allocate(11 + name.length);
                 body.put(hit.how).putInt(hit.amount).putInt(kind).putShort((short) name.length).put(name);
-                main.send(Link.HURT, body.array());
-                Main.log("hit the other player for " + hit.amount + " " + hit.type + ": " + cause(hit));
+                main.sendTo(peer, Link.HURT, body.array());
+                Main.log("hit " + peer + " for " + hit.amount + " " + hit.type + ": " + cause(hit));
             }
-            if (hit.how >= 0 && hit.how < sent.length) sent[hit.how]++;
+            if (hit.how >= 0 && hit.how < sent.length) {
+                sent[hit.how]++;
+                target.sent[hit.how]++;
+            }
         }
-        other.hits.clear();
+        target.stand.hits.clear();
     }
 
-    /** Works out, with this player's own armour and luck, what the host's monsters did. */
+    /** Joiner: works out, with this player's own armour and luck, what the host's monsters did. */
     private void takeHits(Game game, boolean together) {
         // A downed player takes nothing: what was already on its way when they fell is dropped.
         if (together && !main.downed.meDown()) {
@@ -276,94 +389,120 @@ final class Monsters extends Feature {
         return hit.by.isEmpty() ? "explosion" : "explosion (" + hit.by + ")";
     }
 
-    /** Host: gives the monsters nearer the other player, and what monsters shoot, their turn here. */
-    private void host(Game game, float x, float y, float z) {
+    /** Host: gives the monsters going for a joiner, and what monsters shoot, their turn here. */
+    private void host(Game game) {
         Level level = game.level;
         Player mine = game.player;
-        other.x = x;
-        other.y = y;
-        other.z = z;
-        other.xa = other.ya = other.za = 0f;
-        other.hp = other.maxHp;
-        // A monster that dies in a turn taken against the other player credits whoever is in the game's
-        // player seat then: the experience and the kill go on to this game's player, as for any death in
-        // this game (Fight takes them back when the kill was the other player's).
-        other.credit = mine;
-        other.history = mine.history;
+        // Every joiner in this level: their stand-in where they are, and the standing ones in play.
+        able.clear();
+        Peer first = main.firstPeer();
+        other = nobody;
+        for (Peer peer : main.peers()) {
+            if (!peer.here()) continue;
+            Target target = target(peer);
+            if (target == null) continue;
+            RemotePlayer stand = target.stand;
+            stand.x = peer.x();
+            stand.y = peer.y();
+            stand.z = peer.z();
+            stand.xa = stand.ya = stand.za = 0f;
+            stand.hp = stand.maxHp;
+            // A monster that dies in a turn taken against a joiner credits whoever is in the game's player
+            // seat then: the experience and the kill go on to this game's player, as for any death in this
+            // game (Fight takes them back when the kill was a joiner's).
+            stand.credit = mine;
+            stand.history = mine.history;
+            if (peer == first) other = stand;
+            // Monsters ignore a downed player: nothing takes its turn against them, nothing finds them.
+            if (!main.downed.down(peer)) able.add(target);
+        }
 
         if (hostPaths == null) {
             hostPaths = new Paths();
             hostPaths.InitForLevel(level);
             Game.pathfinding = hostPaths;
-            otherPaths = new Paths();
-            otherPaths.who = other;
-            pathsLevel = null;
         }
         hostPaths.who = mine;
-        if (pathsLevel != level) {
-            otherPaths.InitForLevel(level);
-            pathsLevel = level;
+        for (Target target : targets.values()) {
+            if (target.pathsLevel != level && target.peer.here()) {
+                target.paths.InitForLevel(level);
+                target.pathsLevel = level;
+            }
         }
         JoinerHash hash = hashFor(level, mine);
 
         tookOver = 0;
         if (game.gameOver || (OverlayManager.instance != null && OverlayManager.instance.shouldPauseGame())) return;
-        // Monsters ignore a downed player: while the other player is down nothing takes its turn against
-        // them, so every monster goes for this game's player in the game's own loop.
-        if (main.downed.otherDown()) return;
-        Set<Monster> last = before;
+        if (able.size == 0) {
+            // Every joiner here is down: every monster goes for this game's player in the game's own loop.
+            here.clear();
+            return;
+        }
+        Map<Monster, Target> last = before;
         before = here;
         here = last;
         here.clear();
         // The game's own measure of a turn: sixtieths of a second, never more than five at once.
         float delta = Math.min(Gdx.graphics.getDeltaTime(), 0.083f) * 60f * game.GetGameTimeScale();
-        otherPaths.tick(delta);
+        for (Target target : able) target.paths.tick(delta);
 
         int hostHp = mine.hp;
         float flashTimer = Game.flashTimer, flashLength = Game.flashLength;
         flashWas.set(Game.flashColor);
         Array<Entity> entities = level.entities;
         try {
-            game.player = other;
-            Game.pathfinding = otherPaths;
             for (int i = 0; i < entities.size; i++) {
                 Entity entity = entities.get(i);
                 if (!(entity instanceof Monster) || !entity.isActive) continue;
                 Monster monster = (Monster) entity;
                 if (!monster.isAlive()) {
                     // The dying finish in the game's own loop, which also clears them away; but the game runs
-                    // nothing over 17 tiles from its player, so one dying by the other player, far from this
-                    // one, finishes here (and dies, giving its loot and experience).
-                    if (outOfReach(monster, mine) && !outOfReach(monster, other)) {
-                        monster.skipTick = true;
-                        monster.tick(level, delta);
-                        other.knocked();
+                    // nothing over 17 tiles from its player, so one dying by a joiner, far from this one,
+                    // finishes here (and dies, giving its loot and experience).
+                    if (!outOfReach(monster, mine)) continue;
+                    Target near = null;
+                    for (Target target : able) {
+                        if (!outOfReach(monster, target.stand)) {
+                            near = target;
+                            break;
+                        }
                     }
+                    if (near == null) continue;
+                    game.player = near.stand;
+                    Game.pathfinding = near.paths;
+                    monster.skipTick = true;
+                    monster.tick(level, delta);
+                    near.stand.knocked();
                     continue;
                 }
-                if (!turnHere(monster, mine)) continue;
+                Target target = turnFor(level, monster, mine);
+                if (target == null) continue;
                 monster.skipTick = true;
-                other.turnOf = monster.name;
-                if (inside(monster)) {
-                    // Overlapping already (the other player walked into it): it is pushed out, and does
-                    // not collide with them until it is.
-                    shoveOut(monster, delta);
-                    hash.extra = null;
-                } else {
-                    hash.extra = other;
+                game.player = target.stand;
+                Game.pathfinding = target.paths;
+                hash.extras.clear();
+                for (Target one : able) {
+                    one.stand.turnOf = monster.name;
+                    if (inside(monster, one.stand)) {
+                        // Overlapping already (that player walked into it): it is pushed out, and does not
+                        // collide with them until it is.
+                        shoveOut(monster, one.stand, delta);
+                    } else {
+                        hash.extras.add(one.stand);
+                    }
                 }
                 monster.tick(level, delta);
-                hash.extra = null;
-                other.knocked();
-                here.add(monster);
+                hash.extras.clear();
+                for (Target one : able) one.stand.knocked();
+                here.put(monster, target);
                 tookOver++;
             }
         } finally {
-            hash.extra = null;
+            hash.extras.clear();
             game.player = mine;
             Game.pathfinding = hostPaths;
-            // A hit on the other player is not a hit on this one: the screen does not flash for it. (A
-            // swing at this player finished during one of these turns still does.)
+            // A hit on a joiner is not a hit on this player: the screen does not flash for it. (A swing at this
+            // player finished during one of these turns still does.)
             if (mine.hp >= hostHp) {
                 Game.flashTimer = flashTimer;
                 Game.flashLength = flashLength;
@@ -372,26 +511,59 @@ final class Monsters extends Feature {
         }
 
         // Then the monsters' missiles and spells, explosions, bombs and traps, wherever they are, with the
-        // host's player back in its seat: they can hit either player, whichever they reach.
+        // host's player back in its seat: they can hit any player, whichever they reach.
         try {
-            hash.extra = other;
+            for (Target one : able) hash.extras.add(one.stand);
             hazards(level, level.non_collidable_entities, delta);
             hazards(level, level.entities, delta);
         } finally {
-            hash.extra = null;
-            other.turnOf = "";
+            hash.extras.clear();
+            for (Target one : able) one.stand.turnOf = "";
         }
     }
 
     /**
-     * Whether a monster takes this turn here, against the other player. A swing or a spell already under
-     * way finishes against whoever it was begun at; otherwise it goes for whichever player is nearer.
+     * The joiner a monster takes this turn against, or null for the host's own player (the game's loop). A swing
+     * or a spell already under way finishes against whoever it was begun at, if they can still be gone for;
+     * otherwise the rule for several players chooses (nearest).
      */
-    private boolean turnHere(Monster monster, Player mine) {
-        // ...and while this game's player is down, every monster goes for the other one.
-        if (main.downed.meDown()) return true;
-        if (attacking(monster)) return before.contains(monster);
-        return distance2(monster, other) < distance2(monster, mine);
+    private Target turnFor(Level level, Monster monster, Player mine) {
+        // While this game's player is down, every monster goes for a joiner.
+        boolean hostCan = !main.downed.meDown();
+        Target was = before.get(monster);
+        if (attacking(monster)) {
+            if (was != null && able.contains(was, true)) return was;
+            if (was == null && hostCan) return null;
+        }
+        return nearest(level, monster, mine, hostCan, was);
+    }
+
+    /**
+     * The nearest player standing (the host's own, null, among them while hostCan) that the monster could
+     * notice: in its sight, past doors, within the game's 17 tiles, as the game's own monster looks. If it could
+     * notice none, the nearest of all. The one it went for last frame (was; null is the host's player) keeps it
+     * unless another is HOLD tiles nearer. With only one to choose from, nothing needs looking at.
+     */
+    private Target nearest(Level level, Monster monster, Player mine, boolean hostCan, Target was) {
+        int candidates = able.size + (hostCan ? 1 : 0);
+        if (candidates == 1) return hostCan ? null : able.get(0);
+        Target best = null;
+        boolean any = false, bestSeen = false;
+        float bestScore = Float.MAX_VALUE;
+        for (int i = hostCan ? -1 : 0; i < able.size; i++) {
+            Target target = i < 0 ? null : able.get(i);
+            Entity who = target == null ? mine : target.stand;
+            boolean seen = !outOfReach(monster, who) && level.canSeeIncludingDoors(monster.x, monster.y, who.x, who.y, SIGHT);
+            float score = (float) Math.sqrt(distance2(monster, who));
+            if (target == was) score -= HOLD;   // was == null: the host's player (or a monster new this frame)
+            if (!any || (seen && !bestSeen) || (seen == bestSeen && score < bestScore)) {
+                any = true;
+                best = target;
+                bestSeen = seen;
+                bestScore = score;
+            }
+        }
+        return best;
     }
 
     /** Runs the turn of everything on the list that can hurt a player and is not the host's own. */
@@ -403,29 +575,42 @@ final class Monsters extends Feature {
             Entity entity = list.get(i);
             if (!entity.isActive || !hazard(entity)) continue;
             entity.skipTick = true;
-            other.turnOf = describe(entity);
+            String what = describe(entity);
             // An arrow tests a Player's body half a tile along x and y from where the player is (the game's
-            // CachePools.getAABB adds 0.5 for any Player). For the stand-in, it is moved back by as much for
-            // the arrow's turn, so an arrow that reaches the other player hits them.
+            // CachePools.getAABB adds 0.5 for any Player). For the stand-ins, they are moved back by as much
+            // for the arrow's turn, so an arrow that reaches a joiner hits them.
             boolean arrow = entity instanceof Missile;
-            float x = other.x, y = other.y;
-            if (arrow) {
-                other.x = x - 0.5f;
-                other.y = y - 0.5f;
+            for (Target one : able) {
+                one.stand.turnOf = what;
+                one.keptX = one.stand.x;
+                one.keptY = one.stand.y;
+                if (arrow) {
+                    one.stand.x -= 0.5f;
+                    one.stand.y -= 0.5f;
+                }
             }
             int size = list.size;
-            if (entity instanceof Trap) stepOn((Trap) entity);
+            if (entity instanceof Trap) {
+                for (Target one : able) stepOn((Trap) entity, one);
+            }
             boolean wasSet = teleportTrap(entity) && trapSet((Trap) entity);
             // Where it was: the game's teleport moves everything dynamic on it, the trap itself too.
             float trapX = entity.x, trapY = entity.y;
             try {
                 entity.tick(level, delta);
             } finally {
-                other.x = x;
-                other.y = y;
+                for (Target one : able) {
+                    one.stand.x = one.keptX;
+                    one.stand.y = one.keptY;
+                }
             }
-            other.knocked();
-            if (wasSet && !trapSet((Trap) entity) && standsOn(trapX, trapY)) teleportOther(level, trapX, trapY, "a teleport trap");
+            for (Target one : able) one.stand.knocked();
+            if (wasSet && !trapSet((Trap) entity)) {
+                for (int t = 0; t < able.size; t++) {
+                    Target one = able.get(t);
+                    if (standsOn(one, trapX, trapY)) teleport(one, level, trapX, trapY, "a teleport trap");
+                }
+            }
             if (!entity.isActive) finished.add(entity);
             // A monster's potion that breaks makes a bomb, which is the monster's too.
             if (entity.owner instanceof Monster) {
@@ -447,8 +632,8 @@ final class Monsters extends Feature {
      * A monster's arrow, spell or thrown thing (or a bomb from its potion), or an explosion or trap (which
      * hurt everyone). Not a monster (they have their own turns) and nothing a player threw or cast (the
      * players don't hurt each other): a bomb is a thrown potion going off, so it is a player's unless a
-     * monster's potion made it. (A player's explosions go off in the game's own loop, where the other player
-     * is not found: the game's spells and potions make them and they explode on their first turn.)
+     * monster's potion made it. (A player's explosions go off in the game's own loop, where no joiner is
+     * found: the game's spells and potions make them and they explode on their first turn.)
      */
     private static boolean hazard(Entity entity) {
         if (entity instanceof Monster) return false;
@@ -471,17 +656,17 @@ final class Monsters extends Feature {
             return trapSet.getBoolean(trap);
         } catch (Throwable missing) {
             trapSetMissing = true;
-            Main.log("monsters: no field set in Trap; teleport traps will not send the other player");
+            Main.log("monsters: no field set in Trap; teleport traps will not send the joiners");
             return false;
         }
     }
 
     /**
-     * A trap the other player stands on is set off, and kept from setting itself again while they stand
-     * there, as the game's trap does for its own player (its own flags, set before its turn).
+     * A trap a joiner stands on is set off, and kept from setting itself again while they stand there, as the
+     * game's trap does for its own player (its own flags, set before its turn).
      */
-    private void stepOn(Trap trap) {
-        if (trapFieldsMissing || !standsOn(trap.x, trap.y) || !(trap.z + 1f > other.z)) return;
+    private void stepOn(Trap trap, Target target) {
+        if (trapFieldsMissing || !standsOn(target, trap.x, trap.y) || !(trap.z + 1f > target.stand.z)) return;
         try {
             if (trapTriggered == null) {
                 trapTriggered = Trap.class.getDeclaredField("triggered");
@@ -490,51 +675,40 @@ final class Monsters extends Feature {
                 trapReset.setAccessible(true);
             }
             if (!trapTriggered.getBoolean(trap) && trapSet(trap)) {
-                Main.log("the other player stepped on a trap (" + trap.trapType + ") at " + Mirror.round(trap.x) + ", " + Mirror.round(trap.y));
+                Main.log(target.peer + " stepped on a trap (" + trap.trapType + ") at " + Mirror.round(trap.x) + ", " + Mirror.round(trap.y));
             }
             trapTriggered.setBoolean(trap, true);
             trapReset.setFloat(trap, 200f);
         } catch (Throwable missing) {
             trapFieldsMissing = true;
-            Main.log("monsters: Trap's fields are not as expected (" + missing + "); the other player does not set traps off");
+            Main.log("monsters: Trap's fields are not as expected (" + missing + "); the joiners do not set traps off");
         }
     }
 
-    /** Whether the other player stands where the game's teleport would take them along (its own measure). */
-    @Deprecated   // stand-in until the feature is converted: standsOn(peer, x, y)
-    boolean standsOn(float x, float y) {
-        if (main.downed.otherDown()) return false;
-        return Math.abs(other.x - x) < 0.5f + other.collision.x && Math.abs(other.y - y) < 0.5f + other.collision.y;
-    }
-
-    /**
-     * Host: a teleport at (x, y) went off with the other player on it. The stand-in is sent by the game's own
-     * teleport, with the pick the game makes from that place, and the other game is told where its player is.
-     */
-    @Deprecated   // stand-in until the feature is converted: teleport(peer, level, x, y, what)
-    void teleportOther(Level level, float x, float y, String what) {
+    private void teleport(Target target, Level level, float x, float y, String what) {
+        RemotePlayer stand = target.stand;
         Player mine = Game.instance == null ? null : Game.instance.player;
         int mineHp = mine == null ? 0 : mine.hp;
-        float wasX = other.x, wasY = other.y;
+        float wasX = stand.x, wasY = stand.y;
         int seed = (int) x * level.width + (int) y;   // as the game's teleport picks for everything on it
-        new Teleport().teleport(other, seed);
-        // The game's teleport kills what stands where it lands; never this game's player for the other's landing.
+        new Teleport().teleport(stand, seed);
+        // The game's teleport kills what stands where it lands; never this game's player for a joiner's landing.
         if (mine != null && mineHp > 0 && mine.hp <= 0) mine.hp = mineHp;
-        if (other.x == wasX && other.y == wasY) {
-            Main.log(what + " went off under the other player, but the game found nowhere to send them");
+        if (stand.x == wasX && stand.y == wasY) {
+            Main.log(what + " went off under " + target.peer + ", but the game found nowhere to send them");
             return;
         }
         ByteBuffer body = ByteBuffer.allocate(16);
-        body.putInt(main.mirror.epoch()).putFloat(other.x).putFloat(other.y).putFloat(other.z);
-        main.send(Link.MOVED, body.array());
+        body.putInt(main.fixtures.epoch()).putFloat(stand.x).putFloat(stand.y).putFloat(stand.z);
+        main.sendTo(target.peer, Link.MOVED, body.array());
         teleports++;
-        Main.log(what + " sent the other player from " + Mirror.round(wasX) + ", " + Mirror.round(wasY) + " to "
-                + Mirror.round(other.x) + ", " + Mirror.round(other.y) + ", " + Mirror.round(other.z));
+        Main.log(what + " sent " + target.peer + " from " + Mirror.round(wasX) + ", " + Mirror.round(wasY) + " to "
+                + Mirror.round(stand.x) + ", " + Mirror.round(stand.y) + ", " + Mirror.round(stand.z));
     }
 
-    /** Joiner: the host's teleport sent this player elsewhere. */
+    /** Joiner: the host's teleport sent this player elsewhere (theirs: the host's count of levels shared, Fixtures'). */
     private void moved(Game game, int theirs, float x, float y, float z) {
-        if (!main.mirror.ready() || theirs != main.mirror.epoch() || game.level == null) {
+        if (!main.fixtures.ready() || theirs != main.fixtures.epoch() || game.level == null) {
             Main.log("a teleport for a level no longer here was left alone");
             return;
         }
@@ -565,10 +739,10 @@ final class Monsters extends Feature {
 
     /** Whether the game would not run this monster for that player: more than 17 tiles away either way. */
     private static boolean outOfReach(Entity monster, Entity player) {
-        return Math.abs(player.x - monster.x) > 17f || Math.abs(player.y - monster.y) > 17f;
+        return Math.abs(player.x - monster.x) > SIGHT || Math.abs(player.y - monster.y) > SIGHT;
     }
 
-    /** For the logs: what hit the other player. */
+    /** For the logs: what hit a joiner. */
     private static String describe(Entity entity) {
         Entity owner = entity instanceof Explosion ? ((Explosion) entity).owner : entity.owner;
         String from = owner instanceof Monster ? " from " + ((Monster) owner).name : "";
@@ -583,16 +757,16 @@ final class Monsters extends Feature {
         return entity.getClass().getSimpleName() + from;
     }
 
-    /** Whether the monster and the other player overlap, as the level's collision checks would see it. */
-    private boolean inside(Monster monster) {
-        return Math.abs(monster.x - other.x) < monster.collision.x + other.collision.x
-                && Math.abs(monster.y - other.y) < monster.collision.y + other.collision.y
-                && monster.z > other.z - monster.collision.z
-                && monster.z < other.z + other.collision.z;
+    /** Whether the monster and a stand-in overlap, as the level's collision checks would see it. */
+    private static boolean inside(Monster monster, RemotePlayer stand) {
+        return Math.abs(monster.x - stand.x) < monster.collision.x + stand.collision.x
+                && Math.abs(monster.y - stand.y) < monster.collision.y + stand.collision.y
+                && monster.z > stand.z - monster.collision.z
+                && monster.z < stand.z + stand.collision.z;
     }
 
-    private void shoveOut(Monster monster, float delta) {
-        float dx = monster.x - other.x, dy = monster.y - other.y;
+    private static void shoveOut(Monster monster, RemotePlayer stand, float delta) {
+        float dx = monster.x - stand.x, dy = monster.y - stand.y;
         float length = (float) Math.sqrt(dx * dx + dy * dy);
         if (length < 0.001f) {
             dx = 1f;   // exactly on top: any way out will do
@@ -615,7 +789,7 @@ final class Monsters extends Feature {
         return false;
     }
 
-    /** The level's spatial hash, made one that can also find the other player. */
+    /** The level's spatial hash, made one that can also find the joiners. */
     private JoinerHash hashFor(Level level, Player mine) {
         if (level.spatialhash instanceof JoinerHash) return (JoinerHash) level.spatialhash;
         JoinerHash hash = new JoinerHash();
@@ -644,23 +818,37 @@ final class Monsters extends Feature {
         hashLevel = null;
         here.clear();
         before.clear();
-        other.hits.clear();
+        able.clear();
+        for (Target target : targets.values()) {
+            target.stand.hits.clear();
+            target.paths.who = null;
+        }
+        targets.clear();
+        other = nobody;
         if (hostPaths == null) return;
         hostPaths = null;
-        otherPaths = null;
-        pathsLevel = null;
         Pathfinding plain = new Pathfinding();
         if (game != null && game.level != null) plain.InitForLevel(game.level);
         Game.pathfinding = plain;
     }
 
+    // For the test helper (HazardTest).
+
+    /** Host: hits of each kind (RemotePlayer.MELEE, SHOT, BLAST) sent to this player so far. */
+    int[] sentTo(Peer peer) {
+        Target target = targets.get(peer);
+        return target == null ? new int[3] : target.sent;
+    }
+
+    /** Host: whether this player's stand-in was in play this frame (in this level and standing). */
+    boolean inPlay(Peer peer) {
+        Target target = targets.get(peer);
+        return target != null && able.contains(target, true);
+    }
+
     private static float distance2(Entity a, Entity b) {
         float dx = a.x - b.x, dy = a.y - b.y;
         return dx * dx + dy * dy;
-    }
-
-    private static Set<Monster> identitySet() {
-        return Collections.newSetFromMap(new IdentityHashMap<Monster, Boolean>());
     }
 
     private static Field[] fields(String... names) {

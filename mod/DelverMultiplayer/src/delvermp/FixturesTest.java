@@ -68,8 +68,12 @@ final class FixturesTest {
     private int plate;
     private float watchUntil = -1f;
 
-    /** The numbers of the doors and crates both games chose, in the order both computed them. */
+    /**
+     * The numbers of the doors and crates both games chose, in the order both computed them: one each for every
+     * player by slot (the host's is 0, the first joiner's 1, ...), and the host's and first joiner's by name.
+     */
     private int hostDoor, joinDoor, hostCrate, joinCrate, button, gateMover;
+    private final int[] doorOf = new int[Session.MAX_PLAYERS], crateOf = new int[Session.MAX_PLAYERS];
 
     /** What the player is standing at, waiting for the camera before acting; and how. */
     private Entity target;
@@ -99,6 +103,8 @@ final class FixturesTest {
         locked = false;
         target = null;
         hostDoor = joinDoor = hostCrate = joinCrate = button = gateMover = plate = 0;
+        java.util.Arrays.fill(doorOf, 0);
+        java.util.Arrays.fill(crateOf, 0);
         if (inDungeon(level)) dungeons++;
         if (main().hosting()) {
             choose(game);
@@ -113,14 +119,16 @@ final class FixturesTest {
 
     private void choose(Game game) {
         if (!on) return;
-        int[] doors = new int[2], crates = new int[2];
+        int[] doors = doorOf, crates = crateOf;
+        java.util.Arrays.fill(doors, 0);
+        java.util.Arrays.fill(crates, 0);
         int doorCount = 0, crateCount = 0;
         int[] keys = sortedNumbers();
         for (int number : keys) {
             Entity entity = fixtures.ids.get(number);
-            if (entity instanceof Door && doorCount < 2 && goodDoor(game.level, (Door) entity)) doors[doorCount++] = number;
-            if (entity instanceof Breakable && crateCount < 2 && crateSpot(game.level, entity, shownHp(entity)) != null
-                    && (crateCount == 0 || far(entity, fixtures.ids.get(crates[0])))) crates[crateCount++] = number;
+            if (entity instanceof Door && doorCount < doors.length && goodDoor(game.level, (Door) entity)) doors[doorCount++] = number;
+            if (entity instanceof Breakable && crateCount < crates.length && crateSpot(game.level, entity, shownHp(entity)) != null
+                    && farFromAll(entity, crates, crateCount)) crates[crateCount++] = number;
             if (entity instanceof ButtonModel && button == 0) button = number;
             if (entity instanceof Mover && plate == 0 && ((Mover) entity).moverEndMode == Mover.MoverEndMode.PRESSURE
                     && (((Mover) entity).moverMode == Mover.MoverStartMode.ON_ANY_TOUCH
@@ -139,7 +147,30 @@ final class FixturesTest {
         }
         Main.log("fixtures test: in " + game.level.levelName + " " + doorsAll + " doors, " + cratesAll + " breakables, " + movers + " movers"
                 + "; host's door " + say(hostDoor) + ", joiner's door " + say(joinDoor) + "; host's crate " + say(hostCrate)
-                + ", joiner's crate " + say(joinCrate) + "; the level's own button " + say(button) + "; pressure plate " + say(plate));
+                + ", joiner's crate " + say(joinCrate) + more(doors, "door") + more(crates, "crate") + "; the level's own button " + say(button)
+                + "; pressure plate " + say(plate) + "; this game is player " + main().mySlot());
+    }
+
+    /** For the log: the doors or crates of players 2 and up, when there are any. */
+    private String more(int[] numbers, String what) {
+        StringBuilder out = new StringBuilder();
+        for (int slot = 2; slot < numbers.length; slot++) {
+            if (numbers[slot] != 0) out.append("; player ").append(slot).append("'s ").append(what).append(' ').append(say(numbers[slot]));
+        }
+        return out.toString();
+    }
+
+    /** This game's own door and crate: the host's, the first joiner's, or by this game's slot. */
+    private int mine(int[] numbers) {
+        int slot = main().mySlot();
+        return slot >= 0 && slot < numbers.length ? numbers[slot] : 0;
+    }
+
+    private boolean farFromAll(Entity entity, int[] chosen, int count) {
+        for (int i = 0; i < count; i++) {
+            if (!far(entity, fixtures.ids.get(chosen[i]))) return false;
+        }
+        return true;
     }
 
     private int[] sortedNumbers() {
@@ -277,7 +308,7 @@ final class FixturesTest {
             act(game);
         } else if (opened < openAt.length && clock >= openAt[opened]) {
             opened++;
-            Door door = door(host ? hostDoor : joinDoor);
+            Door door = door(mine(doorOf));
             if (door == null) Main.log("fixtures test: no door to open");
             else standAt(game, door, doorSpot(game.level, door, 0.6f, 1), "use", 0f);
         } else if (pressed < pressAt.length && clock >= pressAt[pressed]) {
@@ -296,7 +327,7 @@ final class FixturesTest {
             }
         } else if (smashed < smashAt.length && clock >= smashAt[smashed]) {
             smashed++;
-            Entity crate = fixtures.ids.get(host ? hostCrate : joinCrate);
+            Entity crate = fixtures.ids.get(mine(crateOf));
             float[] spot = crate == null ? null : crateSpot(game.level, crate, shownHp(crate));
             if (spot == null) Main.log("fixtures test: no crate to smash");
             else {
@@ -337,6 +368,7 @@ final class FixturesTest {
             logClock = 0f;
             Main.log("fixtures test t=" + Math.round(clock) + ": host's door " + show(hostDoor) + "; joiner's door " + show(joinDoor) + "; button "
                     + show(button) + "; gate " + show(gateMover) + (light == null ? "" : ", light " + (light.on ? "on" : "off") + ", lamp " + (lamp.on ? "on" : "off")) + (plate == 0 ? "" : "; plate " + show(plate)) + "; host's crate " + show(hostCrate) + "; joiner's crate " + show(joinCrate)
+                    + shows(doorOf, "door") + shows(crateOf, "crate")
                     + (host ? "; uses done for the other player " + fixtures.usesDone + ", hits " + fixtures.hitsDone
                     : "; uses sent " + fixtures.usesSent + ", hits sent " + fixtures.hitsSent) + "; keys " + game.player.keys);
         }
@@ -382,6 +414,15 @@ final class FixturesTest {
     private Door door(int number) {
         Entity entity = number == 0 ? null : fixtures.ids.get(number);
         return entity instanceof Door ? (Door) entity : null;
+    }
+
+    /** For the log every two seconds: the doors or crates of players 2 and up, when there are any. */
+    private String shows(int[] numbers, String what) {
+        StringBuilder out = new StringBuilder();
+        for (int slot = 2; slot < numbers.length; slot++) {
+            if (numbers[slot] != 0) out.append("; player ").append(slot).append("'s ").append(what).append(' ').append(show(numbers[slot]));
+        }
+        return out.toString();
     }
 
     private String show(int number) {
