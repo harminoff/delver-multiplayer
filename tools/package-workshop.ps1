@@ -7,7 +7,7 @@
 #   java\main.txt, java\delvermp\*.class   the mod's code, compiled by tools\build.ps1 (no source)
 #   backs\backs.txt, backs\back_*.png     the back sheets drawn for the game's own monster sheets, and their list
 #   setup\DelverMultiplayerSetup.jar       the setup launcher Steam's launch options run (tools\workshop\build-setup.ps1)
-#   modPreview.png                         workshop\modPreview.png (a picture from a test game; MakePreview.java draws a stand-in if it is missing)
+#   modPreview.png                         workshop\modPreview.png (the title picture, made from a test game's screens; MakePreview.java draws a stand-in if it is missing)
 #   README.txt                             workshop\README.txt, with the item's id filled in once there is one
 #   version.txt                            which build this is
 #   modInfo.json                           only once the item exists: the id the first upload wrote

@@ -20,7 +20,7 @@ id into `README.txt` and the description (`{ITEM_ID}`), and uploads with `worksh
 so every later upload updates the same item. If Steam says the Workshop agreement is to be accepted, accept it
 on the page it names and run `.\tools\upload-workshop.ps1` (no `-Create`).
 
-The preview is `workshop\modPreview.png`: a picture of the screen from a test game, the host's view of a skeleton going for the other player (taken with `size=800:800,shot=DIR`; the tools want it square and under 1 MB). If the file is missing, `java tools\workshop\MakePreview.java workshop\modPreview.png` draws a stand-in.
+The preview is `workshop\modPreview.png`: the title picture, 800 by 800: two players' screens from one moment of a test game, each showing the other, one above the other, with DELVER MULTIPLAYER across the join in letters drawn for it (the tools want it square and under 1 MB). It was put together outside the repository from a picture of the two game windows; to make another, take both screens with `size=800:400,shot=DIR`. If the file is missing, `java tools\workshop\MakePreview.java workshop\modPreview.png` draws a stand-in.
 
 ## Test it as a subscriber (item still friends-only)
 
