@@ -22,7 +22,7 @@ final class Settings {
 
     /** Which figure stands for this player in the other game (Figure): one of Figure.NAMES. */
     static final String FIGURE = "figure";
-    /** Whether the other player's name is shown over them: "on" (the default) or "off". */
+    /** Whether the other players' names are shown over them: "on" (the default) or "off". */
     static final String NAME_TAGS = "nametags";
     /** Whether the host's lobby is public (anyone on Steam may find it and join), or for friends only. */
     static final String PUBLIC = "public";

@@ -57,6 +57,10 @@ import com.interrupt.dungeoneer.tiles.Tile;
  *               game): a short monster state and a level of noise
  *   gatecheck   once a game is played, check SafeLoad's gate on a few things made here (SafeLoadTest)
  *   tags=on|off the name tags setting (Settings.NAME_TAGS), set at start and kept
+ *   name=NAME   this player's name (as the menu's Name field sets it, kept in the identity file), set at start;
+ *               test games use invented names (Ava, Ben, Cy, Dee, ...), never a real one
+ *   party=N     the waiting room takes N players at most, the host among them (2 up to Session.MAX_PLAYERS; only
+ *               ever fewer than MAX_PLAYERS), so a full room can be seen with fewer games (Session.roomSize)
  *
  * Every two seconds in a game, a "me ..." line says where this player is and where the first other player is
  * shown; while connected, a "players:" line says, for each other player by slot and name, where
@@ -220,6 +224,7 @@ final class Dev {
             settingsDone = true;
             if (value("figure") != null) main.chooseFigure(value("figure").replace('_', ' '));
             if (value("tags") != null) Settings.set(Settings.NAME_TAGS, !value("tags").equalsIgnoreCase("off"));
+            if (value("name") != null) Identity.rename(value("name").replace('_', ' '));
             Main.log("test helper: this player's figure is the " + Main.myFigure() + "; name tags " + (Settings.on(Settings.NAME_TAGS, true) ? "on" : "off")
                     + " (" + Settings.fileName() + ")");
         }
@@ -315,13 +320,15 @@ final class Dev {
                     + "; health " + me.hp + "; " + menuState() + ", game clock " + Math.round(game.time) + " (counts only while the game runs)");
             if (!main.peers().isEmpty()) Main.log(players());
             if (spawned != null && other != null) {
+                RemotePlayer seen = main.monsters.remote(first);
+                float sx = seen != null ? seen.x : first.x(), sy = seen != null ? seen.y : first.y();
                 Main.log("skeleton at " + spawned.x + ", " + spawned.y + (spawned.isAlive() ? "" : " (dead)") + (spawned.alerted ? ", alerted" : ", not alerted")
                         + ", " + away(spawned, other[0], other[1]) + " from the other player, " + away(spawned, me.x, me.y) + " from me; "
-                        + main.monsters.tookOver + " monster(s) on the other player;" + inside(spawned)
-                        + "; sees the other player: through the level " + game.level.canSee(spawned.x, spawned.y, main.monsters.other.x, main.monsters.other.y)
-                        + ", past doors " + game.level.canSeeIncludingDoors(spawned.x, spawned.y, main.monsters.other.x, main.monsters.other.y, 17f)
-                        + "; stand-in for monsters at " + main.monsters.other.x + ", " + main.monsters.other.y
-                        + "; hostile " + spawned.hostile + "; other down " + main.downed.otherDown() + ", me down " + main.downed.meDown());
+                        + onPlayers(game.level) + " monster(s) on the other player;" + inside(spawned)
+                        + "; sees the other player: through the level " + game.level.canSee(spawned.x, spawned.y, sx, sy)
+                        + ", past doors " + game.level.canSeeIncludingDoors(spawned.x, spawned.y, sx, sy, 17f)
+                        + "; stand-in for monsters at " + (seen != null ? sx + ", " + sy : "none")
+                        + "; hostile " + spawned.hostile + "; other down " + main.downed.down(first) + ", me down " + main.downed.meDown());
             }
         }
         // After any descent asked for, and again every two seconds until there is somewhere to put it.
@@ -526,6 +533,15 @@ final class Dev {
         player.z = game.level.getTile(x, y).floorHeight + 0.5f;
         player.xa = 0f;
         player.ya = 0f;
+    }
+
+    /** Host: how many monsters in the level last took their turn against another player (Monsters.targetOf). */
+    private int onPlayers(Level level) {
+        int on = 0;
+        for (com.interrupt.dungeoneer.entities.Entity entity : level.entities) {
+            if (entity instanceof Monster && main.monsters.targetOf((Monster) entity) != null) on++;
+        }
+        return on;
     }
 
     /** A monster's private workings, for the log. */

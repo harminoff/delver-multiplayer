@@ -26,17 +26,26 @@ import java.util.TreeMap;
  *                    whole folder, so the joiners' characters go with the run.
  *   SCRATCH_SLOT 21  the joiner's game while it plays someone else's run. Everything in it is thrown away
  *                    when the session ends; nothing in it is ever read back except the character the host
- *                    sent, written there just before the game starts.
+ *                    sent, written there just before the game starts. (Test games only: the second, third...
+ *                    joiner run-party.sh starts on one PC, identity file multiplayer-id-joinK.txt, use 20 + K, so
+ *                    joiners welcomed at the same moment never write over each other's character there.)
  *
  * Only one co-op run exists at a time; a new one moves the old one aside to save/coop-old-DATE/. Every file
  * operation goes through SaveGuard.
  */
 final class CoopSave {
-    static final int RUN_SLOT = 20, SCRATCH_SLOT = 21;
+    static final int RUN_SLOT = 20, SCRATCH_SLOT = scratchSlot();
     static final String ASIDE_PREFIX = "coop-old-";
     private static final String MOD_FOLDER = "delvermp", RUN_FILE = "run.txt", PLAYERS = "players";
 
     private CoopSave() {
+    }
+
+    /** 21; in a test game with the identity file multiplayer-id-joinK.txt (K from 2 to 9), 20 + K (see above). */
+    private static int scratchSlot() {
+        String file = Dev.on() ? System.getenv("DELVERMP_ID_FILE") : null;
+        if (file != null && file.trim().matches("multiplayer-id-join[2-9]\\.txt")) return 20 + (file.trim().charAt("multiplayer-id-join".length()) - '0');
+        return 21;
     }
 
     // Paths, all built here from the slot numbers.

@@ -27,9 +27,12 @@ import java.nio.file.Files;
  *               (called directly), and write where they were to delvermp-test-marks.txt beside the game
  *   checkmarks  host: when the co-op run is first played, read that file and say whether the door is still
  *               open and the breakable still gone
- *   wear=T      T seconds after a co-op game is first played, put on the first armour in the pack and take the
- *               first weapon in hand (the game's own Player.equip, called directly), and lose 37 health, so a
- *               character has equipment and odd health to compare after it comes back
+ *   wear=T[:H]  T seconds after a co-op game is first played, put on the first armour in the pack and take the
+ *               first weapon in hand (the game's own Player.equip, called directly), and lose H health (37 if not
+ *               given), so a character has equipment and odd health to compare after it comes back (give each
+ *               joiner its own H to tell their characters apart)
+ *   kept        host: when the co-op run is first played, and every time a joiner's character is kept, log every
+ *               player in the run's records (by name) with the character kept for them
  *   win=T       host: T seconds after the co-op run is first played, escape as the dungeon's exit does with
  *               the orb (GameApplication.ShowGameOverScreen(true), called directly): the game warps to its
  *               ending level; 8 seconds later the same call again, which there ends the run as won
@@ -43,7 +46,9 @@ final class SaveTest {
     private static final String MARKS = "delvermp-test-marks.txt";
     private final boolean census = Dev.has("census"), check = Dev.has("checkmarks");
     private final int markLevel;
-    private final float markAt, wearAt = Dev.value("wear") == null ? -1f : Float.parseFloat(Dev.value("wear"));
+    private final float markAt, wearAt = Dev.value("wear") == null ? -1f : Float.parseFloat(Dev.value("wear").split(":")[0]);
+    private final int wearHurt = Dev.value("wear") == null || !Dev.value("wear").contains(":") ? 37 : Integer.parseInt(Dev.value("wear").split(":")[1].trim());
+    private final boolean kept = Dev.has("kept");
     private float playedClock;
     private boolean worn;
     private Level lastLevel;
@@ -100,6 +105,7 @@ final class SaveTest {
                 checked = true;
                 checkMarks(game);
             }
+            if (kept && game.getSaveSlot() == CoopSave.RUN_SLOT) logKept("the run is first played");
         }
         if (game.level != lastLevel) {
             lastLevel = game.level;
@@ -111,7 +117,7 @@ final class SaveTest {
         playedClock += Gdx.graphics.getDeltaTime();
         if (!worn && wearAt >= 0f && playedClock >= wearAt) {
             worn = true;
-            wear(game);
+            wear(game, wearHurt);
         }
         if (winAt >= 0f && wins < 2 && main.hosting() && game.getSaveSlot() == CoopSave.RUN_SLOT
                 && playedClock >= winAt + 8f * wins) {
@@ -124,6 +130,28 @@ final class SaveTest {
             marked = true;
             mark(game);
         }
+    }
+
+    /** Host, with kept: a joiner's character was just kept (Session). */
+    static void characterKept() {
+        if (Dev.has("kept")) logKept("a character was kept");
+    }
+
+    /** Every player in the run's records, by name, with the character the host keeps for them. */
+    private static void logKept(String when) {
+        CoopSave.Run run = CoopSave.Run.load();
+        if (run == null) {
+            Main.log("save test: kept characters, " + when + ": the run has no records yet");
+            return;
+        }
+        StringBuilder out = new StringBuilder("save test: kept characters, " + when + ": " + run.members.size() + " player(s) in the run");
+        for (java.util.Map.Entry<String, String> member : run.members.entrySet()) {
+            byte[] json = CoopSave.character(member.getKey());
+            com.interrupt.dungeoneer.entities.Player player = json == null ? null : Characters.read(json);
+            out.append("; ").append(member.getValue().isEmpty() ? "(no name)" : member.getValue()).append(": ")
+                    .append(json == null ? "none kept yet" : player == null ? "UNREADABLE" : Characters.describe(player));
+        }
+        Main.log(out.toString());
     }
 
     /** The test helper is about to leave or close the game. */
@@ -186,7 +214,7 @@ final class SaveTest {
                 + " refused, " + done + " done");
     }
 
-    private static void wear(Game game) {
+    private static void wear(Game game, int hurt) {
         com.interrupt.dungeoneer.entities.Player player = game.player;
         Item armour = null, weapon = null;
         for (Item item : player.inventory) {
@@ -195,9 +223,9 @@ final class SaveTest {
         }
         if (armour != null) player.equip(armour);
         if (weapon != null) player.equip(weapon);
-        player.hp = Math.max(1, player.hp - 37);
+        player.hp = Math.max(1, player.hp - hurt);
         Main.log("save test: put on " + (armour == null ? "no armour" : armour.name) + ", took " + (weapon == null ? "no weapon" : weapon.name)
-                + " in hand, lost 37 health: " + Characters.describe(player));
+                + " in hand, lost " + hurt + " health: " + Characters.describe(player));
     }
 
     private static void mark(Game game) {

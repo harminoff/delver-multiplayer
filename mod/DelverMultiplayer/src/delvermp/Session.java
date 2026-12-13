@@ -56,15 +56,17 @@ import java.util.Set;
  * experience, keys, pack or equipment (a pickup, a drop, a kill), every ten seconds anyway, and when it
  * leaves or closes. A player who drops out keeps what was last received.
  *
- * The waiting room (from 0.3.5): hosting from the Multiplayer window first opens a room, on the menu or over
- * the game being played, before any run is started. The host listens (and its Steam lobby is made) as for a
- * run, can invite an online Steam friend from the window, and a friend who joins is let in by the same rules
- * as a run's (the run's records are read from its save) but not yet welcomed: both games show the room, who is
- * in it, how each looks and whether the joiner is ready (Link.ROOM, both ways). The host can remove them (they
- * are not let back into this room) or close the room. The host's Start starts the run as F9 does, keeping the
- * room's connection, and welcomes the joiner at that moment, so both games start together. A joiner whose
- * mod predates the room is told to update, or to join once the run has started. F9 still hosts at once, and a
- * run being hosted still takes a joiner at any time, as before.
+ * The waiting room (from 0.3.5; several guests from protocol 5): hosting from the Multiplayer window first
+ * opens a room, on the menu or over the game being played, before any run is started. The host listens (and its
+ * Steam lobby is made) as for a run, can invite online Steam friends from the window, and up to roomSize() - 1
+ * players who join are let in by the same rules as a run's (the run's records are read from its save) but not
+ * yet welcomed: every game shows the room, who is in it, how each looks and whether each guest is ready
+ * (Link.ROOM, both ways: the host lists everyone to every guest). The host can remove any one guest (they are
+ * not let back into this room) or close the room; a guest who leaves or drops leaves the others in it. The
+ * host's Start, once every guest is ready, starts the run as F9 does, keeping the room's connections, and
+ * welcomes every guest at that moment with their slot and character, so all the games start together. A
+ * joiner whose mod predates the room is told to update, or to join once the run has started. F9 still hosts
+ * at once, and a run being hosted still takes joiners at any time, as before.
  *
  * Ending: the host's F11, quitting to the menu, or closing the window ends the session; the run is saved by
  * the game's own Game.save (on a window close too, which the game alone would not save), and the joiner is
@@ -106,12 +108,15 @@ final class Session {
     private boolean roomFresh;
     /** The run's records, read from its save when the room opened; null for a new run. */
     private CoopSave.Run roomRun;
-    private Guest guest;
+    /** The players in the room besides the host, in the order they came (up to roomSize() - 1). */
+    private final java.util.List<Guest> guests = new java.util.ArrayList<Guest>();
+    /** Something the room shows changed: every guest is sent the room again at the end of the frame. */
+    private boolean roomDirty;
     /** Players the host removed from this room: not let back in until it closes. */
     private final Set<String> removed = new HashSet<String>();
     private String figureSent;
-    /** A player welcomed from the room into a new run: recorded in the run once it has begun. */
-    private String memberId, memberName;
+    /** Players welcomed from the room into a new run, by identity, with their names: recorded in the run once it has begun. */
+    private final java.util.Map<String, String> newMembers = new java.util.LinkedHashMap<String, String>();
 
     private static final class Guest {
         final Link link;
@@ -128,11 +133,39 @@ final class Session {
             this.returning = returning;
             this.figure = figure;
         }
+
+        String shown() {
+            return name.isEmpty() ? "A player" : name;
+        }
     }
+
+    /** One player in a waiting room, as every game's room page shows them (host first, then the guests in the order they came). */
+    static final class RoomRow {
+        final String name, figure;
+        final boolean host, ready, inRun, you;
+
+        RoomRow(String name, String figure, boolean host, boolean ready, boolean inRun, boolean you) {
+            this.name = name;
+            this.figure = figure;
+            this.host = host;
+            this.ready = ready;
+            this.inRun = inRun;
+            this.you = you;
+        }
+    }
+
+    /** ROOM's flags for each player listed: ready, in the run already, the game it is sent to, the host. */
+    private static final int ROW_READY = 1, ROW_IN_RUN = 2, ROW_YOU = 4, ROW_HOST = 8;
+    /** The most rows a joiner takes from a ROOM message (far more than any room holds). */
+    private static final int ROWS_READ = 16;
 
     // Joiner in a host's waiting room
     private String roomHost = "", roomHostFigure = Figure.DEFAULT, roomRunText = "";
     private boolean roomReturning, myReady;
+    /** Everyone in the host's room as the host last listed them; empty from a host that sends no list. */
+    private java.util.List<RoomRow> roomRows = new java.util.ArrayList<RoomRow>();
+    /** The room as last written to the log. */
+    private String roomSeen = "";
 
     // Joiner
     private Link asking;
@@ -177,12 +210,20 @@ final class Session {
     String othersNames() {
         java.util.List<Peer> peers = main.peers();
         if (peers.isEmpty() || (state != State.HOSTING && !joined())) return null;
-        StringBuilder names = new StringBuilder();
-        for (int i = 0; i < peers.size(); i++) {
-            if (i > 0) names.append(i == peers.size() - 1 ? " and " : ", ");
-            names.append(peers.get(i).name());
+        java.util.List<String> names = new java.util.ArrayList<String>();
+        for (Peer peer : peers) names.add(peer.name());
+        return names(names);
+    }
+
+    /** "Ava", "Ava and Ben", "Ava, Ben and Cy"; null for none. */
+    static String names(java.util.List<String> names) {
+        if (names.isEmpty()) return null;
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < names.size(); i++) {
+            if (i > 0) out.append(i == names.size() - 1 ? " and " : ", ");
+            out.append(names.get(i));
         }
-        return names.toString();
+        return out.toString();
     }
 
     boolean inRoom() {
@@ -191,20 +232,64 @@ final class Session {
 
     // What the waiting room shows (Menu)
 
-    String guestName() {
-        return guest == null ? null : guest.name.isEmpty() ? "A player" : guest.name;
+    /**
+     * The most players the waiting room takes, the host among them: MAX_PLAYERS. A test game may ask for fewer
+     * (party=N), to see a full room with fewer games; never more.
+     */
+    static int roomSize() {
+        String asked = Dev.value("party");
+        if (asked != null) {
+            try {
+                int wanted = Integer.parseInt(asked.trim());
+                if (wanted >= 2 && wanted < MAX_PLAYERS) return wanted;
+            } catch (NumberFormatException notANumber) {
+                // the full size
+            }
+        }
+        return MAX_PLAYERS;
     }
 
-    String guestFigure() {
-        return guest == null ? Figure.DEFAULT : guest.figure;
+    /** Host: how many players are in the room besides the host. */
+    int roomGuests() {
+        return state == State.ROOM ? guests.size() : 0;
     }
 
-    boolean guestReady() {
-        return guest != null && guest.ready;
+    /** Everyone in the room, host first, as this game's room page shows them (the same rows in every game). */
+    java.util.List<RoomRow> roomRows() {
+        java.util.List<RoomRow> rows = new java.util.ArrayList<RoomRow>();
+        if (state == State.ROOM) {
+            rows.add(new RoomRow(Identity.name(), Main.myFigure(), true, true, false, true));
+            for (Guest guest : guests) rows.add(new RoomRow(guest.shown(), guest.figure, false, guest.ready, guest.returning, false));
+        } else if (state == State.IN_ROOM) {
+            if (roomRows.isEmpty()) {
+                rows.add(new RoomRow(roomHost(), roomHostFigure, true, true, false, false));
+                rows.add(new RoomRow(Identity.name(), Main.myFigure(), false, myReady, roomReturning, true));
+            } else {
+                for (RoomRow row : roomRows) {
+                    // This player's own row as this game has it now, not as the host last said it.
+                    rows.add(row.you ? new RoomRow(Identity.name(), Main.myFigure(), false, myReady, roomReturning, true) : row);
+                }
+            }
+        }
+        return rows;
     }
 
-    boolean guestReturning() {
-        return guest != null && guest.returning;
+    /** Host: the names of the guests not ready yet ("Ben and Cy"), or null when all are. */
+    String notReady() {
+        java.util.List<String> waiting = new java.util.ArrayList<String>();
+        for (Guest guest : guests) {
+            if (!guest.ready) waiting.add(guest.shown());
+        }
+        return names(waiting);
+    }
+
+    /** Host: the names of the guests with a character in this run already, or null for none. */
+    String returningGuests() {
+        java.util.List<String> back = new java.util.ArrayList<String>();
+        for (Guest guest : guests) {
+            if (guest.returning) back.add(guest.shown());
+        }
+        return names(back);
     }
 
     String roomHost() {
@@ -232,9 +317,10 @@ final class Session {
 
     /** Everything the room shows, as one string: the window is drawn again when it changes. */
     String roomNow() {
-        if (state == State.ROOM) return "room|" + roomRunText() + "|" + (guest == null ? "-" : guest.name + guest.figure + guest.ready) + "|" + Main.myFigure();
-        if (state == State.IN_ROOM) return "in|" + roomHost + roomHostFigure + roomRunText + roomReturning + myReady + "|" + Main.myFigure();
-        return "";
+        if (!inRoom()) return "";
+        StringBuilder now = new StringBuilder(state == State.ROOM ? "room|" : "in|").append(roomRunText()).append('|').append(roomReturning);
+        for (RoomRow row : roomRows()) now.append('|').append(row.name).append(row.figure).append(row.ready).append(row.inRun).append(row.you);
+        return now.toString();
     }
 
     boolean hostingRun() {
@@ -486,11 +572,14 @@ final class Session {
         if (game == null || game.getSaveSlot() != CoopSave.RUN_SLOT) return;
         state = State.HOSTING;
         adoptRunGame(game);
-        if (memberId != null && run != null && !run.member(memberId)) {
-            run.members.put(memberId, memberName);
+        if (run != null && !newMembers.isEmpty()) {
+            for (java.util.Map.Entry<String, String> member : newMembers.entrySet()) {
+                if (!run.member(member.getKey())) run.members.put(member.getKey(), member.getValue());
+            }
             run.save();
+            Main.log("players welcomed from the waiting room recorded in the run: " + newMembers.values());
         }
-        memberId = null;
+        newMembers.clear();
         main.tell((continuing ? "Continuing the co-op run" : "A new co-op run") + ": hosting" + (main.connected() ? " with " + othersNames() : ""));
         // Started from the waiting room, the game already listens (and has its lobby and the joiner's connection).
         if (!main.listening()) {
@@ -663,11 +752,10 @@ final class Session {
         byte[] character = returning ? CoopSave.character(id) : null;
         boolean tutorial = run.startLevel < 0;
         link.send(Link.WELCOME, welcome(character, tutorial, slot));
-        String shown = name.isEmpty() ? "The other player" : name;
         Main.log("welcomed " + who + " as player " + slot + (returning ? (character != null ? ", returning, with their character: " + Characters.describe(Characters.read(character))
                 : ", returning, with no character kept yet: a new one") : ", new to the run: a new character"));
-        main.addPeer(link, slot, id, shown, figure);
-        main.tell(shown + (returning ? " is back" : " joined the run"));
+        Peer peer = main.addPeer(link, slot, id, name, figure);
+        main.tell(peer.name() + (returning ? " is back" : " joined the run"));
     }
 
     /**
@@ -705,7 +793,8 @@ final class Session {
         }
         roomFresh = fresh && CoopSave.runSaved();
         roomRun = !roomFresh && CoopSave.runSaved() ? CoopSave.Run.load() : null;
-        guest = null;
+        guests.clear();
+        roomDirty = false;
         removed.clear();
         figureSent = null;
         main.steam.setStage("room");
@@ -725,8 +814,10 @@ final class Session {
         String refusal = null;
         boolean returning = false;
         String knownAs = null;
-        if (guest != null && guest.link.open() && !guest.id.equals(id)) refusal = "The party is full (two players for now)";
-        else if (removed.contains(id)) refusal = "The host removed you from this waiting room";
+        Guest again = guestById(id);
+        int others = guests.size() - (again != null ? 1 : 0);
+        if (removed.contains(id)) refusal = "The host removed you from this waiting room";
+        else if (others + 1 >= roomSize()) refusal = "The party is full (" + roomSize() + " players)";
         else if (!roomAware) refusal = "The host is in a waiting room, which needs version 0.3.5 or later of the multiplayer mod: update it, or join once the run has started";
         else if (roomRun != null && roomRun.member(id)) returning = true;
         else if (roomRun != null && Identity.isSteam(id) && !Identity.isSteam(alias) && Identity.valid(alias) && roomRun.member(alias)) {
@@ -739,80 +830,138 @@ final class Session {
             link.finish(1000);
             return;
         }
-        if (guest != null) {
-            // The same player again (a second connection): the new one takes the old one's place.
-            guest.link.close();
+        Guest guest = new Guest(link, id, name, knownAs, returning, shownAs(figure));
+        if (again != null) {
+            // The same player again (a second connection): the new one takes the old one's place in the list.
+            again.link.close();
+            guests.set(guests.indexOf(again), guest);
+        } else {
+            guests.add(guest);
         }
-        guest = new Guest(link, id, name, knownAs, returning, shownAs(figure));
-        main.steam.partyFull(true);
-        sendRoom();
-        Main.log("let " + who + " into the waiting room" + (returning ? ", a player in the run" : ", new to the run") + ", drawn as " + guest.figure);
-        main.tell(guestName() + " is in the waiting room");
+        main.steam.partyFull(guests.size() + 1 >= roomSize());
+        roomDirty = true;
+        Main.log("let " + who + " into the waiting room" + (returning ? ", a player in the run" : ", new to the run") + ", drawn as " + guest.figure
+                + "; " + (guests.size() + 1) + " of " + roomSize() + " players in the room");
+        main.tell(guest.shown() + " is in the waiting room");
     }
 
-    /** Host: what the joiner's game shows of the room. */
+    private Guest guestById(String id) {
+        if (id == null) return null;
+        for (Guest guest : guests) {
+            if (id.equals(guest.id)) return guest;
+        }
+        return null;
+    }
+
+    /**
+     * Whether the host would take this player now (Steam asks before it accepts a connection): in the room or the
+     * run already, or there is a free place in it.
+     */
+    boolean hasRoomFor(String id) {
+        if (state == State.ROOM) return guestById(id) != null || guests.size() + 1 < roomSize();
+        if (state == State.HOSTING) return main.peerById(id) != null || !main.partyFull();
+        return true;
+    }
+
+    /**
+     * Host: what each guest's game shows of the room. ROOM, host to guest: the host's name and figure, the run, a
+     * byte of flags for the guest it is sent to (1 ready, 2 in the run already); then (from protocol 5) a byte
+     * count and for each player in the room, the host first and then the guests in the order they came: the name,
+     * the figure, and a byte of flags (ROW_READY, ROW_IN_RUN, ROW_YOU for the guest it is sent to, ROW_HOST).
+     * Names only, never an identity.
+     */
     private void sendRoom() {
-        if (guest == null) return;
+        roomDirty = false;
         figureSent = Main.myFigure();
+        if (guests.size() == 0) return;
         try {
-            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-            DataOutputStream out = new DataOutputStream(bytes);
-            out.writeUTF(Identity.name());
-            out.writeUTF(figureSent);
-            out.writeUTF(roomRunText());
-            out.writeByte((guest.ready ? 1 : 0) | (guest.returning ? 2 : 0));
-            guest.link.send(Link.ROOM, bytes.toByteArray());
+            for (Guest to : guests) {
+                ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+                DataOutputStream out = new DataOutputStream(bytes);
+                out.writeUTF(Identity.name());
+                out.writeUTF(figureSent);
+                out.writeUTF(roomRunText());
+                out.writeByte((to.ready ? 1 : 0) | (to.returning ? 2 : 0));
+                out.writeByte(guests.size() + 1);
+                out.writeUTF(Identity.name());
+                out.writeUTF(figureSent);
+                out.writeByte(ROW_HOST | ROW_READY);
+                for (Guest guest : guests) {
+                    out.writeUTF(guest.name);
+                    out.writeUTF(guest.figure);
+                    out.writeByte((guest.ready ? ROW_READY : 0) | (guest.returning ? ROW_IN_RUN : 0) | (guest == to ? ROW_YOU : 0));
+                }
+                to.link.send(Link.ROOM, bytes.toByteArray());
+            }
         } catch (IOException impossible) {
             throw new IllegalStateException(impossible);
         }
     }
 
     private void roomFrame() {
-        if (guest != null) {
+        for (Guest guest : guestList()) {
             Link.Message message;
-            while (guest != null && (message = guest.link.poll()) != null) {
+            while (guests.contains(guest) && (message = guest.link.poll()) != null) {
                 if (message.type == Link.ROOM) {
                     try {
                         DataInputStream in = new DataInputStream(new ByteArrayInputStream(message.body));
                         boolean ready = (in.readByte() & 1) != 0;
-                        String figure = in.readUTF();
-                        if (ready != guest.ready) Main.log(guestName() + (ready ? " is ready" : " is not ready"));
+                        String figure = shownAs(in.readUTF());
+                        if (ready != guest.ready) Main.log(guest.shown() + (ready ? " is ready" : " is not ready"));
+                        if (ready != guest.ready || !figure.equals(guest.figure)) roomDirty = true;
                         guest.ready = ready;
-                        guest.figure = shownAs(figure);
-                        sendRoom();
+                        guest.figure = figure;
                     } catch (IOException unreadable) {
-                        Main.log("an unreadable word from " + guestName() + " in the waiting room; ignored");
+                        Main.log("an unreadable word from " + guest.shown() + " in the waiting room; ignored");
                     }
                 } else if (message.type == Link.BYE) {
-                    guestGone("left the waiting room");
+                    guestGone(guest, "left the waiting room");
                 }
             }
-            if (guest != null && !guest.link.open()) guestGone("is gone" + (guest.link.why() != null ? " (" + guest.link.why() + ")" : ""));
+            // Checked again: the guest may have gone above.
+            if (guests.contains(guest) && !guest.link.open()) guestGone(guest, "is gone" + (guest.link.why() != null ? " (" + guest.link.why() + ")" : ""));
         }
-        if (guest != null && !Main.myFigure().equals(figureSent)) sendRoom();
+        if (state != State.ROOM) return;
+        if (!Main.myFigure().equals(figureSent)) roomDirty = true;
+        if (roomDirty) sendRoom();
     }
 
-    private void guestGone(String what) {
-        Main.log(guestName() + " " + what);
-        main.tell(guestName() + " left the waiting room");
+    private java.util.List<Guest> guestList() {
+        return new java.util.ArrayList<Guest>(guests);
+    }
+
+    private void guestGone(Guest guest, String what) {
+        Main.log(guest.shown() + " " + what);
+        main.tell(guest.shown() + " left the waiting room");
         guest.link.close();
-        guest = null;
-        main.steam.partyFull(false);
+        guests.remove(guest);
+        main.steam.partyFull(guests.size() + 1 >= roomSize());
+        roomDirty = true;
     }
 
-    /** Host: the player in the room is sent away, and not let back into this room. */
+    /** Host: the first player in the room is sent away (as removeGuest(1)). */
     void removeGuest() {
-        if (state != State.ROOM || guest == null) return;
-        Main.log("removed " + guestName() + " from the waiting room");
-        main.tell(guestName() + " was removed");
+        removeGuest(1);
+    }
+
+    /**
+     * Host: the player in the room at this place among the guests (1 for the first who came, as the room page
+     * lists them below the host) is sent away, and not let back into this room. The others stay.
+     */
+    void removeGuest(int number) {
+        if (state != State.ROOM || number < 1 || number > guests.size()) return;
+        Guest guest = guests.get(number - 1);
+        Main.log("removed " + guest.shown() + " from the waiting room");
+        main.tell(guest.shown() + " was removed");
         removed.add(guest.id);
         send(guest.link, Link.REFUSE, "The host removed you from the waiting room");
         guest.link.finish(1000);
-        guest = null;
-        main.steam.partyFull(false);
+        guests.remove(guest);
+        main.steam.partyFull(guests.size() + 1 >= roomSize());
+        roomDirty = true;
     }
 
-    /** Host: closes the room (the player in it is told why). */
+    /** Host: closes the room (everyone in it is told why). */
     void closeRoom() {
         if (state != State.ROOM) return;
         endSession("The host closed the waiting room");
@@ -821,7 +970,8 @@ final class Session {
 
     /**
      * Host: starts the run from the room, as F9 does, but keeps what the room has (its listening, its Steam
-     * lobby, the joiner's connection), and welcomes the joiner now, so both games start together.
+     * lobby, the guests' connections), and welcomes every guest now, each with their slot and character, so all
+     * the games start together. Only once every guest is ready.
      */
     void startRoom() {
         if (state != State.ROOM) return;
@@ -829,22 +979,33 @@ final class Session {
             main.tell("Not now: wait until the game or the menu is up");
             return;
         }
-        if (guest != null && !guest.ready) {
-            main.tell(guestName() + " is not ready yet");
+        String waiting = notReady();
+        if (waiting != null) {
+            main.tell(waiting + (waiting.contains(" and ") ? " are" : " is") + " not ready yet");
             return;
         }
-        Guest coming = guest != null && guest.link.open() ? guest : null;
-        guest = null;
+        java.util.List<Guest> coming = new java.util.ArrayList<Guest>();
+        for (Guest guest : guests) {
+            if (guest.link.open()) coming.add(guest);
+        }
+        guests.clear();
         CoopSave.Run records = roomRun;
         roomRun = null;
         boolean fresh = roomFresh;
-        // What the joiner is welcomed with is read now, before a new run moves the saved one aside.
-        byte[] character = coming != null && coming.returning ? CoopSave.character(coming.knownAs != null ? coming.knownAs : coming.id) : null;
+        // What each guest is welcomed with is read now, before a new run moves the saved one aside.
+        java.util.Map<Guest, byte[]> characters = new java.util.HashMap<Guest, byte[]>();
+        for (Guest guest : coming) {
+            if (guest.returning) characters.put(guest, CoopSave.character(guest.knownAs != null ? guest.knownAs : guest.id));
+        }
         boolean tutorial = records != null && records.startLevel < 0;
-        if (coming != null && records != null) {
-            if (coming.knownAs != null) CoopSave.renameMember(records, coming.knownAs, coming.id, coming.name);
-            else if (!coming.returning) {
-                records.members.put(coming.id, coming.name);
+        newMembers.clear();
+        for (Guest guest : coming) {
+            if (records == null) {
+                newMembers.put(guest.id, guest.name);
+            } else if (guest.knownAs != null) {
+                CoopSave.renameMember(records, guest.knownAs, guest.id, guest.name);
+            } else if (!guest.returning) {
+                records.members.put(guest.id, guest.name);
                 records.save();
             }
         }
@@ -858,19 +1019,25 @@ final class Session {
         continuing = CoopSave.runSaved();
         if (!continuing) CoopSave.skipTutorial();
         state = State.STARTING_HOST;
-        Main.log("starting the run from the waiting room" + (coming == null ? ", alone" : " with " + coming.name) + ": "
+        java.util.List<String> names = new java.util.ArrayList<String>();
+        for (Guest guest : coming) names.add(guest.shown());
+        Main.log("starting the run from the waiting room" + (coming.isEmpty() ? ", alone" : " with " + names(names)) + ": "
                 + (continuing ? "continuing the saved co-op run" : "a new co-op run"));
-        if (coming == null) return;
-        if (records == null) {
-            memberId = coming.id;
-            memberName = coming.name;
+        for (Guest guest : coming) {
+            int slot = main.freeSlot();
+            String shown = guest.name.isEmpty() ? "Player " + slot : guest.name;
+            if (slot < 0) {
+                Main.log("refused " + shown + " at the start: no slot is free");
+                send(guest.link, Link.REFUSE, "The party is full (" + MAX_PLAYERS + " players)");
+                guest.link.finish(1000);
+                continue;
+            }
+            byte[] character = characters.get(guest);
+            guest.link.send(Link.WELCOME, welcome(character, tutorial, slot));
+            Main.log("welcomed " + shown + " from the waiting room as player " + slot + (character != null ? ", with their character: " + Characters.describe(Characters.read(character))
+                    : guest.returning ? ", returning, with no character kept yet: a new one" : ", new to the run: a new character"));
+            main.addPeer(guest.link, slot, guest.id, guest.name, guest.figure);
         }
-        int slot = main.freeSlot();
-        coming.link.send(Link.WELCOME, welcome(character, tutorial, slot));
-        String shown = coming.name.isEmpty() ? "The other player" : coming.name;
-        Main.log("welcomed " + shown + " from the waiting room as player " + slot + (character != null ? ", with their character: " + Characters.describe(Characters.read(character))
-                : coming.returning ? ", returning, with no character kept yet: a new one" : ", new to the run: a new character"));
-        main.addPeer(coming.link, slot, coming.id, shown, coming.figure);
     }
 
     // A host's waiting room, from the joiner's side
@@ -884,6 +1051,27 @@ final class Session {
             if (roomRunText.length() > 60) roomRunText = roomRunText.substring(0, 60);
             int flags = in.readByte();
             roomReturning = (flags & 2) != 0;
+            // From protocol 5: everyone in the room, host first.
+            java.util.List<RoomRow> rows = new java.util.ArrayList<RoomRow>();
+            if (in.available() > 0) {
+                int count = in.readUnsignedByte();
+                for (int i = 0; i < count; i++) {
+                    String name = Identity.cleanName(in.readUTF());
+                    String figure = shownAs(in.readUTF());
+                    int said = in.readUnsignedByte();
+                    if (rows.size() >= ROWS_READ) continue;
+                    boolean host = (said & ROW_HOST) != 0;
+                    rows.add(new RoomRow(name.isEmpty() ? (host ? "The host" : "A player") : name, figure, host, (said & ROW_READY) != 0, (said & ROW_IN_RUN) != 0,
+                            (said & ROW_YOU) != 0));
+                }
+            }
+            StringBuilder seen = new StringBuilder();
+            for (RoomRow row : rows) seen.append(seen.length() == 0 ? "" : ", ").append(row.name).append(row.host ? " (host)" : row.you ? " (this game)" : "").append(row.ready ? " ready" : "");
+            if (!seen.toString().equals(roomSeen)) {
+                roomSeen = seen.toString();
+                Main.log("the waiting room now: " + (rows.isEmpty() ? "(no list)" : roomSeen));
+            }
+            roomRows = rows;
         } catch (IOException unreadable) {
             Main.log("an unreadable word from the host's waiting room; ignored");
         }
@@ -968,6 +1156,7 @@ final class Session {
         answer.putInt(number);
         main.sendTo(from, Link.SAVED, answer.array());
         Main.log("kept " + from.name() + "'s character #" + number + " (" + json.length + " bytes): " + Characters.describe(player));
+        SaveTest.characterKept();
     }
 
     // Joiner
@@ -1168,7 +1357,7 @@ final class Session {
                 if (message.body.length >= 4) Main.log("the host kept my character #" + body.getInt());
                 break;
             case Link.BYE:
-                Main.log((from == null ? "the other player" : from.name()) + " is leaving");
+                Main.log((from == null ? "a player" : from.name()) + " is leaving");
                 break;
             case Link.END:
                 endReason = readText(message.body);
@@ -1218,14 +1407,14 @@ final class Session {
         for (Pending waiting : pending) waiting.link.close();
         pending.clear();
         if (was == State.ROOM) {
-            if (guest != null) {
-                send(guest.link, Link.REFUSE, why);
-                guest.link.finish(1000);
-                guest = null;
-            }
+            for (Guest guest : guests) send(guest.link, Link.REFUSE, why);
+            for (Guest guest : guests) guest.link.finish(1000);
+            guests.clear();
             roomRun = null;
             removed.clear();
         }
+        roomRows = new java.util.ArrayList<RoomRow>();
+        roomSeen = "";
         if (was == State.HOSTING) {
             if (main.connected()) {
                 main.send(Link.END, text(why));
