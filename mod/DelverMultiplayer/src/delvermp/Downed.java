@@ -688,7 +688,8 @@ final class Downed extends Feature {
                 && Math.hypot(player.x - main.otherX(), player.y - main.otherY()) <= REVIVE_REACH;
         // A Use press beside them is the revive's: the game uses nothing else with it.
         if (inReach && Use.pressed(game)) Use.consume(game);
-        boolean holding = inReach && useHeld(game) && (OverlayManager.instance == null || !OverlayManager.instance.shouldPauseGame());
+        // Not with a menu open: menus no longer stop the game while connected (Menus), but the keys are theirs.
+        boolean holding = inReach && useHeld(game) && Menus.free();
         if (!holding) {
             if (reviving > 0f) {
                 Main.log("stopped reviving after " + round(reviving) + " s" + (otherState != KNOCKED ? " (the other player is " + name(otherState) + ")" : ""));

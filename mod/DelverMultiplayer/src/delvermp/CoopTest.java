@@ -43,6 +43,8 @@ import com.interrupt.dungeoneer.tiles.Tile;
  *   layorb=T           host: at that time, put the game's orb (a new QuestItem) on the floor a tile from this player
  *   takeorb=T          at that time, stand beside the orb and press Use on it (the game's own pickup, through
  *                      its input)
+ *   pausemenu=T[:T...] at each time, open the game's pause menu (a new PauseOverlay, as Escape does) if no menu
+ *                      is open, otherwise close the one on top
  *   endgame=T          at that time, in the game's ending level, stand at its TriggeredGameOver and use it as
  *                      the game's own Use on it does (Trigger.use, called directly: it is hidden, so not aimed at)
  *   coop               say every four seconds what the stairs rule and Downed think (on with any of the above),
@@ -58,13 +60,15 @@ final class CoopTest extends Feature {
     private final int downCount = (int) time("downcount");
     private final boolean wayOut = Dev.has("wayout");
     private final float layOrbAt = time("layorb"), takeOrbAt = time("takeorb"), endAt = time("endgame");
+    private final float[] pauses = times("pausemenu");
+    private int pauseDone;
     private boolean ended;
     private boolean wayOutDone, orbLaid, orbTaken;
     private Level endingSeen;
     /** The orb stood beside, waiting for the camera to catch up before Use is pressed; then checked. */
     private Item orbAim;
     private int orbFrames;
-    private final boolean on = Dev.has("coop") || wayOut || layOrbAt >= 0f || takeOrbAt >= 0f || endAt >= 0f || downStairs.length > 0 || upStairs.length > 0 || warps.length > 0 || downs.length > 0
+    private final boolean on = Dev.has("coop") || pauses.length > 0 || wayOut || layOrbAt >= 0f || takeOrbAt >= 0f || endAt >= 0f || downStairs.length > 0 || upStairs.length > 0 || warps.length > 0 || downs.length > 0
             || revives.length > 0 || teases.length > 0 || crawls.length > 0 || fireAt >= 0f || leaveAt >= 0f || downCount >= 0 || portalAt >= 0f;
 
     private float clock = -1f, reportClock, downReportClock;
@@ -105,6 +109,17 @@ final class CoopTest extends Feature {
             standByOrb(game);
         }
         if (orbAim != null) pressOnOrb(game);
+        if (pauseDone < pauses.length && clock >= pauses[pauseDone]) {
+            pauseDone++;
+            com.interrupt.dungeoneer.overlays.OverlayManager overlays = com.interrupt.dungeoneer.overlays.OverlayManager.instance;
+            if (overlays.current() == null) {
+                overlays.push(new com.interrupt.dungeoneer.overlays.PauseOverlay());
+                Main.log("coop test: opened the pause menu; health " + player.hp + ", game clock " + Math.round(game.time));
+            } else {
+                Main.log("coop test: closing the " + overlays.current().getClass().getSimpleName() + "; health " + player.hp + ", game clock " + Math.round(game.time));
+                overlays.pop();
+            }
+        }
         if (!ended && endAt >= 0f && clock >= endAt) {
             ended = true;
             useGameOver(game);

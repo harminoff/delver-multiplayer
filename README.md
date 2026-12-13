@@ -62,6 +62,11 @@ The rules it is being built towards are in [RULES.md](RULES.md).
   spikes and breakables are the host's in both games. The joiner's game runs none of them on its own. A
   joiner's Use on a door or button is done by the host's game with the joiner's keys, and a joiner's hit on
   a crate breaks the host's. The host's plates, touch triggers and spikes react to the joiner.
+- No menu stops the world while two games are connected: not the pause menu, the map, a level-up, a
+  message or the options, in either game. Alone, the game stops under them; together the host's world goes
+  on, and so does the joiner's game, as it already does under the game's character screen. A player with a
+  menu open stands still and can be hurt. When the other player leaves, a menu still open stops the game
+  again, as alone.
 - Monsters show their backs. Delver draws every monster from the front, whichever way it goes; with two
   players one of them often sees a monster from behind. The mod ships back sheets for the game's own
   monster sheets (`mod\DelverMultiplayer\backs`; made ahead of time from the game's sprites with an image
@@ -255,13 +260,13 @@ Each feature's own test options are listed at the top of its test class:
 |-------|---------|---------|
 | `MirrorTest` | host `lure=S`, `kill=S`, `onward=S`; joiner `drop=N`, `stray`, `face` | `"tough,dungeon,arena,monster,lure=4,kill=40,onward=55,quit=110" "arena,tough,face,quit=100"` |
 | `HazardTest` | host `clear`, `spawn=NAME`, `spawnby=me`, `spawntoward`, `root`, `blast=N`; joiner `beside=D` | `"tough,dungeon,arena,clear,spawn=ARCHER,root,quit=85" "arena,tough,quit=75"` |
-| `CoopTest` | `stairs=T[:T]`, `upstairs=T[:T]`, `warp=T`, `portal=T`, `firewarp=T`, `down=T[:T]`, `downcount=N`, `revive=T[:T]`, `tease=T[:T]`, `crawl=T[:T]` with `crawlfor=S`, `leave=T`, `coop`, host `wayout`, host `layorb=T`, `takeorb=T`, `endgame=T` | `"tough,dungeon,stairs=20:50,down=22,quit=95" "tough,stairs=25,revive=35,quit=88"`; the way out: `"tough,dungeon,wayout,upstairs=10:36:56,layorb=42,endgame=85,quit=125" "tough,upstairs=11:37:57,takeorb=47,endgame=72,quit=135"` |
+| `CoopTest` | `stairs=T[:T]`, `upstairs=T[:T]`, `warp=T`, `portal=T`, `firewarp=T`, `down=T[:T]`, `downcount=N`, `revive=T[:T]`, `tease=T[:T]`, `crawl=T[:T]` with `crawlfor=S`, `leave=T`, `coop`, `pausemenu=T[:T]`, host `wayout`, host `layorb=T`, `takeorb=T`, `endgame=T` | `"tough,dungeon,stairs=20:50,down=22,quit=95" "tough,stairs=25,revive=35,quit=88"`; the way out: `"tough,dungeon,wayout,upstairs=10:36:56,layorb=42,endgame=85,quit=125" "tough,upstairs=11:37:57,takeorb=47,endgame=72,quit=135"` |
 | `FightTest` | `arm=ITEM`, `fight=T`, `toss=T`, `aim=player`, `reach`, `fightfor=S`, `away=T`, `potion=TYPE`, host `bait=ITEM` | `"tough,dungeon,arena,clear,spawn=SKELETON,quit=80" "arena,tough,arm=Iron sword,fight=6,reach,quit=70"` |
 | `LootTest` | `loot` (a scripted run of pickups, drops, races and a level change, in both games) | `"tough,dungeon,arena,clear,loot,quit=185" "arena,tough,loot,quit=175"` |
 | `FixturesTest` | `opendoor=T`, `watchdoor=T`, `gate`, `lock`, `key=T`, `press=T`, `smash=T`, `plate=T` | `"tough,dungeon,arena,clear,opendoor=6,gate,lock,press=24,smash=30,onward=60,quit=95" "arena,tough,watchdoor=3,opendoor=12:21,key=16,press=17,smash=38,plate=46,quit=90"` |
 | `BacksTest` | `backart=DIR`, `backhash`, `look`, `watch`, `shift=T:D`, `shiftturn=A`, `snap=DIR` | `"tough,dungeon,arena,clear,spawn=SKELETON,spawntoward,look,backart=../backart,snap=../snaps,quit=85" "arena,tough,beside=5,look,shift=28:4,snap=../snaps,quit=78"` |
 | `Dev` (figures) | `figure=NAME` (`_` for a space), `figurekey=T[:S]`, `mainmenu=T`, `tags=on\|off` | `--fresh-coop "tough,dungeon,arena,figure=GOBLIN_WARRIOR,quit=75" "arena,tough,figure=MAGE,figurekey=55,quit=67"` |
-| `MenuTest` | `menu=T:STEP+T:STEP...`: at T seconds do STEP, as a player's clicks would. Steps: `mainmenu`, `open`, `pause`, `address TEXT`, `name TEXT`, `shot NAME` (a picture in `test\menu`), or the text of a button or tick box (`Host a co-op run`, `Join address`, `Your player`, `Next figure`, `Names over heads`, `Leave`, `Back`) | `tools/run-test.sh host "size=1280:720,menu=4:mainmenu+6:open+8:Host a co-op run,quit=60" 47805` (started by hand: `run-pair.sh` presses the keys; a joiner given `menu=` steps is not sent F10, so `run-pair.sh --steam "steamself,lobby=invisible,quit=66" "steamself,size=1280:720,menu=6:mainmenu+24:open+25:Join a Steam friend+29:shot friends+30:Join friend 1,quit=46"` shows the friends list with the host in it) |
+| `MenuTest` | `menu=T:STEP+T:STEP...`: at T seconds do STEP, as a player's clicks would. Steps: `mainmenu`, `open`, `pause`, `close`, `address TEXT`, `name TEXT`, `shot NAME` (a picture in `test\menu`), or the text of a button or tick box (`Host a co-op run`, `Join address`, `Your player`, `Next figure`, `Names over heads`, `Leave`, `Back`) | `tools/run-test.sh host "size=1280:720,menu=4:mainmenu+6:open+8:Host a co-op run,quit=60" 47805` (started by hand: `run-pair.sh` presses the keys; a joiner given `menu=` steps is not sent F10, so `run-pair.sh --steam "steamself,lobby=invisible,quit=66" "steamself,size=1280:720,menu=6:mainmenu+24:open+25:Join a Steam friend+29:shot friends+30:Join friend 1,quit=46"` shows the friends list with the host in it) |
 | `NameTagTest` | `tagtour=T`, `tagshots=DIR`, `figurecycle=S` | `--fresh-coop "tough,dungeon,arena,size=960:540,tagtour=4,tagshots=../tagshots,quit=150" "arena,tough,spin,figurecycle=4,at=1000:40,quit=145"` |
 | `SaveTest` | `census`, `mark=N:T`, `checkmarks`, `wear=T`, `win=T`, `restart=T`, `guardcheck` | `--fresh-coop "tough,dungeon,arena,clear,loot,census,mark=2:20,quit=185" "arena,tough,loot,census,quit=175"`, then `"census,checkmarks,quit=50" "census,quit=42"` |
 
@@ -294,6 +299,7 @@ play is a new `Feature` on the list in `Main`, with message types from a range o
 | `PartyStairs` | the stairs rule, the way out of the dungeon and the orb |
 | `Figure` (in `Main`) | how the other player looks: the monster they chose (sent as `Link.FIGURE`), with the game's own frames for standing, walking, winding up, attacking and lying |
 | `NameTag` (in `Main`) | the other player's name over their head: the game's own `Text`, turned to this game's camera every frame |
+| `Menus` | open menus don't stop the game while connected (`Overlay.pausesGame` cleared, and put back when the connection ends); first on the list |
 | `Flight` | things in flight: each game sends what its own side has flying, the other shows a harmless copy; the joiner's arrows that land become drops |
 | `Downed` | knocked down, crawling, revive, out until the next floor; last on the list, so it sees a fall to zero health before the game does |
 | `Backs` (with `ShippedBacks` and `BackPainter`; not on the list: `Main` calls it every frame of the co-op game, joined or not) | monsters seen from behind: a back sheet for each monster sheet (the shipped one, else painted), which way each monster faces, front or back in each game |
@@ -604,6 +610,24 @@ not (they live outside it); a monster or frame they did not cover keeps the pain
     misses, as before, and it puts the player there directly); a real orb carried up from the boss's level;
     the ending's own button and message; a partner on 0.3.3 or before (from reading the code, they send no
     orb byte and ignore the one sent to them).
+- Menus, found while building `Menus`:
+  - The game stops for a menu in one place: `GameScreen.render` skips the game's tick while the menu on top has
+    `Overlay.pausesGame` set. Most menus have it; the character screen doesn't, so the base game already runs
+    under one. A menu that takes input clears the game's held keys when it opens (`Overlay.show`), and the
+    map sets its own input only if it stops the game when it opens, so clearing the flag after it opens keeps
+    it working.
+  - The mod runs before the game each frame (`postRunnable`), so a menu opened during the game's frame stops
+    at most that one frame. The features that skipped their turn while a menu stopped the game (`Monsters`,
+    `Fixtures`) now go on with it.
+- Tests of menus, 2026-12-13, a pair of games on one PC, no exceptions in either log (the test helper's report
+  carries the menu on top and the game's own clock, `Game.time`, which counts only while the game runs):
+  - The host's pause menu, twice, with a skeleton on the joiner: the host's clock went on (1088 to 1807 over
+    the first) and the joiner went on losing health to the skeleton.
+  - The joiner's pause menu: the joiner's clock went on and they kept being hit (149 to 131 health).
+  - The joiner left while the host's pause menu was open: the host's clock stopped at once, as alone.
+  - The stairs, down and revive test passed again; the decoy saves were unchanged.
+  - Not tested: other menus than the pause menu (the map, a level-up, a message, the Multiplayer window), which
+    go through the same flag; a gamepad held during a menu.
 - Not tested: picking up by mouse click; drops other than the Drop key; spikes and falling floors against
   the joiner; the party going through a warp together; a real keyboard on the co-op keys; a window closed
   by its close button; two PCs with real network delay; how a downed
