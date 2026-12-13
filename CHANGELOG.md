@@ -3,6 +3,18 @@
 The first `## ` heading is the version `tools\package-workshop.ps1` puts in the Workshop item's `version.txt`.
 For each upload, add a heading here and write the change notes for Steam in `workshop\changenotes.txt`.
 
+## 0.3.3 (2026-12-13)
+
+- Each player chooses how their partner sees them: F7, on the main menu or in a game, goes through nine of
+  the game's own monsters (the thief, the second thief, the druid, the druidette, the mage, the zombie, the
+  goblin, the goblin warrior and the skeleton) and says which on screen. A partner already joined sees the
+  change at once, from the front and from behind.
+- The other player's name is shown over their head, in the game's own in-world text, turned to face you.
+- A new file beside the game, `multiplayer-settings.txt`, keeps the choice (`figure`) and whether names are
+  shown (`nametags=off` hides them).
+- Still protocol 4: plays with 0.3.0 to 0.3.2. A partner on one of those is drawn as the thief, and sees you
+  as the thief.
+
 ## 0.3.2 (2026-12-12)
 
 - The other player shows their back when they look away from you, and their front when they look your way.

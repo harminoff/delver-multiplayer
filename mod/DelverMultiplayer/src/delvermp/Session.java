@@ -32,6 +32,7 @@ import java.nio.ByteBuffer;
  *   F10       join: the host named in multiplayer-join.txt (or DELVERMP_HOST) by socket; with no address named
  *             and Steam running, a Steam friend's run (Steam); with neither, this PC
  *   F11       stop: the host saves the run and goes to the menu; the joiner leaves and goes to the menu
+ *   F7        the next figure this player is drawn as in the other game (Main.nextFigure; kept in Settings)
  *
  * The host invites from Steam itself (its overlay's friends list, Shift+Tab, once the lobby is up). Accepting
  * a friend's Steam invite, or "Join Game" on a friend in Steam while the game runs, joins as F10 does.
@@ -70,7 +71,7 @@ final class Session {
 
     private final Main main;
     private State state = State.IDLE;
-    private final boolean[] wasDown = new boolean[3];
+    private final boolean[] wasDown = new boolean[4];
 
     // Host
     private CoopSave.Run run;
@@ -156,6 +157,7 @@ final class Session {
         if (pressed(0, Input.Keys.F9)) hostKey(shift);
         if (pressed(1, Input.Keys.F10)) joinKey();
         if (pressed(2, Input.Keys.F11)) stopKey();
+        if (pressed(3, Input.Keys.F7)) figureKey();
     }
 
     /** A key is down on the keyboard, or in the game's own input (where the test helper presses it). */
@@ -254,6 +256,18 @@ final class Session {
         state = State.CONNECTING;
         connectClock = 0f;
         main.joinSteamLobby(lobby, friend);
+    }
+
+    /**
+     * F7: the next figure. Works on the main menu and in any game, connected or not (not on the title screen
+     * before the menu, which shows no line of text and takes any key as "go on").
+     */
+    void figureKey() {
+        GameApplication app = GameApplication.instance;
+        boolean menu = app != null && app.getScreen() instanceof MainMenuScreen;
+        Main.log("figure key in state " + state + (Main.playing() != null || menu ? "" : ", not on the menu or in a game: nothing done"));
+        if (Main.playing() == null && !menu) return;
+        main.nextFigure();
     }
 
     void stopKey() {
@@ -456,6 +470,7 @@ final class Session {
         Main.log("welcomed " + who + (returning ? (character != null ? ", returning, with their character: " + Characters.describe(Characters.read(character))
                 : ", returning, with no character kept yet: a new one") : ", new to the run: a new character"));
         main.adopt(link);
+        main.otherName(joinerName);
         main.tell(joinerName + (returning ? " is back" : " joined the run"));
     }
 
@@ -559,6 +574,7 @@ final class Session {
         Link link = asking;
         asking = null;
         main.adopt(link);
+        main.otherName(Identity.cleanName(host).isEmpty() ? "Host" : host);
         startGame(CoopSave.SCRATCH_SLOT, "JOINING " + host.toUpperCase());
         state = State.STARTING_JOIN;
         besideWanted = true;

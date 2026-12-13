@@ -43,6 +43,14 @@ import com.interrupt.dungeoneer.tiles.Tile;
  *   small       a 640 by 360 window, so several test games fit on one screen
  *   size=W:H    a window of that size instead (for a picture of the screen worth keeping)
  *   at=X:Y      where on the screen to put the window
+ *   figure=NAME this player's figure (one of Figure.NAMES, an underscore for a space: GOBLIN_WARRIOR), set at
+ *               start through the same setter a menu would use, so it is kept in this game's settings file
+ *   figurekey=T[:S]  press F7 (the next figure) T seconds after the game starts, and again every S seconds;
+ *               on the menu, with shot=DIR, a picture of it a second later (DIR/menu-N.png)
+ *   mainmenu=T  T seconds after the game starts, go from the title screen to the main menu (as any key does)
+ *   tags=on|off the name tags setting (Settings.NAME_TAGS), set at start and kept
+ *
+ * The name tag's own test options (tagtour, tagshots) are described in NameTagTest.
  *
  * The test stand-in for Steam P2P (standin, refuse=P, goquiet=T, nofail, peer=NAME, allow=A+B) is described in
  * StandInCarrier. With Steam on (a steam_appid.txt in the test copy):
@@ -79,6 +87,9 @@ final class Dev {
     private final SaveTest saveTest = new SaveTest();
     private float shotClock, playClock, reportClock, runClock;
     private int shots;
+    private boolean settingsDone, mainMenuShown;
+    private float figureKeyAt = -1f, figureKeyEvery = -1f, menuShotAt = -1f;
+    private final NameTagTest nameTagTest;
 
     /** Every option asked for, by name, with its value ("" for one without); empty when not testing. */
     private static final java.util.Map<String, String> options = new java.util.LinkedHashMap<String, String>();
@@ -139,7 +150,13 @@ final class Dev {
             else if (word.equals("arena")) arena = true;
             else if (word.equals("tough")) tough = true;
             else if (word.startsWith("descend=")) descendAfter = Float.parseFloat(word.substring(8));
+            else if (word.startsWith("figurekey=")) {
+                String[] times = word.substring(10).split(":");
+                figureKeyAt = Float.parseFloat(times[0]);
+                if (times.length > 1) figureKeyEvery = Float.parseFloat(times[1]);
+            }
         }
+        nameTagTest = new NameTagTest(main);
         Main.log("test helper on: " + wanted);
     }
 
@@ -176,8 +193,33 @@ final class Dev {
         }
         float delta = Gdx.graphics.getDeltaTime();
         holdKey();
+        if (!settingsDone) {
+            settingsDone = true;
+            if (value("figure") != null) main.chooseFigure(value("figure").replace('_', ' '));
+            if (value("tags") != null) Settings.set(Settings.NAME_TAGS, !value("tags").equalsIgnoreCase("off"));
+            Main.log("test helper: this player's figure is the " + Main.myFigure() + "; name tags " + (Settings.on(Settings.NAME_TAGS, true) ? "on" : "off")
+                    + " (" + Settings.fileName() + ")");
+        }
         // Counted in menus and on a game-over screen too, so a test game always closes.
         runClock += delta;
+        if (figureKeyAt >= 0f && runClock > figureKeyAt && keyHeld < 0) {
+            figureKeyAt = figureKeyEvery > 0f ? figureKeyAt + figureKeyEvery : -1f;
+            Main.log("test helper: pressing F7");
+            press(Input.Keys.F7, false);
+            // On the menu, with shot=DIR: a picture of the line it shows, a second later.
+            if (shotFolder != null && Main.playing() == null) menuShotAt = runClock + 1f;
+        }
+        if (!mainMenuShown && value("mainmenu") != null && runClock > Float.parseFloat(value("mainmenu")) && Main.playing() == null) {
+            mainMenuShown = true;
+            Main.log("test helper: going to the main menu");
+            GameApplication.ShowMainMenuScreen();
+        }
+        if (menuShotAt >= 0f && runClock > menuShotAt) {
+            menuShotAt = -1f;
+            String file = shotFolder + "/menu-" + (++shots) + ".png";
+            picture(file);
+            Main.log("test helper: picture of the menu " + file);
+        }
         if (quitAfter > 0f && runClock > quitAfter) {
             quitAfter = -1f;
             saveTest.closing(Main.playing());
@@ -258,6 +300,7 @@ final class Dev {
             walked += delta * 2f;
         }
         if (shotFolder != null) takeShots(delta);
+        nameTagTest.frame(game, delta);
         playClock += delta;
         if (game.level != lastLevel) {
             lastLevel = game.level;
@@ -481,6 +524,20 @@ final class Dev {
         }
         String name = (main.hosting() ? "host-" : "join-") + shots;
         PixmapIO.writePNG(new FileHandle(shotFolder + "/" + name + ".png"), upright);
+        picture.dispose();
+        upright.dispose();
+    }
+
+    /** A picture of what is on screen now (the frame last drawn), to the file named. */
+    static void picture(String file) {
+        org.lwjgl.opengl.GL11.glReadBuffer(org.lwjgl.opengl.GL11.GL_FRONT);
+        Pixmap picture = ScreenUtils.getFrameBufferPixmap(0, 0, Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
+        org.lwjgl.opengl.GL11.glReadBuffer(org.lwjgl.opengl.GL11.GL_BACK);
+        Pixmap upright = new Pixmap(picture.getWidth(), picture.getHeight(), Pixmap.Format.RGB888);
+        for (int y = 0; y < picture.getHeight(); y++) {
+            upright.drawPixmap(picture, 0, y, 0, picture.getHeight() - 1 - y, picture.getWidth(), 1);
+        }
+        PixmapIO.writePNG(new FileHandle(file), upright);
         picture.dispose();
         upright.dispose();
     }
