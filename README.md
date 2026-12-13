@@ -27,6 +27,13 @@ The rules it is being built towards are in [RULES.md](RULES.md).
   another trigger (the portal in the place a new game begins in), standing at that trigger once the warp has
   fired is being at the warp. The host's game then takes the stairs and the joiner
   comes along.
+- The way out of the dungeon (the stairs up from Dungeon 1, as the game has it) waits for the party like any
+  stairs, and the orb counts in either player's pack. Without it, a Use on the way out shows the game's own
+  "cannot leave without the orb" in that player's game and nobody waits there. With it, the party goes out
+  together: the host's game makes the game's own escape (to its ending level, which the joiner is sent like
+  any level), and in the ending each player finishes the game the game's own way, in their own game. The
+  escape begins in both games when either player picks up the orb: the harder monsters, the music, and
+  which people and triggers a level keeps follow it, so both games agree.
 - A co-op run has a save of its own on the host's PC, apart from the three single-player slots, which the
   mod never reads, writes or deletes. Every player starts a run with a new character, at the camp: a co-op
   run never begins in the game's tutorial (the run's progression is marked as having seen it). The joiner's
@@ -90,8 +97,10 @@ The rules it is being built towards are in [RULES.md](RULES.md).
   dead, a corpse, and everything that is not a monster keep the game's art. A down player's own screen shows 1 health, and the
   pause menu doesn't open while down. A player who is out keeps hearing sounds from where they fell, and
   holds down a pressure plate they fell on.
-- The way out of the dungeon (the exit in Dungeon 1) is not held by the stairs rule, and checks only the
-  host for the orb.
+- Where the stairs up from Dungeon 1 lead is the host's player's: a player who came down by a warp they can
+  go back through (the camp's way into its first level) goes back to the camp by them, as in the game alone,
+  and the joiner's game follows the host's on it. In the ending, if the host goes on from the win screen to
+  the menu before the joiner has finished, the joiner goes back to the menu without the game's win screen.
 - The joiner's character is kept the moment the host receives it, but the host's levels are saved only at a
   level change or on leaving. If the host's game crashes, an item the joiner took since then exists twice.
 - Each game loads what the other sends (levels, items, characters) with the game's own loaders, which were
@@ -246,7 +255,7 @@ Each feature's own test options are listed at the top of its test class:
 |-------|---------|---------|
 | `MirrorTest` | host `lure=S`, `kill=S`, `onward=S`; joiner `drop=N`, `stray`, `face` | `"tough,dungeon,arena,monster,lure=4,kill=40,onward=55,quit=110" "arena,tough,face,quit=100"` |
 | `HazardTest` | host `clear`, `spawn=NAME`, `spawnby=me`, `spawntoward`, `root`, `blast=N`; joiner `beside=D` | `"tough,dungeon,arena,clear,spawn=ARCHER,root,quit=85" "arena,tough,quit=75"` |
-| `CoopTest` | `stairs=T[:T]`, `upstairs=T[:T]`, `warp=T`, `portal=T`, `firewarp=T`, `down=T[:T]`, `downcount=N`, `revive=T[:T]`, `tease=T[:T]`, `crawl=T[:T]` with `crawlfor=S`, `leave=T`, `coop` | `"tough,dungeon,stairs=20:50,down=22,quit=95" "tough,stairs=25,revive=35,quit=88"` |
+| `CoopTest` | `stairs=T[:T]`, `upstairs=T[:T]`, `warp=T`, `portal=T`, `firewarp=T`, `down=T[:T]`, `downcount=N`, `revive=T[:T]`, `tease=T[:T]`, `crawl=T[:T]` with `crawlfor=S`, `leave=T`, `coop`, host `wayout`, host `layorb=T`, `takeorb=T`, `endgame=T` | `"tough,dungeon,stairs=20:50,down=22,quit=95" "tough,stairs=25,revive=35,quit=88"`; the way out: `"tough,dungeon,wayout,upstairs=10:36:56,layorb=42,endgame=85,quit=125" "tough,upstairs=11:37:57,takeorb=47,endgame=72,quit=135"` |
 | `FightTest` | `arm=ITEM`, `fight=T`, `toss=T`, `aim=player`, `reach`, `fightfor=S`, `away=T`, `potion=TYPE`, host `bait=ITEM` | `"tough,dungeon,arena,clear,spawn=SKELETON,quit=80" "arena,tough,arm=Iron sword,fight=6,reach,quit=70"` |
 | `LootTest` | `loot` (a scripted run of pickups, drops, races and a level change, in both games) | `"tough,dungeon,arena,clear,loot,quit=185" "arena,tough,loot,quit=175"` |
 | `FixturesTest` | `opendoor=T`, `watchdoor=T`, `gate`, `lock`, `key=T`, `press=T`, `smash=T`, `plate=T` | `"tough,dungeon,arena,clear,opendoor=6,gate,lock,press=24,smash=30,onward=60,quit=95" "arena,tough,watchdoor=3,opendoor=12:21,key=16,press=17,smash=38,plate=46,quit=90"` |
@@ -282,7 +291,7 @@ play is a new `Feature` on the list in `Main`, with message types from a range o
 | `Mirror` (with `Fight`) | joiner: shows the host's monsters, and sends the host what the joiner does to them; whose kill a death was, and the experience for that player |
 | `Loot` | the items lying in the level are the host's: pickups, drops, gold |
 | `Fixtures` | doors, buttons, triggers, movers, spikes and breakables are the host's |
-| `PartyStairs` | the stairs rule |
+| `PartyStairs` | the stairs rule, the way out of the dungeon and the orb |
 | `Figure` (in `Main`) | how the other player looks: the monster they chose (sent as `Link.FIGURE`), with the game's own frames for standing, walking, winding up, attacking and lying |
 | `NameTag` (in `Main`) | the other player's name over their head: the game's own `Text`, turned to this game's camera every frame |
 | `Flight` | things in flight: each game sends what its own side has flying, the other shows a harmless copy; the joiner's arrows that land become drops |
@@ -560,9 +569,44 @@ not (they live outside it); a monster or frame they did not cover keeps the pain
     and revive test passed again; the decoy saves were unchanged.
   - Not seen in a picture: a copy in the host's game (the joiner's figure stood in the way); only the logs
     show those.
+- The way out and the orb, found while building it:
+  - The game's way out is the stairs up from the first dungeon level, for a player with no warp to go back
+    through (`Game.changeLevel`): with the orb in that player's pack it calls
+    `GameApplication.ShowGameOverScreen(true)`, which warps to the ending level named in `data/game.dat`
+    (`levels/camp-ending.bin`, named "???"), where the same call ends the run as won. Without the orb the
+    game shows "Cannot leave without the orb. The door is stuck."
+  - A warp puts a "travel path" on the player, and stairs keep it: stairs up from a level reached under one
+    go back through the warp (`Game.doLevelExit`) instead. The first Dungeon 1 of a new game is reached from
+    the way-in level, and in the tests it had either no stairs up (the player drops in) or stairs up that led
+    back to the camp; the Dungeon 1 below the camp's own stairs down has the way out. The test helper's
+    descent (`dungeon`) left the host with that path and the joiner without it, so the two games disagreed on
+    where the same stairs led until the host's game said.
+  - `Player.isHoldingOrb` is not "has the orb": the orb's pickup sets it for good, and it means the escape
+    has begun. The game ties to it its faster, harder monster spawns, a chase near the stairs up, the escape's
+    flashes and shakes, the action music, and which triggers and people a level keeps when it is loaded. The
+    way out looks in the pack instead.
+  - The ending level holds a `TriggeredGameOver` used with Use; it is one of the triggers that act only on the
+    player who sets them off, so each game already runs its own.
+- Tests of the way out, 2026-12-13, each a pair of games on one PC, no exceptions in either log:
+  - Both players at the way out with no orb in either pack: the game's own message in each game (seen in a
+    picture from the host), and nobody waited there.
+  - The host laid the orb and the joiner picked it up with Use: the escape began in the host's game a frame
+    later (the music and the flag), both stood at the way out, and the host's game warped to the ending and
+    sent it; the joiner took it. The joiner used the ending first and got the game's win screen while the
+    host still played; the host then did, and the game deleted the co-op save, as it does for a win.
+  - The host carrying the orb: the game's own check let the party out; both reached the ending and both
+    finished.
+  - Stairs up that lead back to the camp (the test helper's way down left the host with the warp's path):
+    the party went back to the camp together, and both games called them stairs up, not the way out.
+  - The stairs, down and revive test and the loot test (58 of 58) passed again; the decoy saves were
+    unchanged.
+  - Not tested: a Use press reaching the way out from the keyboard (the test helper's press on stairs up
+    misses, as before, and it puts the player there directly); a real orb carried up from the boss's level;
+    the ending's own button and message; a partner on 0.3.3 or before (from reading the code, they send no
+    orb byte and ignore the one sent to them).
 - Not tested: picking up by mouse click; drops other than the Drop key; spikes and falling floors against
   the joiner; the party going through a warp together; a real keyboard on the co-op keys; a window closed
-  by its close button; a win by carrying the orb out; two PCs with real network delay; how a downed
+  by its close button; two PCs with real network delay; how a downed
   player looks in the other game; back views of a mod's own monsters; a texture reload in the middle of a
   level; back views in a hosted game with nobody joined; F7 on a real keyboard; a partner on 0.3.2 or
   before (that it ignores the figure message is from reading the code); and a name with letters outside

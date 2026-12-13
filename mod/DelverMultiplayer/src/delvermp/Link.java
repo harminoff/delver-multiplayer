@@ -33,7 +33,8 @@ abstract class Link {
     /**
      * 48 to 63: the stairs rule (PartyStairs) and knocked-down players (Downed). DOWNED, each game of its own
      * player: up, knocked down or out, the seconds left and allowed, the knock-downs this run, and whether a
-     * revive has stopped the countdown. REVIVING, reviver to knocked-down: the seconds Use has been held (0
+     * revive has stopped the countdown. READY, each game: what its player is at (kind, x, y), then (from 0.3.4)
+     * a byte for the orb: in the pack (1), the escape has begun (2). REVIVING, reviver to knocked-down: the seconds Use has been held (0
      * when let go). REVIVE, reviver to knocked-down: held long enough, get up. ALL_DOWN, host to joiner:
      * nobody is left standing. AT, host to joiner: a warp at x, y fired with the joiner where it is set off,
      * so the joiner is at it (a game that does not know AT takes no notice).

@@ -76,7 +76,7 @@ KNOWN LIMITS
 
 The joiner doesn't see monsters' status effects. Teleport traps move only the host. A partner on an older version of the mod
 is drawn as a thief. Monsters' back views come with the mod for the game's own art; with a texture
-mod they are worked out from its art, so some look rough. The way out of the dungeon isn't held for the party the way stairs are.
+mod they are worked out from its art, so some look rough.
 
 UNINSTALLING
 

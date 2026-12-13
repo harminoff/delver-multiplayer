@@ -13,7 +13,7 @@ Two-player co-op for Delver: you and a friend in the same dungeon, in the same r
 [*][b]Monsters go for whoever is nearer[/b], and their swords, arrows, spells and explosions hit that player. Both of you see every arrow, spell and bomb fly.
 [*][b]Shared loot, first come:[/b] what one of you picks up is gone for the other; drop things for each other. Gold is split evenly.
 [*][b]Your own experience:[/b] a kill and its experience go to whoever hurt the monster last. You level up on what you do.
-[*][b]Stairs together:[/b] the floor changes only when you both stand at the same stairs and press Use.
+[*][b]Stairs together:[/b] the floor changes only when you both stand at the same stairs and press Use. The way out of the dungeon too, and the orb counts whoever carries it.
 [*][b]Knocked down, not dead:[/b] at zero health you go down with 16 seconds on the clock (2 less each further time, never under 4). You can crawl. Your partner stands over you and holds Use for 3 seconds, and you're back with a quarter of your health; the clock stops while they do.
 [*][b]Out of time:[/b] you watch your partner until they take the stairs, then you're back beside them on the next floor. When nobody is left standing, the run is over.
 [*][b]A partner who moves, and monsters with backs:[/b] your partner walks, winds up and swings, and shows their back when they look away; a monster going for them shows you its back.
@@ -66,7 +66,6 @@ Code mods are not sandboxed: with the code mod loader in, every mod you switch o
 [*]A teleport trap moves only the host. Sounds of gates and buttons play only for the host.
 [*]A partner on an older version of the mod (0.3.2 or before) is drawn as a thief.
 [*]Monsters' back views come with the mod for the game's own art. With a texture mod they are worked out from its art instead, so some look rough. There are no side views.
-[*]The way out of the dungeon isn't held for the party the way stairs are.
 [*]If the host's game crashes, an item the joiner picked up since the last level change can exist twice.
 [/list]
 

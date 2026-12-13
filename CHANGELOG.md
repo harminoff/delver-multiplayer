@@ -13,7 +13,13 @@ For each upload, add a heading here and write the change notes for Steam in `wor
   player to pick up.
 - In the joiner's game, one of the host's potions caught in a blast no longer goes off again and again (each
   time hurting the monsters beside it); it stays whole, as it does in the host's game.
-- Still protocol 4: plays with 0.3.0 to 0.3.3. A partner on one of those shows nothing in flight, as before.
+- The way out of the dungeon waits for the whole party, like stairs, and the orb counts in either player's
+  pack. Without it, the game's own "cannot leave without the orb" shows, instead of the party being told it
+  goes. With it, both go out to the game's ending together, and each finishes the game there.
+- When either player picks up the orb, the escape begins in both games: the harder monsters, the music and
+  the level changes the game makes for it.
+- Still protocol 4: plays with 0.3.0 to 0.3.3. A partner on one of those shows nothing in flight, as before,
+  and their orb isn't seen: only the host's own counts for the way out.
 
 ## 0.3.3 (2026-12-13)
 
