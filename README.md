@@ -22,7 +22,9 @@ The rules it is being built towards are in [RULES.md](RULES.md).
   monsters the same way and check that they agree after every level change. The joiner's game runs no
   monsters of its own.
 - The floor changes only when both players are at the same stairs: press Use on them and stay within a tile
-  and a half. Warps between levels wait the same way. The host's game then takes the stairs and the joiner
+  and a half. Warps between levels wait the same way; where a warp is set off by
+  another trigger (the portal in the place a new game begins in), standing at that trigger once the warp has
+  fired is being at the warp. The host's game then takes the stairs and the joiner
   comes along.
 - A co-op run has a save of its own on the host's PC, apart from the three single-player slots, which the
   mod never reads, writes or deletes. Every player starts a run with a new character, at the camp: a co-op
@@ -198,7 +200,7 @@ Each feature's own test options are listed at the top of its test class:
 |-------|---------|---------|
 | `MirrorTest` | host `lure=S`, `kill=S`, `onward=S`; joiner `drop=N`, `stray`, `face` | `"tough,dungeon,arena,monster,lure=4,kill=40,onward=55,quit=110" "arena,tough,face,quit=100"` |
 | `HazardTest` | host `clear`, `spawn=NAME`, `spawnby=me`, `spawntoward`, `root`, `blast=N`; joiner `beside=D` | `"tough,dungeon,arena,clear,spawn=ARCHER,root,quit=85" "arena,tough,quit=75"` |
-| `CoopTest` | `stairs=T[:T]`, `upstairs=T[:T]`, `warp=T`, `firewarp=T`, `down=T[:T]`, `downcount=N`, `revive=T[:T]`, `tease=T[:T]`, `crawl=T[:T]` with `crawlfor=S`, `leave=T`, `coop` | `"tough,dungeon,stairs=20:50,down=22,quit=95" "tough,stairs=25,revive=35,quit=88"` |
+| `CoopTest` | `stairs=T[:T]`, `upstairs=T[:T]`, `warp=T`, `portal=T`, `firewarp=T`, `down=T[:T]`, `downcount=N`, `revive=T[:T]`, `tease=T[:T]`, `crawl=T[:T]` with `crawlfor=S`, `leave=T`, `coop` | `"tough,dungeon,stairs=20:50,down=22,quit=95" "tough,stairs=25,revive=35,quit=88"` |
 | `FightTest` | `arm=ITEM`, `fight=T`, `toss=T`, `aim=player`, `reach`, `fightfor=S`, `away=T` | `"tough,dungeon,arena,clear,spawn=SKELETON,quit=80" "arena,tough,arm=Iron sword,fight=6,reach,quit=70"` |
 | `LootTest` | `loot` (a scripted run of pickups, drops, races and a level change, in both games) | `"tough,dungeon,arena,clear,loot,quit=185" "arena,tough,loot,quit=175"` |
 | `FixturesTest` | `opendoor=T`, `watchdoor=T`, `gate`, `lock`, `key=T`, `press=T`, `smash=T`, `plate=T` | `"tough,dungeon,arena,clear,opendoor=6,gate,lock,press=24,smash=30,onward=60,quit=95" "arena,tough,watchdoor=3,opendoor=12:21,key=16,press=17,smash=38,plate=46,quit=90"` |

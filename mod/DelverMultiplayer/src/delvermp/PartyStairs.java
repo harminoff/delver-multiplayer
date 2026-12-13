@@ -30,7 +30,12 @@ import java.nio.ByteBuffer;
  * the camp's waterfall cave and its way into the intro, and the Well's pit, with ways back). It is a
  * trigger, fired by Use, by walking into it or by another trigger; its tick
  * is where it notices a touch and where a fired warp goes, so its tick is held back (the game's own
- * skipTick) until the party goes through it, and a Use on it or a touch counts as being at it.
+ * skipTick) until the party goes through it, and a Use on it or a touch counts as being at it. Where a warp
+ * is set off by another trigger (the portal of the level a new game begins in: walking into its flash fires
+ * the warp, which stands a little way off), a player at that trigger when the warp fires is at the warp,
+ * and so is one who comes to it once it has fired. Whether a warp fired is the host's game's to say (its
+ * triggers are the ones that run, for both players), so the host's game also says when the other player is
+ * at such a warp (Link.AT), going by where they stand.
  */
 final class PartyStairs extends Feature {
     /** How far from the stairs a player may stand and still be at them, in tiles. */
@@ -64,6 +69,16 @@ final class PartyStairs extends Feature {
     Entity lastCaught;
     /** The last warp that fired and was held back, so the log says it once. */
     private TriggeredWarp heldBack;
+    /** For each warp of the level in hand, the triggers that set it off (straight, or through other triggers). */
+    private final java.util.IdentityHashMap<TriggeredWarp, Trigger[]> setOffBy = new java.util.IdentityHashMap<TriggeredWarp, Trigger[]>();
+    private Level setOffLevel;
+    /** The warps that have fired (and were held back) in the level in hand. */
+    private final java.util.IdentityHashMap<TriggeredWarp, Boolean> firedHere = new java.util.IdentityHashMap<TriggeredWarp, Boolean>();
+    /** Host: the warp the other player is at by this game's reckoning (it fired, and they stand where it is set off). */
+    private TriggeredWarp theirHeld;
+    private boolean togetherNow;
+    /** Joiner: seconds since the host said the party goes (nobody is "at" anything until the level changes); under 0 when not. */
+    private float toldToGo = -1f;
 
     // What other features and the test helper may ask.
 
@@ -106,10 +121,17 @@ final class PartyStairs extends Feature {
             }
         }
 
+        togetherNow = together;
+        if (toldToGo >= 0f && (toldToGo += Gdx.graphics.getDeltaTime()) > GO_TIMEOUT) toldToGo = -1f;
+        if (theirHeld != null && (!host || !together || main.downed.otherDown() || !theirHeld.isActive || !inLevel(level, theirHeld)
+                || !near(main.otherX(), main.otherY(), theirHeld, player))) {
+            Main.log("the other player left the " + name(theirHeld));
+            theirHeld = null;
+        }
         holdWarps(game);
         catchUse(game);
 
-        if (mine != null && (main.downed.meDown() || !mine.isActive || !inLevel(level, mine) || distance(player, mine) > REACH)) {
+        if (mine != null && (main.downed.meDown() || !mine.isActive || !inLevel(level, mine) || !near(player.x, player.y, mine, player))) {
             Main.log("left the " + name(mine) + (main.downed.meDown() ? " (down)" : ""));
             mine = null;
         }
@@ -124,7 +146,7 @@ final class PartyStairs extends Feature {
                 go(game, mine);
                 return;
             }
-            Entity theirs = downed.meOut() ? theirs(game) : null;
+            Entity theirs = !downed.meOut() ? null : theirHeld != null ? theirHeld : theirs(game);
             if (theirs != null) {
                 Main.log("this player is out and the other player is at the " + name(theirs) + ": the party goes, and this player with it");
                 downed.goWithParty(game);
@@ -161,10 +183,27 @@ final class PartyStairs extends Feature {
             theirY = body.getFloat();
             return true;
         }
+        if (type == Link.AT) {
+            // The host's game: a warp fired with this player where it is set off.
+            if (main.hosting() || body.remaining() < 8 || main.downed.meDown() || toldToGo >= 0f) return true;
+            float x = body.getFloat(), y = body.getFloat();
+            for (Array<Entity> entities : lists(game.level)) {
+                for (int i = 0; i < entities.size; i++) {
+                    Entity entity = entities.get(i);
+                    if (entity instanceof TriggeredWarp && entity.isActive && Math.hypot(x - entity.x, y - entity.y) <= SAME) {
+                        firedHere.put((TriggeredWarp) entity, Boolean.TRUE);
+                        if (mine != entity) ready(entity, "it fired, the host's game says");
+                        return true;
+                    }
+                }
+            }
+            return true;
+        }
         if (type == Link.GO) {
             byte kind = body.remaining() > 0 ? body.get() : NONE;
             mine = null;
             theirKind = NONE;
+            toldToGo = 0f;
             main.tell((main.downed.anyDown() ? "Everyone standing is at the " : "Everyone is at the ") + label(kind) + ": the party goes");
             return true;
         }
@@ -185,6 +224,7 @@ final class PartyStairs extends Feature {
         }
         if (game.level != knownLevel) {
             mine = null;
+            toldToGo = -1f;
             if (goingThrough != null) Main.log("the party went through the " + name(goingThrough) + " to " + game.level.levelName);
         }
         knownLevel = game.level;
@@ -201,6 +241,8 @@ final class PartyStairs extends Feature {
         mine = null;
         theirKind = NONE;
         goingThrough = null;
+        theirHeld = null;
+        firedHere.clear();
         knownLevel = null;
         askedAgain = false;
         saidKind = -1;
@@ -214,6 +256,7 @@ final class PartyStairs extends Feature {
         goingClock = 0f;
         mine = null;
         theirKind = NONE;
+        theirHeld = null;
         main.send(Link.GO, new byte[] {kind});
         main.tell((main.downed.anyDown() ? "Everyone standing is at the " : "Everyone is at the ") + name(through) + ": the party goes");
         if (through instanceof Stairs) {
@@ -232,6 +275,12 @@ final class PartyStairs extends Feature {
      */
     private void holdWarps(Game game) {
         Player player = game.player;
+        if (game.level != setOffLevel) {
+            setOffLevel = game.level;
+            setOffBy.clear();
+            firedHere.clear();
+            theirHeld = null;
+        }
         for (Array<Entity> entities : lists(game.level)) {
             for (int i = 0; i < entities.size; i++) {
                 Entity entity = entities.get(i);
@@ -249,10 +298,70 @@ final class PartyStairs extends Feature {
             setWaiting(warp);
             if (warp != heldBack) Main.log("held back the " + name(warp) + ", which had fired");
             heldBack = warp;
+            firedHere.put(warp, Boolean.TRUE);
         }
-        boolean touching = warp.triggerType != Trigger.TriggerType.USE && Math.abs(player.x - warp.x) < warp.collision.x + player.collision.x
-                && Math.abs(player.y - warp.y) < warp.collision.y + player.collision.y && Math.abs(player.z - warp.z) < 1f;
-        if ((fired && distance(player, warp) <= REACH) || (touching && mine != warp)) ready(warp, fired ? "it fired" : "walked into it");
+        boolean hasFired = firedHere.containsKey(warp);
+        // The other player, who is where a warp that has fired is set off (the host's game is the one that knows).
+        if (hasFired && main.hosting() && togetherNow && theirHeld != warp && !main.downed.otherDown()
+                && near(main.otherX(), main.otherY(), warp, player)) {
+            theirHeld = warp;
+            Main.log("the other player is at the " + name(warp) + " (it fired, and they stand where it is set off)");
+            main.send(Link.AT, ByteBuffer.allocate(8).putFloat(warp.x).putFloat(warp.y).array());
+        }
+        if (mine == warp || toldToGo >= 0f) return;
+        if (touching(player.x, player.y, player, warp)) ready(warp, "walked into it");
+        else if (hasFired && near(player.x, player.y, warp, player)) ready(warp, fired ? "it fired" : "it has fired");
+    }
+
+    /** Whether a player at x, y stands in a trigger that a touch sets off. */
+    private static boolean touching(float x, float y, Player player, Trigger trigger) {
+        return trigger.triggerType != Trigger.TriggerType.USE && Math.abs(x - trigger.x) < trigger.collision.x + player.collision.x
+                && Math.abs(y - trigger.y) < trigger.collision.y + player.collision.y && Math.abs(player.z - trigger.z) < 1f;
+    }
+
+    /** At the stairs or warp: within reach of them, or for a warp, within reach of or in a trigger that sets it off. */
+    private boolean near(float x, float y, Entity at, Player player) {
+        if (Math.hypot(x - at.x, y - at.y) <= REACH) return true;
+        if (!(at instanceof TriggeredWarp)) return false;
+        for (Trigger trigger : setOffBy((TriggeredWarp) at)) {
+            if (trigger.isActive && (Math.hypot(x - trigger.x, y - trigger.y) <= REACH || touching(x, y, player, trigger))) return true;
+        }
+        return false;
+    }
+
+    /** The level's triggers that set the warp off: those naming it, and (three deep at most) those naming them. */
+    private Trigger[] setOffBy(TriggeredWarp warp) {
+        Trigger[] known = setOffBy.get(warp);
+        if (known != null) return known;
+        java.util.ArrayList<Trigger> found = new java.util.ArrayList<Trigger>();
+        java.util.ArrayList<String> names = new java.util.ArrayList<String>();
+        if (warp.id != null && !warp.id.isEmpty()) names.add(warp.id);
+        for (int depth = 0; depth < 3 && !names.isEmpty(); depth++) {
+            java.util.ArrayList<String> next = new java.util.ArrayList<String>();
+            for (Array<Entity> entities : lists(setOffLevel)) {
+                for (int i = 0; i < entities.size; i++) {
+                    Entity entity = entities.get(i);
+                    if (!(entity instanceof Trigger) || entity instanceof TriggeredWarp || found.contains(entity)) continue;
+                    Trigger trigger = (Trigger) entity;
+                    if (trigger.triggersId == null || trigger.triggersId.isEmpty()) continue;
+                    for (String target : trigger.triggersId.split(",")) {
+                        if (!names.contains(target.trim())) continue;
+                        found.add(trigger);
+                        if (trigger.id != null && !trigger.id.isEmpty()) next.add(trigger.id);
+                        break;
+                    }
+                }
+            }
+            names = next;
+        }
+        known = found.toArray(new Trigger[0]);
+        setOffBy.put(warp, known);
+        if (known.length > 0) {
+            StringBuilder said = new StringBuilder();
+            for (Trigger trigger : known) said.append(said.length() == 0 ? "" : "; ").append(trigger.getClass().getSimpleName()).append(" (").append(trigger.triggerType).append(") at ").append(trigger.x).append(", ").append(trigger.y);
+            Main.log("the " + name(warp) + " is set off by " + said);
+        }
+        return known;
     }
 
     /** A Use press on stairs (or a warp) is taken from the game's input; the player is at them instead. */
@@ -283,7 +392,7 @@ final class PartyStairs extends Feature {
 
     /** Whether the other player is at the same stairs (or warp) as this one. */
     private boolean same(Entity at) {
-        return theirKind == kind(at) && Math.hypot(theirX - at.x, theirY - at.y) <= SAME;
+        return theirHeld == at || (theirKind == kind(at) && Math.hypot(theirX - at.x, theirY - at.y) <= SAME);
     }
 
     private void say() {
@@ -303,8 +412,8 @@ final class PartyStairs extends Feature {
             else if (downed.otherOut()) text = "Everyone standing is at the " + name(mine);
             else if (same(mine)) text = "Everyone is at the " + name(mine);
             else text = "Waiting at the " + name(mine) + " for the other player";
-        } else if (together && theirKind != NONE && !downed.meDown()) {
-            text = downed.otherDown() ? "" : "The other player is waiting at the " + label(theirKind);
+        } else if (together && (theirKind != NONE || theirHeld != null) && !downed.meDown()) {
+            text = downed.otherDown() ? "" : "The other player is waiting at the " + label(theirKind != NONE ? theirKind : WARP);
         }
         showClock += Gdx.graphics.getDeltaTime();
         if (!text.equals(lastStatus)) {

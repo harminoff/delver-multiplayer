@@ -22,6 +22,8 @@ import com.interrupt.dungeoneer.input.Actions;
  *                      game's input, so the stairs rule has to catch it)
  *   upstairs=T[:T...]  the same with the stairs up
  *   warp=T[:T...]      the same with the level's warp (the game's other way between levels)
+ *   portal=T           stand in the trigger that sets the level's warp off (the portal of the level a new
+ *                      game begins in), with no Use press: walking into it is what the game asks for
  *   firewarp=T         fire the level's warp from where the player stands, as the game's own Use on it
  *                      would (the stairs rule has to hold it back)
  *   down=T[:T...]      at each time, set this player's health to zero
@@ -39,10 +41,12 @@ import com.interrupt.dungeoneer.input.Actions;
 final class CoopTest extends Feature {
     private final float[] downStairs = times("stairs"), upStairs = times("upstairs"), warps = times("warp");
     private final float[] downs = times("down"), revives = times("revive"), teases = times("tease"), crawls = times("crawl");
+    private final float portalAt = time("portal");
+    private boolean portalDone;
     private final float fireAt = time("firewarp"), leaveAt = time("leave"), crawlFor = time("crawlfor") > 0f ? time("crawlfor") : 3f;
     private final int downCount = (int) time("downcount");
     private final boolean on = Dev.has("coop") || downStairs.length > 0 || upStairs.length > 0 || warps.length > 0 || downs.length > 0
-            || revives.length > 0 || teases.length > 0 || crawls.length > 0 || fireAt >= 0f || leaveAt >= 0f || downCount >= 0;
+            || revives.length > 0 || teases.length > 0 || crawls.length > 0 || fireAt >= 0f || leaveAt >= 0f || downCount >= 0 || portalAt >= 0f;
 
     private float clock = -1f, reportClock, downReportClock;
     private int downDone, upDone, warpDone, fellDone, reviveDone, teaseDone, crawlDone;
@@ -79,6 +83,10 @@ final class CoopTest extends Feature {
         } else if (warpDone < warps.length && clock >= warps[warpDone]) {
             warpDone++;
             standOnWarp(game);
+        }
+        if (!portalDone && portalAt >= 0f && clock >= portalAt) {
+            portalDone = true;
+            standInPortal(game);
         }
         if (!fired && fireAt >= 0f && clock >= fireAt) {
             fired = true;
@@ -261,6 +269,33 @@ final class CoopTest extends Feature {
             }
         }
         return warp;
+    }
+
+    private void standInPortal(Game game) {
+        Level level = game.level;
+        TriggeredWarp warp = warp(level);
+        com.interrupt.dungeoneer.entities.triggers.Trigger portal = null;
+        if (warp != null && warp.id != null && !warp.id.isEmpty()) {
+            for (Array<Entity> list : new Array[] {level.entities, level.static_entities, level.non_collidable_entities}) {
+                if (list == null) continue;
+                for (Entity entity : list) {
+                    if (!(entity instanceof com.interrupt.dungeoneer.entities.triggers.Trigger) || entity instanceof TriggeredWarp || !entity.isActive) continue;
+                    com.interrupt.dungeoneer.entities.triggers.Trigger trigger = (com.interrupt.dungeoneer.entities.triggers.Trigger) entity;
+                    if (trigger.triggersId != null && java.util.Arrays.asList(trigger.triggersId.split(",")).contains(warp.id)) portal = trigger;
+                }
+            }
+        }
+        if (portal == null) {
+            Main.log("coop test: no trigger sets off a warp in " + level.levelName);
+            return;
+        }
+        Player player = game.player;
+        player.x = portal.x;
+        player.y = portal.y;
+        player.xa = 0f;
+        player.ya = 0f;
+        Main.log("coop test: standing in the " + portal.getClass().getSimpleName() + " at " + portal.x + ", " + portal.y + " (" + portal.triggerType + "), which sets off the warp to "
+                + warp.levelName + " at " + warp.x + ", " + warp.y + ", " + Math.round(Math.hypot(portal.x - warp.x, portal.y - warp.y) * 100) / 100f + " tiles from it");
     }
 
     private void standOnWarp(Game game) {

@@ -28,9 +28,10 @@ abstract class Link {
      * player: up, knocked down or out, the seconds left and allowed, the knock-downs this run, and whether a
      * revive has stopped the countdown. REVIVING, reviver to knocked-down: the seconds Use has been held (0
      * when let go). REVIVE, reviver to knocked-down: held long enough, get up. ALL_DOWN, host to joiner:
-     * nobody is left standing.
+     * nobody is left standing. AT, host to joiner: a warp at x, y fired with the joiner where it is set off,
+     * so the joiner is at it (a game that does not know AT takes no notice).
      */
-    static final byte READY = 48, GO = 49, RESEND = 50, REVIVING = 51, DOWNED = 52, REVIVE = 53, ALL_DOWN = 54;
+    static final byte READY = 48, GO = 49, RESEND = 50, REVIVING = 51, DOWNED = 52, REVIVE = 53, ALL_DOWN = 54, AT = 55;
     /** 40 to 47: Monsters. HURT is damage already decided (a monster's arrow or spell, an explosion). */
     static final byte HURT = 40;
     /**

@@ -6,6 +6,9 @@ For each upload, add a heading here and write the change notes for Steam in `wor
 ## 0.3.2 (2026-12-12)
 
 - The other player shows their back when they look away from you, and their front when they look your way.
+- The portal in the dark place a new game begins in now takes the party through when both players stand
+  in it. (Its glow sets off an exit that stands two tiles away, and only a player right at that exit
+  counted as being at it, so the party was stuck there.)
 - A new co-op run always begins at the camp, never in the game's tutorial. A run already saved in the
   tutorial goes on where it is; Shift+F9 starts a new one.
 - Still protocol 4: plays with 0.3.0 and 0.3.1.

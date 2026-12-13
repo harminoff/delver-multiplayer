@@ -3,6 +3,7 @@
 [list]
 [*]Your partner now shows their back when they look away from you.
 [*]A new co-op run always starts at the camp, never in the tutorial.
+[*]Fixed: the portal in the dark place a new game begins in did not take the party through.
 [/list]
 
 Works with 0.3.0 and 0.3.1: you can play together while one of you is still on an older one.
