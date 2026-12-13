@@ -5,6 +5,7 @@
 #
 # What goes in, and nothing else:
 #   java\main.txt, java\delvermp\*.class   the mod's code, compiled by tools\build.ps1 (no source)
+#   backs\backs.txt, backs\back_*.png     the back sheets drawn for the game's own monster sheets, and their list
 #   setup\DelverMultiplayerSetup.jar       the setup launcher Steam's launch options run (tools\workshop\build-setup.ps1)
 #   modPreview.png                         workshop\modPreview.png (a picture from a test game; MakePreview.java draws a stand-in if it is missing)
 #   README.txt                             workshop\README.txt, with the item's id filled in once there is one
@@ -85,6 +86,12 @@ Get-ChildItem -Recurse -File -Filter *.class $javaIn | ForEach-Object {
     New-Item -ItemType Directory -Force (Split-Path -Parent $target) | Out-Null
     Copy-Item -LiteralPath $_.FullName -Destination $target
 }
+# The shipped back sheets: their list and the pictures, nothing else from the backs folder.
+$backsIn = Join-Path $mod 'backs'
+$backsOut = Join-Path $OutDir 'backs'
+New-Item -ItemType Directory -Force $backsOut | Out-Null
+Copy-Item -LiteralPath (Join-Path $backsIn 'backs.txt') -Destination $backsOut
+Get-ChildItem -File -Filter 'back_*.png' $backsIn | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $backsOut }
 Copy-Item -LiteralPath $setupJar -Destination (Join-Path $OutDir 'setup\DelverMultiplayerSetup.jar')
 Copy-Item -LiteralPath $preview -Destination (Join-Path $OutDir 'modPreview.png')
 $utf8 = New-Object System.Text.UTF8Encoding($false)
@@ -97,7 +104,7 @@ if ($kept) { [IO.File]::WriteAllText((Join-Path $OutDir 'modInfo.json'), $kept, 
 $problems = New-Object System.Collections.Generic.List[string]
 $warnings = New-Object System.Collections.Generic.List[string]
 
-foreach ($must in @('java\main.txt', 'java\delvermp\Main.class', 'setup\DelverMultiplayerSetup.jar', 'modPreview.png', 'README.txt', 'version.txt')) {
+foreach ($must in @('java\main.txt', 'java\delvermp\Main.class', 'backs\backs.txt', 'setup\DelverMultiplayerSetup.jar', 'modPreview.png', 'README.txt', 'version.txt')) {
     if (-not (Test-Path -LiteralPath (Join-Path $OutDir $must))) { $problems.Add("missing $must") }
 }
 if (-not (Select-String -LiteralPath (Join-Path $OutDir 'java\main.txt') -Pattern '^\s*delvermp\.Main\s*$' -Quiet)) { $problems.Add("java\main.txt does not name delvermp.Main") }
@@ -107,6 +114,7 @@ $files = @(Get-ChildItem -Recurse -File $OutDir)
 foreach ($file in $files) {
     $relative = $file.FullName.Substring($OutDir.Length + 1)
     $allowed = ($relative -match '^java\\main\.txt$') -or ($relative -match '^java\\.+\.class$') -or
+               ($relative -eq 'backs\backs.txt') -or ($relative -match '^backs\\back_[^\\]+\.png$') -or
                ($relative -in @('setup\DelverMultiplayerSetup.jar', 'modPreview.png', 'README.txt', 'version.txt')) -or
                ($relative -eq 'modInfo.json' -and $kept)
     if (-not $allowed) { $problems.Add("does not belong in the upload: $relative") }
@@ -166,6 +174,32 @@ if (Test-Path -LiteralPath $hdLoader) {
     $warnings.Add("the Delver HD project is not on this PC, so the loader's source was not compared with it")
 }
 
+# The back sheets: a picture for every line of backs.txt, and a line for every picture (one without is never used).
+$listed = @{}
+foreach ($line in (Get-Content -LiteralPath (Join-Path $backsOut 'backs.txt'))) {
+    $text = $line.Trim()
+    if (-not $text -or $text.StartsWith('#')) { continue }
+    $parts = $text -split '\s+'
+    if ($parts.Count -ne 4 -or $parts[1] -notmatch '^\d+$' -or $parts[2] -notmatch '^\d+$' -or $parts[3] -notmatch '^[0-9a-fA-F]{8}$') {
+        $problems.Add("backs\backs.txt has a line that is not SHEET WIDTH HEIGHT CRC: $text")
+        continue
+    }
+    $listed[$parts[0]] = $true
+    $picture = Join-Path $backsOut "back_$($parts[0]).png"
+    if (-not (Test-Path -LiteralPath $picture)) { $problems.Add("backs\backs.txt lists $($parts[0]) but there is no backs\back_$($parts[0]).png") }
+    else {
+        $head = [IO.File]::ReadAllBytes($picture)
+        $pw = ([int]$head[16] -shl 24) -bor ([int]$head[17] -shl 16) -bor ([int]$head[18] -shl 8) -bor [int]$head[19]
+        $ph = ([int]$head[20] -shl 24) -bor ([int]$head[21] -shl 16) -bor ([int]$head[22] -shl 8) -bor [int]$head[23]
+        if ($head[1] -ne 0x50 -or $pw -ne [int]$parts[1] -or $ph -ne [int]$parts[2]) { $problems.Add("backs\back_$($parts[0]).png is not a $($parts[1]) by $($parts[2]) PNG, as backs\backs.txt says") }
+    }
+}
+foreach ($picture in (Get-ChildItem -File -Filter 'back_*.png' $backsOut)) {
+    $sheet = $picture.BaseName.Substring(5)
+    if (-not $listed.ContainsKey($sheet)) { $warnings.Add("backs\$($picture.Name) has no line in backs\backs.txt, so the game never uses it") }
+}
+$backsListed = $listed.Count
+
 # The preview: a PNG, square, under a megabyte (Steam takes no more).
 $png = [IO.File]::ReadAllBytes((Join-Path $OutDir 'modPreview.png'))
 if ($png.Length -ge 1MB) { $problems.Add("modPreview.png is $($png.Length) bytes; Steam takes under 1 MB") }
@@ -199,6 +233,7 @@ foreach ($file in ($files | Sort-Object FullName)) {
 $classBytes = ($files | Where-Object { $_.Extension -eq '.class' } | Measure-Object Length -Sum).Sum
 Write-Host ("  {0,-40} {1,10:N0} bytes in {2} classes" -f 'java\...\*.class', $classBytes, $classCount)
 Write-Host ("Size: {0:N0} KB in {1} files" -f ($size / 1KB), $files.Count)
+Write-Host "Shipped back sheets: $backsListed listed in backs\backs.txt"
 Write-Host "Build: $version"
 if ($id) { Write-Host "Workshop item: $id" } else { Write-Host "Workshop item: none yet (the first upload makes one; README.txt keeps {ITEM_ID} until then)" }
 Write-Host "Setup check on the game's Java 8:"
@@ -208,5 +243,5 @@ if ($problems.Count -gt 0) {
     foreach ($problem in $problems) { Write-Host "PROBLEM: $problem" }
     exit 1
 }
-Write-Host "Checked: everything is there and nothing else, no source, every class is Java 8, the loader is Delver HD's, the preview is a square PNG under 1 MB, the setup runs."
+Write-Host "Checked: everything is there and nothing else, no source, every class is Java 8, every listed back sheet is there at its size, the loader is Delver HD's, the preview is a square PNG under 1 MB, the setup runs."
 exit 0
