@@ -518,8 +518,17 @@ final class Backs {
     }
 
     /** Whether this game shows the other player's back now. */
+    @Deprecated   // stand-in until the feature is converted: showsBack(peer)
     boolean showsPartnerBack() {
         return partner != null && partnerFace.back && partner.drawable instanceof DrawableSprite && switched.containsKey(partner.drawable);
+    }
+
+    /**
+     * Per player (protocol 5): whether this game shows that player's back now. Until this class is converted only
+     * the first other player (main.firstPeer()) is ever turned; every other is seen from the front.
+     */
+    boolean showsBack(Peer peer) {
+        return peer != null && peer == main.firstPeer() && showsPartnerBack();
     }
 
     /** The sheet whose front or back the drawable shows now; null if it shows another atlas. */

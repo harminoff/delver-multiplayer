@@ -21,6 +21,25 @@ abstract class Link {
      * and a name the receiving game does not offer is shown as the thief.
      */
     static final byte FIGURE = 4;
+    /**
+     * 5 to 7 (from protocol 5): more than two players. Every joiner has one connection, to the host; joiners never
+     * talk to each other directly, the host passes on what one says to the others.
+     *
+     * ROSTER, host to every joiner: who is in the session, sent whenever that changes (someone comes or goes,
+     * changes figure). A byte count, then for each player (the host and every joiner, the receiver too): a byte
+     * slot, the name (UTF), the figure (UTF). Never an Identity or Steam id: other players get a name only. Dealt
+     * with at once, in menus too. New fields would go after the list.
+     *
+     * FROM, host to a joiner: a message another player's game sent, passed on. A byte slot (whose it was), a byte
+     * type, then that message's body. Main unwraps it; a feature sees the message with from set to that Peer.
+     * Only the types relayed() or direct() names are ever wrapped, and a joiner drops a FROM of any other type (so
+     * a message of the host's world is only ever from the host).
+     *
+     * TO, joiner to host: a message meant for one other player. A byte slot (whose it is), a byte type, then the
+     * body. For slot 0 the host takes it as a message to itself; for a joiner's slot, the host sends it on to them
+     * as FROM. Only types direct() names are let through; anything else is dropped.
+     */
+    static final byte ROSTER = 5, FROM = 6, TO = 7;
     /** 16 to 39: Mirror, the host's monsters (and later its other entities) shown in the joiner's game. */
     static final byte MIRROR_MANIFEST = 16, MIRROR_REPORT = 17, MIRROR_SPAWN = 18, MIRROR_DESPAWN = 19, MIRROR_STATE = 20,
             MIRROR_ASK = 21;
@@ -100,6 +119,53 @@ abstract class Link {
 
     static boolean isSession(byte type) {
         return type >= 112 && type <= 119;
+    }
+
+    /**
+     * The types the host passes on, as FROM, to every other joiner when a joiner sends them (the host also deals
+     * with them itself). They are the messages "each game of its own player": what one player's game says about
+     * that player, which every other game wants to hear. The host's own are sent to every joiner by Main.send as
+     * any message is.
+     *
+     *   POSITION   where the player is, how they look and attack (Main shows every player)
+     *   DOWNED     the player is up, knocked down or out, and their countdown (everyone may revive anyone)
+     *   READY      what the player waits at, and the orb (the stairs wait for everyone)
+     *   FLY_SPAWN, FLY_STATE, FLY_GONE, FLY_BOOM   what the player has in flight (everyone sees it)
+     *
+     * Not passed on, by what they mean:
+     *   FIGURE     the host takes it into the ROSTER instead, which goes to everyone
+     *   LEVEL, HIT, HURT, PUSH, AFFLICT, MOVED, MIRROR_*, FIX_* (but those below), ECHO_*, LOOT_* (but those below),
+     *              GO, AT, ALL_DOWN: the host's world, host to joiner only
+     *   MIRROR_REPORT, MIRROR_ASK, MIRROR_HURT, MIRROR_LOOT, FIX_REPORT, FIX_ASK, FIX_USE, FIX_HIT, LOOT_REPORT,
+     *   LOOT_ASK, LOOT_TAKE, LOOT_DROP, RESEND: a joiner asking the host, or telling it what it did to the host's
+     *              world; the host's answer is the host's to send (to that joiner, or to all)
+     *   REVIVING, REVIVE: meant for one player, the one being revived: sent with Main.sendTo (TO, see direct)
+     *   LOOT_TEST  a test's script between two games
+     *   HELLO ... ROOM (Session's): between the host and one joiner
+     *   ROSTER, FROM, TO, the packet types: Main's and PacketLink's own
+     */
+    static boolean relayed(byte type) {
+        return type == POSITION || type == DOWNED || type == READY || (type >= FLY_SPAWN && type <= FLY_BOOM);
+    }
+
+    /**
+     * The types a joiner may send to one other player through the host (Main.sendTo, as TO; the host checks):
+     * REVIVING and REVIVE, the reviver to the one they revive. A type added here must be one the receiving
+     * feature takes from a joiner (checking from), never one of the host's world.
+     */
+    static boolean direct(byte type) {
+        return type == REVIVING || type == REVIVE;
+    }
+
+    /** The most a message passed on (FROM) may carry; far more than any of the types above needs. */
+    static final int RELAY_LARGEST = 1024 * 1024;
+
+    /** Whether the host may pass on a message of this type and length, as relayed or direct. */
+    static boolean passable(byte type, int length) {
+        if (!relayed(type) && !direct(type)) return false;
+        if (length < 0 || length > RELAY_LARGEST) return false;
+        if (type == POSITION) return length >= 20 && length <= 64;
+        return true;
     }
 
     /** Levels run to a few megabytes; anything far past that is not ours. */

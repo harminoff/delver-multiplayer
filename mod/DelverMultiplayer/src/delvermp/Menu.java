@@ -206,15 +206,20 @@ final class Menu {
             case STARTING_JOIN: return "Joining...";
             case CONNECTING:
             case ASKING: return "Connecting...";
-            case HOSTING: return main.connected() ? "Hosting: " + other() + " is with you" : "Hosting: waiting for a player";
-            case JOINED: return "In " + other() + "'s co-op run";
+            case HOSTING: return main.connected() ? "Hosting: " + others() + (main.peers().size() > 1 ? " are" : " is") + " with you" : "Hosting: waiting for a player";
+            case JOINED: return "In " + host() + "'s co-op run";
             default: return saidClock < SAID_FOR ? said : "";
         }
     }
 
-    private String other() {
-        String name = main.session.otherName();
-        return name == null || name.isEmpty() ? "the other player" : name;
+    private String others() {
+        String names = main.session.othersNames();
+        return names == null || names.isEmpty() ? "the other player" : names;
+    }
+
+    private String host() {
+        Peer host = main.hostPeer();
+        return host == null ? "the host" : host.name();
     }
 
     // Carrying a choice out

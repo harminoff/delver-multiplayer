@@ -72,8 +72,16 @@ import java.util.Set;
  * game deletes the save of the slot it plays: the co-op run, and the scratch game.
  */
 final class Session {
-    /** 2: HELLO also carries the player's file id, so a run recorded under it knows them by their Steam id. */
-    static final int PROTOCOL = 4;
+    /**
+     * 2: HELLO also carries the player's file id, so a run recorded under it knows them by their Steam id.
+     * 5: more than two players: slots (WELCOME ends with the joiner's), Link.ROSTER, FROM and TO.
+     */
+    static final int PROTOCOL = 5;
+    /**
+     * The most players a session holds, the host among them. The only place the number lives: everything else
+     * goes by the list of players (Main.peers()). A slot is a byte, so it can go to 256.
+     */
+    static final int MAX_PLAYERS = 4;
     /** The camp's level number. A first run begins above it, in the wilderness (-1); the dungeon is below. */
     private static final int CAMP = 0;
     private static final float ASK_TIMEOUT = 15f, HELLO_TIMEOUT = 10f, CONNECT_TIMEOUT = 60f;
@@ -92,8 +100,6 @@ final class Session {
     private boolean continuing;
     /** Connections that have not said who they are yet. */
     private final Array<Pending> pending = new Array<Pending>();
-    /** Who is on the connection Main has, and what they are called. */
-    private String joinerId, joinerName;
     private int charactersKept;
 
     // Host's waiting room
@@ -161,8 +167,22 @@ final class Session {
     }
 
     /** What the other player is called, as far as this game has been told; else null. */
+    @Deprecated   // stand-in until the feature is converted: peer.name() (main.peers())
     String otherName() {
-        return state == State.HOSTING ? joinerName : joined() ? hostName : null;
+        Peer first = main.firstPeer();
+        return state == State.HOSTING ? (first == null ? null : first.name()) : joined() ? hostName : null;
+    }
+
+    /** The other players' names, "Ava, Ben and Cy", or null when nobody else is in the session. */
+    String othersNames() {
+        java.util.List<Peer> peers = main.peers();
+        if (peers.isEmpty() || (state != State.HOSTING && !joined())) return null;
+        StringBuilder names = new StringBuilder();
+        for (int i = 0; i < peers.size(); i++) {
+            if (i > 0) names.append(i == peers.size() - 1 ? " and " : ", ");
+            names.append(peers.get(i).name());
+        }
+        return names.toString();
     }
 
     boolean inRoom() {
@@ -471,7 +491,7 @@ final class Session {
             run.save();
         }
         memberId = null;
-        main.tell((continuing ? "Continuing the co-op run" : "A new co-op run") + ": hosting" + (main.connected() ? " with " + joinerName : ""));
+        main.tell((continuing ? "Continuing the co-op run" : "A new co-op run") + ": hosting" + (main.connected() ? " with " + othersNames() : ""));
         // Started from the waiting room, the game already listens (and has its lobby and the joiner's connection).
         if (!main.listening()) {
             main.steam.setStage("run");
@@ -609,7 +629,7 @@ final class Session {
         if (refusal != null) {
             // said below
         } else if (game == null || game.gameOver || game.getSaveSlot() != CoopSave.RUN_SLOT || run == null) refusal = "The host is not playing its co-op run right now";
-        else if (main.connected() && joinerId != null && !joinerId.equals(id)) refusal = "The party is full (two players for now)";
+        else if (main.peerById(id) == null && main.peerById(alias) == null && main.freeSlot() < 0) refusal = "The party is full (" + MAX_PLAYERS + " players)";
         else if (run.member(id)) returning = true;
         else if (Identity.isSteam(id) && !Identity.isSteam(alias) && Identity.valid(alias) && run.member(alias)) {
             // In the run under the id of their file (before Steam, or by socket): known by their Steam id from now on.
@@ -622,6 +642,18 @@ final class Session {
             link.finish(1000);
             return;
         }
+        // The same player again on a new connection (their game restarted, or came back before this one noticed):
+        // the new one takes the old one's place.
+        Peer again = main.peerById(id);
+        if (again == null && knownAs != null) again = main.peerById(knownAs);
+        if (again != null) main.dropPeer(again, "connected again");
+        int slot = main.freeSlot();
+        if (slot < 0) {
+            Main.log("refused " + who + ": no slot is free");
+            send(link, Link.REFUSE, "The party is full (" + MAX_PLAYERS + " players)");
+            link.finish(1000);
+            return;
+        }
         if (knownAs != null) {
             CoopSave.renameMember(run, knownAs, id, name);
         } else if (!returning) {
@@ -630,6 +662,19 @@ final class Session {
         }
         byte[] character = returning ? CoopSave.character(id) : null;
         boolean tutorial = run.startLevel < 0;
+        link.send(Link.WELCOME, welcome(character, tutorial, slot));
+        String shown = name.isEmpty() ? "The other player" : name;
+        Main.log("welcomed " + who + " as player " + slot + (returning ? (character != null ? ", returning, with their character: " + Characters.describe(Characters.read(character))
+                : ", returning, with no character kept yet: a new one") : ", new to the run: a new character"));
+        main.addPeer(link, slot, id, shown, figure);
+        main.tell(shown + (returning ? " is back" : " joined the run"));
+    }
+
+    /**
+     * WELCOME: flags (a character comes; the run began in the tutorial), the host's name, the character's length
+     * and the character, then (protocol 5) the joiner's slot.
+     */
+    private static byte[] welcome(byte[] character, boolean tutorial, int slot) {
         try {
             ByteArrayOutputStream bytes = new ByteArrayOutputStream(character == null ? 64 : character.length + 64);
             DataOutputStream out = new DataOutputStream(bytes);
@@ -637,17 +682,11 @@ final class Session {
             out.writeUTF(Identity.name());
             out.writeInt(character == null ? 0 : character.length);
             if (character != null) out.write(character);
-            link.send(Link.WELCOME, bytes.toByteArray());
+            out.writeByte(slot);
+            return bytes.toByteArray();
         } catch (IOException impossible) {
             throw new IllegalStateException(impossible);
         }
-        joinerId = id;
-        joinerName = name.isEmpty() ? "The other player" : name;
-        Main.log("welcomed " + who + (returning ? (character != null ? ", returning, with their character: " + Characters.describe(Characters.read(character))
-                : ", returning, with no character kept yet: a new one") : ", new to the run: a new character"));
-        main.adopt(link);
-        main.otherName(joinerName);
-        main.tell(joinerName + (returning ? " is back" : " joined the run"));
     }
 
     // The host's waiting room
@@ -826,23 +865,12 @@ final class Session {
             memberId = coming.id;
             memberName = coming.name;
         }
-        try {
-            ByteArrayOutputStream bytes = new ByteArrayOutputStream(character == null ? 64 : character.length + 64);
-            DataOutputStream out = new DataOutputStream(bytes);
-            out.writeByte((character != null ? 1 : 0) | (tutorial ? 2 : 0));
-            out.writeUTF(Identity.name());
-            out.writeInt(character == null ? 0 : character.length);
-            if (character != null) out.write(character);
-            coming.link.send(Link.WELCOME, bytes.toByteArray());
-        } catch (IOException impossible) {
-            throw new IllegalStateException(impossible);
-        }
-        joinerId = coming.id;
-        joinerName = coming.name.isEmpty() ? "The other player" : coming.name;
-        Main.log("welcomed " + joinerName + " from the waiting room" + (character != null ? ", with their character: " + Characters.describe(Characters.read(character))
+        int slot = main.freeSlot();
+        coming.link.send(Link.WELCOME, welcome(character, tutorial, slot));
+        String shown = coming.name.isEmpty() ? "The other player" : coming.name;
+        Main.log("welcomed " + shown + " from the waiting room as player " + slot + (character != null ? ", with their character: " + Characters.describe(Characters.read(character))
                 : coming.returning ? ", returning, with no character kept yet: a new one" : ", new to the run: a new character"));
-        main.adopt(coming.link);
-        main.otherName(joinerName);
+        main.addPeer(coming.link, slot, coming.id, shown, coming.figure);
     }
 
     // A host's waiting room, from the joiner's side
@@ -915,13 +943,13 @@ final class Session {
         sendMine();
     }
 
-    /** Host: the joiner's character arrived. It is kept only if it reads back as one, and only while the run is on. */
-    private void keep(ByteBuffer body) {
+    /** Host: a joiner's character arrived. It is kept only if it reads back as one, and only while the run is on. */
+    private void keep(ByteBuffer body, Peer from) {
         int number = body.getInt();
         byte[] json = new byte[body.remaining()];
         body.get(json);
         Game game = Game.instance;
-        if (state != State.HOSTING || joinerId == null || run == null || game == null || game.gameOver || game.getSaveSlot() != CoopSave.RUN_SLOT) {
+        if (state != State.HOSTING || from == null || from.id == null || run == null || game == null || game.gameOver || game.getSaveSlot() != CoopSave.RUN_SLOT) {
             Main.log("did not keep a character (" + json.length + " bytes): the run is not being played");
             return;
         }
@@ -930,16 +958,16 @@ final class Session {
             Main.log("did not keep a character that does not read back (" + json.length + " bytes); the last one stays");
             return;
         }
-        if (!run.member(joinerId)) {
-            run.members.put(joinerId, joinerName);
+        if (!run.member(from.id)) {
+            run.members.put(from.id, from.name());
             run.save();
         }
-        if (!CoopSave.storeCharacter(joinerId, json)) return;
+        if (!CoopSave.storeCharacter(from.id, json)) return;
         charactersKept++;
         ByteBuffer answer = ByteBuffer.allocate(4);
         answer.putInt(number);
-        main.send(Link.SAVED, answer.array());
-        Main.log("kept " + joinerName + "'s character #" + number + " (" + json.length + " bytes): " + Characters.describe(player));
+        main.sendTo(from, Link.SAVED, answer.array());
+        Main.log("kept " + from.name() + "'s character #" + number + " (" + json.length + " bytes): " + Characters.describe(player));
     }
 
     // Joiner
@@ -983,6 +1011,7 @@ final class Session {
         byte[] character = null;
         boolean tutorial;
         String host;
+        int slot;
         try {
             DataInputStream in = new DataInputStream(new ByteArrayInputStream(body));
             int flags = in.readByte();
@@ -994,6 +1023,7 @@ final class Session {
                 character = new byte[length];
                 in.readFully(character);
             }
+            slot = in.available() > 0 ? in.readUnsignedByte() : 1;
         } catch (IOException unreadable) {
             main.tell("The host's answer could not be read");
             asking.close();
@@ -1030,11 +1060,10 @@ final class Session {
             main.leave();
             return;
         }
-        Main.log("welcomed by " + host + (character != null ? "; my character from the run: " + Characters.describe(Characters.read(character)) : "; with a new character"));
+        Main.log("welcomed by " + host + " as player " + slot + (character != null ? "; my character from the run: " + Characters.describe(Characters.read(character)) : "; with a new character"));
         Link link = asking;
         asking = null;
-        main.adopt(link);
-        main.otherName(Identity.cleanName(host).isEmpty() ? "Host" : host);
+        main.adoptHost(link, Identity.cleanName(host).isEmpty() ? "Host" : host, slot);
         startGame(CoopSave.SCRATCH_SLOT, "JOINING " + host.toUpperCase());
         state = State.STARTING_JOIN;
         besideWanted = true;
@@ -1126,19 +1155,20 @@ final class Session {
         }
     }
 
-    // Messages on Main's connection, at once, wherever the game is
+    // Messages on Main's connections, at once, wherever the game is
 
-    void received(Link.Message message) {
+    /** A message of Session's from this player (on the host, a joiner; on a joiner, the host). */
+    void received(Link.Message message, Peer from) {
         ByteBuffer body = ByteBuffer.wrap(message.body);
         switch (message.type) {
             case Link.CHARACTER:
-                if (state == State.HOSTING && message.body.length >= 4) keep(body);
+                if (state == State.HOSTING && message.body.length >= 4) keep(body, from);
                 break;
             case Link.SAVED:
                 if (message.body.length >= 4) Main.log("the host kept my character #" + body.getInt());
                 break;
             case Link.BYE:
-                Main.log(joinerName + " is leaving");
+                Main.log((from == null ? "the other player" : from.name()) + " is leaving");
                 break;
             case Link.END:
                 endReason = readText(message.body);
@@ -1149,13 +1179,14 @@ final class Session {
         }
     }
 
-    /** Main's connection closed. */
+    /** Host: a joiner is gone (Main has already let them go); the others play on. */
+    void peerLeft(Peer peer, String why) {
+        Main.log(peer + " is gone" + (why != null ? " (" + why + ")" : "") + "; their character stays in the run as last kept (" + charactersKept
+                + " kept this session); " + main.peers().size() + " other player(s) still here");
+    }
+
+    /** Joiner: the connection to the host closed. */
     void linkLost(String lostWhy) {
-        if (state == State.HOSTING) {
-            Main.log((joinerName == null ? "the joiner" : joinerName) + " is gone; their character stays in the run as last kept (" + charactersKept + " kept this session)");
-            joinerId = null;
-            return;
-        }
         if (joined()) {
             String why = endReason != null ? endReason : lostWhy != null ? lostWhy : "The connection to the host was lost";
             Main.log("the session is over: " + why);
@@ -1200,7 +1231,6 @@ final class Session {
                 main.send(Link.END, text(why));
                 main.finishLink(1000);
             }
-            joinerId = null;
             runGame = null;
             run = null;
         } else if (was == State.JOINED || was == State.STARTING_JOIN) {
@@ -1220,7 +1250,6 @@ final class Session {
     /** Main gave up after repeated failures and stopped everything. */
     void reset() {
         state = State.IDLE;
-        joinerId = null;
         run = null;
         runGame = null;
     }

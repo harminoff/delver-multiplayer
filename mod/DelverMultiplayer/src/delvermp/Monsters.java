@@ -76,6 +76,7 @@ final class Monsters extends Feature {
     /** How hard a monster standing inside the other player is pushed out, a sixtieth of a second. */
     private static final float SHOVE = 0.03f;
 
+    @Deprecated   // stand-in until the feature is converted: remote(peer)
     final RemotePlayer other = new RemotePlayer();
     private Paths hostPaths, otherPaths;
     private Level pathsLevel;
@@ -155,8 +156,32 @@ final class Monsters extends Feature {
     }
 
     /** Whether the monster's last turn was taken here, against the other player. */
+    @Deprecated   // stand-in until the feature is converted: targetOf(monster)
     boolean tookTurnHere(Monster monster) {
         return here.contains(monster);
+    }
+
+    // The same per player (protocol 5). Until this feature is converted, monsters know only the first other
+    // player (main.firstPeer()): every other player has no stand-in here and nothing happens to them.
+
+    /** Host: the player whose stand-in the monster's last turn was taken against, or null (the host's own player, or none). */
+    Peer targetOf(Monster monster) {
+        return here.contains(monster) ? main.firstPeer() : null;
+    }
+
+    /** Host: the stand-in monsters see for this player (in the seat for their turns, in the hash), or null when there is none. */
+    RemotePlayer remote(Peer peer) {
+        return peer != null && peer == main.firstPeer() ? other : null;
+    }
+
+    /** Host: whether this player stands where the game's teleport at (x, y) would take them along. */
+    boolean standsOn(Peer peer, float x, float y) {
+        return peer != null && peer == main.firstPeer() && standsOn(x, y);
+    }
+
+    /** Host: a teleport at (x, y) went off with this player on it: they are sent as the game sends what stands there. */
+    void teleport(Peer peer, Level level, float x, float y, String what) {
+        if (peer != null && peer == main.firstPeer()) teleportOther(level, x, y, what);
     }
 
     @Override
@@ -476,6 +501,7 @@ final class Monsters extends Feature {
     }
 
     /** Whether the other player stands where the game's teleport would take them along (its own measure). */
+    @Deprecated   // stand-in until the feature is converted: standsOn(peer, x, y)
     boolean standsOn(float x, float y) {
         if (main.downed.otherDown()) return false;
         return Math.abs(other.x - x) < 0.5f + other.collision.x && Math.abs(other.y - y) < 0.5f + other.collision.y;
@@ -485,6 +511,7 @@ final class Monsters extends Feature {
      * Host: a teleport at (x, y) went off with the other player on it. The stand-in is sent by the game's own
      * teleport, with the pick the game makes from that place, and the other game is told where its player is.
      */
+    @Deprecated   // stand-in until the feature is converted: teleport(peer, level, x, y, what)
     void teleportOther(Level level, float x, float y, String what) {
         Player mine = Game.instance == null ? null : Game.instance.player;
         int mineHp = mine == null ? 0 : mine.hp;

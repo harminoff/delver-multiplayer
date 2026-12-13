@@ -127,6 +127,8 @@ final class Mirror extends Feature {
             byte[] manifest = ids.numberAndDescribe(level, KIND, epoch);
             manifestTop = ids.size();
             main.send(Link.MIRROR_MANIFEST, manifest);
+            listedTo.clear();
+            listedTo.addAll(main.peers());
             Main.log("mirror: level " + epoch + " (" + level.levelName + ") has " + ids.size() + " monster(s), numbered 1 to " + ids.size());
         } else {
             ids.clear();
@@ -151,6 +153,7 @@ final class Mirror extends Feature {
         level = null;
         ready = false;
         awaitingManifest = false;
+        listedTo.clear();
     }
 
     @Override
@@ -591,6 +594,21 @@ final class Mirror extends Feature {
     boolean ready() {
         return level != null && (main.hosting() || ready);
     }
+
+    /**
+     * Per player (protocol 5): whether this game and that player know the shared level's numbers alike. On the
+     * host, whether the player has been sent this level's list (with it sent to everyone at a new level, or to
+     * the first other player alone, until this feature is converted); on a joiner, whether the host's list has
+     * come (the numbers are the host's, the same for every player).
+     */
+    boolean ready(Peer peer) {
+        if (peer == null || level == null) return false;
+        if (!main.hosting()) return ready;
+        return peer == main.firstPeer() || listedTo.contains(peer);
+    }
+
+    /** Host: the players who were sent this level's list when it was new (see ready(Peer)). */
+    private final java.util.Set<Peer> listedTo = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<Peer, Boolean>());
 
     // For the test helper
 

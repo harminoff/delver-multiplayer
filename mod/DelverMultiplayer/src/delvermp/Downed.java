@@ -146,6 +146,7 @@ final class Downed extends Feature {
     }
 
     /** Whether the other player is knocked down or out, as far as this game knows. */
+    @Deprecated   // stand-in until the feature is converted: down(peer)
     boolean otherDown() {
         return otherState != UP;
     }
@@ -162,10 +163,12 @@ final class Downed extends Feature {
         return state == OUT;
     }
 
+    @Deprecated   // stand-in until the feature is converted: knocked(peer)
     boolean otherKnocked() {
         return otherState == KNOCKED;
     }
 
+    @Deprecated   // stand-in until the feature is converted: out(peer)
     boolean otherOut() {
         return otherState == OUT;
     }
@@ -173,6 +176,29 @@ final class Downed extends Feature {
     /** Whether a player is knocked down and can still be revived (the stairs stay shut). */
     boolean anyKnocked() {
         return meKnocked() || otherKnocked();
+    }
+
+    // The same of one other player (protocol 5). Until this feature is converted, only the first other player
+    // (main.firstPeer()) is known here; every other player reads as up.
+
+    /** Whether this player is knocked down or out ("leave them alone"), as far as this game knows. */
+    boolean down(Peer peer) {
+        return peer != null && peer == main.firstPeer() && otherDown();
+    }
+
+    /** Whether this player is knocked down (can still be revived). */
+    boolean knocked(Peer peer) {
+        return peer != null && peer == main.firstPeer() && otherKnocked();
+    }
+
+    /** Whether this player is out until the next floor. */
+    boolean out(Peer peer) {
+        return peer != null && peer == main.firstPeer() && otherOut();
+    }
+
+    /** Seconds this player has left to be revived in (knocked down); 0 when not known. */
+    float secondsLeft(Peer peer) {
+        return peer != null && peer == main.firstPeer() ? otherLeft : 0f;
     }
 
     /** Seconds the Use key has been held over the knocked-down other player; 0 when not reviving. */
@@ -189,6 +215,7 @@ final class Downed extends Feature {
         return allowed;
     }
 
+    @Deprecated   // stand-in until the feature is converted: secondsLeft(peer)
     float otherSecondsLeft() {
         return otherLeft;
     }

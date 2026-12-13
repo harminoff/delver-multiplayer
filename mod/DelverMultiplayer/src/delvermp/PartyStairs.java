@@ -113,8 +113,17 @@ final class PartyStairs extends Feature {
         return mine;
     }
 
+    @Deprecated   // stand-in until the feature is converted: kind(peer)
     byte theirKind() {
         return theirKind;
+    }
+
+    /**
+     * Per player (protocol 5): what that player is waiting at (NONE, DOWN, UP, WARP), as their game last said.
+     * Until this feature is converted only the first other player (main.firstPeer()) is heard; every other reads NONE.
+     */
+    byte kind(Peer peer) {
+        return peer != null && peer == main.firstPeer() ? theirKind : NONE;
     }
 
     /** Puts this player at the stairs (or warp), as a Use press on them does. */

@@ -28,8 +28,13 @@ import com.interrupt.dungeoneer.tiles.Tile;
  *   save=N      N seconds after the game starts, leave the game for the menu as the pause menu's Quit does
  *               (the game saves it); quit=M later closes the window
  *   apart       on joining, stand two tiles from the host instead of on top of them
+ *   spot=DX:DY  joiner: each time it takes the host's level, stand DX, DY tiles from where the host stands (or on
+ *               the nearest open tile to that at the same height), so several joiners stand apart
  *   spin        turn the player slowly, so a picture catches whatever is around
+ *   face=A      keep the player looking along A degrees from the level's x axis (0 along x, 90 along y), so
+ *               a picture shows what stands that way
  *   walk        move the player round a small circle, so the other game has movement to show
+ *   pace=D      walk D tiles along x and back, every eight seconds, so the other games see a player walk
  *   descend=N   take the stairs down after N seconds in a level
  *   dungeon     keep taking the stairs down, eight seconds a level, until in a dungeon level (the first
  *               levels of a new game are the camp and the way in; never from the game's ending level)
@@ -52,6 +57,10 @@ import com.interrupt.dungeoneer.tiles.Tile;
  *               game): a short monster state and a level of noise
  *   gatecheck   once a game is played, check SafeLoad's gate on a few things made here (SafeLoadTest)
  *   tags=on|off the name tags setting (Settings.NAME_TAGS), set at start and kept
+ *
+ * Every two seconds in a game, a "me ..." line says where this player is and where the first other player is
+ * shown; while connected, a "players:" line says, for each other player by slot and name, where
+ * their game says they are and where this game shows them (or that it does not).
  *
  * The name tag's own test options (tagtour, tagshots) are described in NameTagTest.
  *
@@ -79,6 +88,9 @@ final class Dev {
     private float levelClock;
     private Monster spawned;
     private float descendAfter = -1f, walked;
+    /** spot=DX:DY and pace=D (see the class comment). */
+    private int[] spot;
+    private float pace, paced, face = Float.NaN;
     private String shotFolder;
     private float quitAfter = -1f;
 
@@ -156,6 +168,11 @@ final class Dev {
             else if (word.equals("arena")) arena = true;
             else if (word.equals("tough")) tough = true;
             else if (word.startsWith("descend=")) descendAfter = Float.parseFloat(word.substring(8));
+            else if (word.startsWith("spot=") && word.contains(":")) {
+                String[] parts = word.substring(5).split(":");
+                spot = new int[] {Integer.parseInt(parts[0].trim()), Integer.parseInt(parts[1].trim())};
+            } else if (word.startsWith("pace=")) pace = Float.parseFloat(word.substring(5));
+            else if (word.startsWith("face=")) face = Float.parseFloat(word.substring(5));
             else if (word.startsWith("figurekey=")) {
                 String[] times = word.substring(10).split(":");
                 figureKeyAt = Float.parseFloat(times[0]);
@@ -280,6 +297,8 @@ final class Dev {
             pressHostOrJoin("from inside the game in slot " + game.getSaveSlot());
         }
         if (spin) game.player.rot += delta * 0.8f;
+        // A player looks along (sin rot, cos rot) in x and y.
+        else if (!Float.isNaN(face)) game.player.rot = (float) Math.toRadians(90.0 - face);
         if (tough) {
             tough = false;
             game.player.maxHp = 200;
@@ -288,11 +307,13 @@ final class Dev {
         reportClock += delta;
         if (reportClock > 2f) {
             reportClock = 0f;
-            float[] other = main.standInAt();
+            Peer first = main.firstPeer();
+            float[] other = first == null ? null : first.standInAt();
             Player me = game.player;
             Main.log("me " + me.x + ", " + me.y + ", " + me.z + " in " + game.level.levelName
                     + (other == null ? "; other player not shown" : "; other player shown at " + other[0] + ", " + other[1] + ", " + other[2])
                     + "; health " + me.hp + "; " + menuState() + ", game clock " + Math.round(game.time) + " (counts only while the game runs)");
+            if (!main.peers().isEmpty()) Main.log(players());
             if (spawned != null && other != null) {
                 Main.log("skeleton at " + spawned.x + ", " + spawned.y + (spawned.isAlive() ? "" : " (dead)") + (spawned.alerted ? ", alerted" : ", not alerted")
                         + ", " + away(spawned, other[0], other[1]) + " from the other player, " + away(spawned, me.x, me.y) + " from me; "
@@ -311,8 +332,15 @@ final class Dev {
             if (run != null) stand(game, run[0], run[1]);
             Main.log("test helper: " + (run == null ? "no flat run in this level" : "flat run from " + run[0] + ", " + run[1]));
         }
-        if (monster && arrived && descendAfter < 0f && main.standInAt() != null && reportClock == 0f) {
-            monster = !spawnMonster(game, main.standInAt());
+        Peer first = main.firstPeer();
+        if (monster && arrived && descendAfter < 0f && first != null && first.standInAt() != null && reportClock == 0f) {
+            monster = !spawnMonster(game, first.standInAt());
+        }
+        if (pace > 0f) {
+            // Along x and back, by its own steps, so it starts and ends where the player stands.
+            float before = (float) Math.sin(paced * Math.PI / 4.0), after = (float) Math.sin((paced + delta) * Math.PI / 4.0);
+            game.player.x += (after - before) * pace * 0.5f;
+            paced += delta;
         }
         if (walk) {
             // Round a circle 0.4 across, by its own steps so it starts and ends where the player stands.
@@ -515,8 +543,29 @@ final class Dev {
         return out.toString();
     }
 
-    /** Called when the host's level has just been loaded in place of this game's. */
-    void levelTaken(Game game) {
+    /** For the report: this game's slot, and for each other player, where their game says they are and where they are shown. */
+    private String players() {
+        StringBuilder out = new StringBuilder("players: this game is player " + main.mySlot() + " (" + Identity.name() + ")");
+        for (Peer peer : main.peers()) {
+            float[] shown = peer.standInAt();
+            out.append("; player ").append(peer.slot()).append(" (").append(peer.name()).append(", ").append(peer.figure()).append(") ");
+            out.append(peer.known() ? "says " + round(peer.x()) + ", " + round(peer.y()) + " in level " + peer.levelId() : "has said nothing yet");
+            out.append(shown == null ? ", not shown" : ", shown at " + round(shown[0]) + ", " + round(shown[1]) + " as the " + peer.figureShown()
+                    + (peer.nameTag() != null && peer.nameTag().text != null ? " named \"" + peer.nameTag().text + "\"" : ""));
+        }
+        return out.toString();
+    }
+
+    private static float round(float value) {
+        return Math.round(value * 100f) / 100f;
+    }
+
+    /** Called when the host's level has just been loaded in place of this game's; the host stood at hostX, hostY. */
+    void levelTaken(Game game, float hostX, float hostY) {
+        if (spot != null) {
+            standAt(game, (int) hostX + spot[0], (int) hostY + spot[1]);
+            return;
+        }
         if (arena) {
             // The host stands at the start of its run before it sends the level, and runs go up in x.
             if (inDungeon(game)) {
@@ -542,6 +591,32 @@ final class Dev {
             }
         }
         Main.log("test helper: nowhere free to stand apart");
+    }
+
+    /** spot=DX:DY: on the open tile nearest (x, y), at about the height of the one there. */
+    private static void standAt(Game game, int x, int y) {
+        Level level = game.level;
+        Player player = game.player;
+        Tile wanted = level.getTileOrNull(x, y);
+        float floor = wanted != null ? wanted.floorHeight : player.z - 0.5f;
+        for (int ring = 0; ring <= 6; ring++) {
+            for (int dx = -ring; dx <= ring; dx++) {
+                for (int dy = -ring; dy <= ring; dy++) {
+                    if (Math.max(Math.abs(dx), Math.abs(dy)) != ring) continue;
+                    Tile tile = level.getTileOrNull(x + dx, y + dy);
+                    if (tile == null || !tile.IsFree() || tile.isWater() || Math.abs(tile.floorHeight - floor) > 0.5f) continue;
+                    if (level.checkEntityCollision(x + dx + 0.5f, y + dy + 0.5f, tile.floorHeight + 0.5f, 0.3f) != null) continue;
+                    player.x = x + dx + 0.5f;
+                    player.y = y + dy + 0.5f;
+                    player.z = tile.floorHeight + 0.5f;
+                    player.xa = 0f;
+                    player.ya = 0f;
+                    Main.log("test helper: standing at the spot asked for, " + player.x + ", " + player.y);
+                    return;
+                }
+            }
+        }
+        Main.log("test helper: nowhere open near " + x + ", " + y + " to stand");
     }
 
     private void takeShots(float delta) {
