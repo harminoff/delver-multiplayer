@@ -46,8 +46,10 @@ The rules it is being built towards are in [RULES.md](RULES.md).
   joiner's Use on a door or button is done by the host's game with the joiner's keys, and a joiner's hit on
   a crate breaks the host's. The host's plates, touch triggers and spikes react to the joiner.
 - Monsters show their backs. Delver draws every monster from the front, whichever way it goes; with two
-  players one of them often sees a monster from behind. The mod makes a back view of every monster sheet the
-  game has loaded, from the game's own art or a texture mod's (nothing is shipped), and each game draws a
+  players one of them often sees a monster from behind. The mod ships back sheets drawn for the game's own
+  monster sheets (`mod\DelverMultiplayer\backs`), used only when the sheet the game loaded is exactly the
+  game's own; any other sheet (a texture mod's, an HD mod's, a mod's own, one with no shipped back) gets a
+  back painted from it when it loads. Each game draws a
   living monster from behind while it faces away from that game's camera: going for the other player, say,
   or walking off. Which way a monster faces is worked out by the host's game (the player it goes for, else
   the spot it walks to, else the way it last went) and sent with its position; which side is seen is each game's own. This works in
@@ -63,9 +65,10 @@ The rules it is being built towards are in [RULES.md](RULES.md).
   are not shown to the joiner.
 - The other player is drawn as the game's thief, always seen from the front, whatever they carry, and has
   no name.
-- The back views are worked out by a program, not drawn, and some look it: a zombie's forward-reaching arms
-  read as a hat brim, a skeleton keeps its ribs, the animated skull is a blue blob with a pale patch, and a
-  worm keeps its red feelers. There are only fronts and backs, no side views; a monster that is dying or
+- With a texture mod, or any sheet that is not exactly the game's own, the back views are worked out by a
+  program, not drawn, and some look it: a zombie's forward-reaching arms read as a hat brim, a skeleton keeps
+  its ribs, the animated skull is a blue blob with a pale patch, and a worm keeps its red feelers. A texture
+  mod that changes a single pixel of a sheet loses that sheet's drawn backs. There are only fronts and backs, no side views; a monster that is dying or
   dead, a corpse, and everything that is not a monster keep the game's art. A down player's own screen shows 1 health, and the
   pause menu doesn't open while down. A player who is out keeps hearing sounds from where they fell, and
   holds down a pressure plate they fell on.
@@ -195,7 +198,7 @@ Each feature's own test options are listed at the top of its test class:
 | `FightTest` | `arm=ITEM`, `fight=T`, `toss=T`, `aim=player`, `reach`, `fightfor=S`, `away=T` | `"tough,dungeon,arena,clear,spawn=SKELETON,quit=80" "arena,tough,arm=Iron sword,fight=6,reach,quit=70"` |
 | `LootTest` | `loot` (a scripted run of pickups, drops, races and a level change, in both games) | `"tough,dungeon,arena,clear,loot,quit=185" "arena,tough,loot,quit=175"` |
 | `FixturesTest` | `opendoor=T`, `watchdoor=T`, `gate`, `lock`, `key=T`, `press=T`, `smash=T`, `plate=T` | `"tough,dungeon,arena,clear,opendoor=6,gate,lock,press=24,smash=30,onward=60,quit=95" "arena,tough,watchdoor=3,opendoor=12:21,key=16,press=17,smash=38,plate=46,quit=90"` |
-| `BacksTest` | `backart=DIR`, `look`, `shift=T:D`, `shiftturn=A`, `snap=DIR` | `"tough,dungeon,arena,clear,spawn=SKELETON,spawntoward,look,backart=../backart,snap=../snaps,quit=85" "arena,tough,beside=5,look,shift=28:4,snap=../snaps,quit=78"` |
+| `BacksTest` | `backart=DIR`, `backhash`, `look`, `shift=T:D`, `shiftturn=A`, `snap=DIR` | `"tough,dungeon,arena,clear,spawn=SKELETON,spawntoward,look,backart=../backart,snap=../snaps,quit=85" "arena,tough,beside=5,look,shift=28:4,snap=../snaps,quit=78"` |
 | `SaveTest` | `census`, `mark=N:T`, `checkmarks`, `wear=T`, `win=T`, `restart=T`, `guardcheck` | `--fresh-coop "tough,dungeon,arena,clear,loot,census,mark=2:20,quit=185" "arena,tough,loot,census,quit=175"`, then `"census,checkmarks,quit=50" "census,quit=42"` |
 
 The joiner's log has a "mirror check" line comparing where it draws each monster with where the host has
@@ -227,10 +230,19 @@ play is a new `Feature` on the list in `Main`, with message types from a range o
 | `PartyStairs` | the stairs rule |
 | `Figure` (in `Main`) | how the other player looks: the game's own thief frames for standing, walking, winding up, attacking and lying |
 | `Downed` | knocked down, crawling, revive, out until the next floor; last on the list, so it sees a fall to zero health before the game does |
-| `Backs` (with `BackPainter`; not on the list: `Main` calls it every frame of the co-op game, joined or not) | monsters seen from behind: a back sheet for each monster sheet, which way each monster faces, front or back in each game |
+| `Backs` (with `ShippedBacks` and `BackPainter`; not on the list: `Main` calls it every frame of the co-op game, joined or not) | monsters seen from behind: a back sheet for each monster sheet (the shipped one, else painted), which way each monster faces, front or back in each game |
 
 Shared helpers: `Use` (the player's Use press, seen and taken before the game acts on it), `Ids` (numbers
 both games know a level's entities by) and `EntityBytes` (one entity as the game would save it).
+
+The shipped back sheets are in `mod\DelverMultiplayer\backs`, which goes with the mod into the test copy and
+the Workshop upload: `back_<sheet>.png` for each of the game's sheets `<sheet>.png` (the same size and cells,
+complete: a copy of the front where nothing changes) and `backs.txt`, a line `<sheet> <width> <height> <crc>`
+for each. The crc (8 hex digits) is the CRC-32 of the front's pixels, rows from the top, each as the bytes R,
+G, B, A, with a pixel of alpha 0 as four zeros. `ShippedBacks` finds the mod's folder as the parent of the
+`java` folder its classes were loaded from (the code mod loader puts that folder on the class path), so it
+works from the game's `mods` folder and from a Workshop folder alike. It logs once a sheet whether its back
+was shipped or painted, and why; the test option `backhash` logs each sheet's line for `backs.txt`.
 
 ## Found along the way
 

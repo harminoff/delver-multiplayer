@@ -26,6 +26,8 @@ import java.util.Map;
  *
  *   backart=DIR  write each back sheet as it is made to DIR/back_SHEET.png, and for each monster on it a
  *                picture of its frames, front above back, enlarged, to DIR/pair_SHEET_NAME.png (DIR under test\)
+ *   backhash     log, for every sheet handled, "backs: hash SHEET WIDTH HEIGHT CRC" in the format of the
+ *                shipped backs' backs.txt (ShippedBacks), to check that list against the game's art
  *   look         keep this player turned to the nearest monster, living or dying
  *   shift=T:D    T seconds after this game first had both players in a dungeon level, stand D tiles further
  *                from the other player (towards them if D is negative), along the line between them or up
