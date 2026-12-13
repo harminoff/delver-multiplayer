@@ -32,26 +32,36 @@ the game starts anyway.
 
 PLAYING
 
-  F9         host the co-op run (go on with the saved one, or start one with a new character)
-  Shift+F9   host a new co-op run (the saved one is moved to save\coop-old-<date>, not deleted)
-  F10        join the host's co-op run
-  F11        leave (joiner), or end the session and save the run (host)
-  F7         choose how your partner sees you: the next of nine of the game's monsters, from the thief
-             to the skeleton (on the main menu or in a game; your partner sees the change at once)
+The main menu and the pause menu each have a Multiplayer button. Everything is done from its window:
 
-F9, F10 and F11 work from the main menu or from inside a single-player game, which is saved and left first.
-Your partner's name is shown over their head. Your F7 choice is kept in multiplayer-settings.txt in Delver's
-folder; put the line nametags=off in it to hide names.
+  Host a co-op run       starts a run with a new character; once a run is saved the button reads
+                         Continue the co-op run
+  Host a new run         shown beside Continue: starts afresh (the saved run is moved to
+                         save\coop-old-<date>, not deleted)
+  Join a Steam friend    lists your Steam friends who are hosting right now; press Join beside one
+  Join (by address)      type the host's address and press Join; it is remembered for next time
+  Leave / End the session  the joiner leaves, or the host ends the session and the run is saved; both go
+                         back to the main menu
+  Your player            the figure your partner sees you as (nine of the game's own, from the thief to
+                         the skeleton), whether names show over heads, and your name (your Steam name
+                         when Steam is running)
 
-The main menu and the pause menu each have a Multiplayer button. It opens a menu that does everything the
-keys do (host, join, leave) and holds your name, your figure and the name-tag switch.
+Hosting or joining from inside a single-player game saves and leaves that game first, as Quit does. A line at
+the top of the window and at the foot of the main menu says what is going on, such as "Connecting..." or why
+a join failed. What you choose is kept in multiplayer-settings.txt in Delver's folder.
 
-To find each other you need to be Steam friends, both with Steam running. The host chooses Host a co-op run
-(or presses F9); the joiner chooses Join a Steam friend and picks the host from the list (or presses F10): no addresses, no ports. The host can also invite a friend
-from Steam itself: press Shift+Tab once hosting and use the friends list. Only Steam friends can join each other.
+To find each other you need to be Steam friends, both with Steam running. One of you hosts; the other opens
+Join a Steam friend and picks them: no addresses, no ports. The host can also invite a friend from Steam
+itself: press Shift+Tab once hosting and use the friends list. Only Steam friends can join each other.
 
-Without Steam, or on a LAN: type the host's address (and :port if not 47800) into the Multiplayer menu and
-press Join. (An address on the first line of multiplayer-join.txt in Delver's folder still works with F10.)
+Without Steam, or on a LAN: type the host's address (and :port if not 47800) into the window and press Join.
+
+Keys, if you prefer them:
+
+  F9         host the co-op run            Shift+F9   host a new co-op run
+  F10        join the newest hosting friend (without Steam: the address on the first line of
+             multiplayer-join.txt in Delver's folder)
+  F11        leave, or end the session     F7         the next figure
 
 If joining fails, send us multiplayer-log.txt and modloader-log.txt from Delver's folder.
 
