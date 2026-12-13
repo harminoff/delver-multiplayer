@@ -46,8 +46,10 @@ The rules it is being built towards are in [RULES.md](RULES.md).
   joiner's Use on a door or button is done by the host's game with the joiner's keys, and a joiner's hit on
   a crate breaks the host's. The host's plates, touch triggers and spikes react to the joiner.
 - Monsters show their backs. Delver draws every monster from the front, whichever way it goes; with two
-  players one of them often sees a monster from behind. The mod ships back sheets drawn for the game's own
-  monster sheets (`mod\DelverMultiplayer\backs`), used only when the sheet the game loaded is exactly the
+  players one of them often sees a monster from behind. The mod ships back sheets for the game's own
+  monster sheets (`mod\DelverMultiplayer\backs`; made ahead of time from the game's sprites with an image
+  model, every frame of a monster redrawn in one picture and then cleaned up to the monster's own colours
+  and outline, each one picked by eye), used only when the sheet the game loaded is exactly the
   game's own; any other sheet (a texture mod's, an HD mod's, a mod's own, one with no shipped back) gets a
   back painted from it when it loads. Each game draws a
   living monster from behind while it faces away from that game's camera: going for the other player, say,
@@ -68,7 +70,7 @@ The rules it is being built towards are in [RULES.md](RULES.md).
 - With a texture mod, or any sheet that is not exactly the game's own, the back views are worked out by a
   program, not drawn, and some look it: a zombie's forward-reaching arms read as a hat brim, a skeleton keeps
   its ribs, the animated skull is a blue blob with a pale patch, and a worm keeps its red feelers. A texture
-  mod that changes a single pixel of a sheet loses that sheet's drawn backs. There are only fronts and backs, no side views; a monster that is dying or
+  mod that changes a single pixel of a sheet loses that sheet's shipped backs. There are only fronts and backs, no side views; a monster that is dying or
   dead, a corpse, and everything that is not a monster keep the game's art. A down player's own screen shows 1 health, and the
   pause menu doesn't open while down. A player who is out keeps hearing sounds from where they fell, and
   holds down a pressure plate they fell on.
@@ -243,6 +245,9 @@ G, B, A, with a pixel of alpha 0 as four zeros. `ShippedBacks` finds the mod's f
 `java` folder its classes were loaded from (the code mod loader puts that folder on the class path), so it
 works from the game's `mods` folder and from a Workshop folder alike. It logs once a sheet whether its back
 was shipped or painted, and why; the test option `backhash` logs each sheet's line for `backs.txt`.
+The sheets are derived from the game's own monster sprites: they are the one piece of art in the mod that
+comes from the game's, and they are in this repository. The scripts and the image model that made them are
+not (they live outside it); a monster or frame they did not cover keeps the painter's back in the sheet.
 
 ## Found along the way
 

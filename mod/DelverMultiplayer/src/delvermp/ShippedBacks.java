@@ -14,7 +14,7 @@ import java.util.Set;
 import java.util.zip.CRC32;
 
 /**
- * Back sheets drawn by hand and shipped with the mod, for the game's own monster sheets. Backs asks here, on
+ * Back sheets made ahead of time and shipped with the mod, for the game's own monster sheets. Backs asks here, on
  * its worker thread, before it paints a back; a sheet is taken from here only when the front the game loaded
  * is exactly the game's own, so a texture mod, an HD mod or a mod's own sheet still gets a painted back.
  *

@@ -60,8 +60,8 @@ KNOWN LIMITS
 
 Arrows, thrown items and bombs in flight aren't shared until they land. The joiner doesn't see monsters'
 missiles or status effects. Teleport traps move only the host. The other player is drawn as a thief,
-always from the front, with no name. Monsters' back views are worked out from their front art, so some
-look rough. The way out of the dungeon isn't held for the party the way stairs are.
+always from the front, with no name. Monsters' back views come with the mod for the game's own art; with a texture
+mod they are worked out from its art, so some look rough. The way out of the dungeon isn't held for the party the way stairs are.
 
 UNINSTALLING
 

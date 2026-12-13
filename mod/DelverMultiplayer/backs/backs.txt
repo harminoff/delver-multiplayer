@@ -10,3 +10,10 @@
 # R, G, B, A, and a pixel whose alpha is 0 as four zero bytes. A shipped back is used only when the front the
 # game loaded matches its line exactly; any other front gets a back painted at run time. The test option
 # backhash logs this line for every sheet the game loads. Lines starting with # and blank lines are skipped.
+entities 512 1024 04fe0fcf
+entities_boss 512 128 10a69f61
+entities_cave 512 256 75c2bb49
+entities_dungeon 512 512 9ea39ba1
+entities_sewer 512 512 a5ec6c56
+entities_surprise 512 128 aa49e8cd
+entities_undead 512 256 271f8976

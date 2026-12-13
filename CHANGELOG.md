@@ -3,6 +3,14 @@
 The first `## ` heading is the version `tools\package-workshop.ps1` puts in the Workshop item's `version.txt`.
 For each upload, add a heading here and write the change notes for Steam in `workshop\changenotes.txt`.
 
+## 0.3.1 (2026-12-12)
+
+- Better monster backs: the mod now ships a back view of every monster, all of its animation frames, made
+  ahead of time from the game's own sprites (the worm, drawn side-on, is its front turned around). They
+  are used when the monster art loaded is exactly the game's own; with a texture mod the back views are
+  still worked out from that mod's art when it loads, as in 0.3.0.
+- Still protocol 4: plays with 0.3.0, each game showing its own backs.
+
 ## 0.3.0 (2026-12-12)
 
 - The other player is animated with the game's own frames: walking, winding up, attacking, and lying on the

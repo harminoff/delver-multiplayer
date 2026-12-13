@@ -33,7 +33,7 @@ import java.util.concurrent.ThreadFactory;
 /**
  * Monsters seen from behind. Delver draws every monster from the front, whichever way it goes; this gives
  * each monster sheet the game has loaded a back sheet and draws a monster with it while it faces away from
- * this game's camera. A back sheet drawn by hand ships with the mod for each of the game's own sheets
+ * this game's camera. A back sheet made ahead of time ships with the mod for each of the game's own sheets
  * (ShippedBacks), used only when the loaded front is exactly the game's; any other front (a texture mod's, a
  * mod's own sheet, one with no shipped back) gets a back painted from it at run time (BackPainter).
  *
@@ -276,7 +276,7 @@ final class Backs {
                 }
                 sheet.readMs = (System.nanoTime() - began) / 1000000L;
                 began = System.nanoTime();
-                // Drawn by hand and shipped with the mod, when the front is the game's own; else painted.
+                // Made ahead of time and shipped with the mod, when the front is the game's own; else painted.
                 int[] back = shipped.backFor(base, sheet.frontPixels, sheet.width, sheet.height);
                 if (back != null) {
                     sheet.shipped = true;
