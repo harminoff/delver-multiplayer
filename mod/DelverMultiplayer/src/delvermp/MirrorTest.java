@@ -16,9 +16,9 @@ import com.interrupt.dungeoneer.tiles.Tile;
  * Test-only behaviour for Mirror, mostly for the first dungeon level a test reaches. Off unless
  * DELVERMP_TEST names these options (see Dev for the rest):
  *
- *   lure=S     S seconds into the level, once the other player is shown, move the level's own monster
- *              nearest the other player to a free tile beside them, so one of the level's monsters moves
- *              in front of both games
+ *   lure=S     S seconds into the level, once another player is shown, move the level's own monster
+ *              nearest the first player shown (the lowest slot) to a free tile beside them, so one of the
+ *              level's monsters moves in front of every game
  *   kill=S     S seconds into the level, kill the lured monster and every monster that appeared in the level
  *              after it was sent (the skeleton "monster" puts there)
  *   onward=S   S seconds into the level, take the stairs down, to see the numbering in step again after
@@ -28,9 +28,11 @@ import com.interrupt.dungeoneer.tiles.Tile;
  *   stray      (joiner) in the first dungeon level, put a skeleton of this game's own beside the player
  *              before the host's list arrives and another ten seconds later: both should be taken away
  *   face       (joiner) keep the player turned to the nearest mirrored monster in sight, so shot=DIR
- *              pictures show one
+ *              pictures show one (face alone; Dev's face=A, with a value, is something else)
  *
- * Every two seconds it logs where the host has the monsters it is watching, to set beside the joiner's log.
+ * Every two seconds it logs where the host has the monsters it is watching, to set beside each joiner's log,
+ * and which players have the level's numbers (Mirror.ready(Peer)). With three or more games, run the joiners
+ * a while apart (run-party.sh --gap) so a late one is sent the level alone, mid-level.
  */
 final class MirrorTest {
     static final boolean ON = System.getenv("DELVERMP_TEST") != null;
@@ -103,9 +105,10 @@ final class MirrorTest {
             watch();
         }
         if (dungeons != 1) return;
-        if (!lured && lureAt >= 0f && clock > lureAt && together && mirror.main.standIn() != null) {
+        Peer shown = firstShown();
+        if (!lured && lureAt >= 0f && clock > lureAt && together && shown != null) {
             lured = true;
-            lureOne(game);
+            lureOne(game, shown);
         }
         if (!killed && killAt >= 0f && clock > killAt) {
             killed = true;
@@ -142,7 +145,7 @@ final class MirrorTest {
                 stray(game, "ten seconds into the level");
             }
         }
-        if (!Dev.has("face")) return;
+        if (!"".equals(Dev.value("face"))) return;
         Player me = game.player;
         Entity best = null;
         float bestDistance = 8f;
@@ -163,9 +166,17 @@ final class MirrorTest {
 
     private Entity faced;
 
-    /** The level's own monster nearest the other player, put on a free tile two to four tiles from them. */
-    private void lureOne(Game game) {
-        float ox = mirror.main.otherX(), oy = mirror.main.otherY();
+    /** The other player shown in this level with the lowest slot, or null. */
+    private Peer firstShown() {
+        for (Peer peer : mirror.main.peers()) {
+            if (peer.here() && peer.standIn() != null) return peer;
+        }
+        return null;
+    }
+
+    /** The level's own monster nearest this player, put on a free tile two to four tiles from them. */
+    private void lureOne(Game game, Peer near) {
+        float ox = near.x(), oy = near.y();
         Monster best = null;
         float bestDistance = Float.MAX_VALUE;
         for (IntMap.Entry<Entity> entry : mirror.ids.entries()) {
@@ -198,7 +209,7 @@ final class MirrorTest {
         best.targety = best.y;
         lure = best;
         Main.log("mirror test: lured " + best.name + " " + mirror.ids.of(best) + " from " + Mirror.round(fromX) + ", " + Mirror.round(fromY)
-                + " (" + Mirror.round(bestDistance) + " tiles from the other player) to " + best.x + ", " + best.y);
+                + " (" + Mirror.round(bestDistance) + " tiles from " + near + ") to " + best.x + ", " + best.y);
     }
 
     private int[] spotNear(Game game, float ox, float oy) {
@@ -244,6 +255,10 @@ final class MirrorTest {
                     .append(Mirror.round(entity.y)).append(" frame ").append(entity.tex)
                     .append(entity instanceof Monster && !((Monster) entity).isAlive() ? " (dying)" : "");
         }
-        Main.log("mirror test: host has " + mirror.ids.size() + " monster(s) numbered" + line);
+        StringBuilder ready = new StringBuilder();
+        for (Peer peer : mirror.main.peers()) {
+            ready.append(ready.length() == 0 ? "" : ", ").append(peer.slot()).append(mirror.ready(peer) ? " yes" : " no");
+        }
+        Main.log("mirror test: host has " + mirror.ids.size() + " monster(s) numbered" + line + "; players with the numbers: " + ready);
     }
 }

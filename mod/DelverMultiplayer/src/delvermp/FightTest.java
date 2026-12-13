@@ -27,21 +27,26 @@ import com.interrupt.dungeoneer.input.Actions;
  *               go, rest, again, always turned to the target
  *   toss=T      from T on, throw what is in hand the game's own way (hold the drop key, let go), and take a
  *               new ITEM in hand after each throw
- *   aim=player  the target is the other player's stand-in (to show the players don't hurt each other);
- *               otherwise the nearest living monster in sight
+ *   aim=player  the target is the nearest other player's stand-in (to show the players don't hurt each
+ *               other); otherwise the nearest living monster in sight
  *   reach       before each attack, stand 0.9 tiles from the target (put there, not walked)
  *   pitch=R     look up (R > 0) or down (R < 0) by R radians while attacking (0 unless given); a potion
  *               thrown down breaks on the floor just ahead
  *   potion=TYPE make an armed potion one of the game's potion types (magic, poison, paralyze, health, ...),
  *               so what its explosion does is known
  *   fightfor=S  stop S seconds after starting (40 unless given)
- *   away=T      at T, go (put, not walked) to a free tile more than 17 tiles from the other player, where the
- *               game runs nothing near them for this player
+ *   away=T      at T, go (put, not walked) to a free tile more than 17 tiles from every other player, where
+ *               the game runs nothing near them for this player
  *   bait=ITEM   (host) from 2 seconds after both players are in a dungeon level, once there is a monster, lay the item called ITEM (a potion, say)
- *               on the floor 0.6 tiles behind the living monster nearest the other player (as the other player sees it), to show what the
+ *               on the floor 0.6 tiles behind the living monster nearest the first other player shown (as they see it), to show what a
  *               joiner's game does to the host's items caught in its explosions
  *
- * And while testing, every change in this player's experience, level or kill count is logged.
+ * "Both players" above means this player and at least one other. And while testing, every change in this
+ * player's experience, level or kill count is logged.
+ *
+ * With three games: one joiner fights (arm=, fight=, reach: it is put beside the monster wherever it is) while
+ * the other only watches; the fighter's log should say the kill was "this player"'s and its experience went up,
+ * the watcher's and the host's that the kill was that player's, and the watcher's experience should not move.
  */
 final class FightTest {
     private static final float HOLD = 0.9f, REST = 0.9f;
@@ -161,9 +166,27 @@ final class FightTest {
         if (input != null && key != null && key >= 0 && key < input.keysDown.length) input.keysDown[key] = down;
     }
 
+    /** The stand-in of the other player nearest this one, or null when none is shown. */
+    private Entity nearestPlayer(Player me) {
+        Entity best = null;
+        for (Peer peer : mirror.main.peers()) {
+            Entity standIn = peer.standIn();
+            if (standIn != null && (best == null || distance(me, standIn) < distance(me, best))) best = standIn;
+        }
+        return best;
+    }
+
+    /** The first other player shown in this level (the lowest slot), or null. */
+    private Peer firstShown() {
+        for (Peer peer : mirror.main.peers()) {
+            if (peer.standIn() != null) return peer;
+        }
+        return null;
+    }
+
     private Entity target(Game game) {
         Player me = game.player;
-        if (aimAtPlayer) return mirror.main.standIn();
+        if (aimAtPlayer) return nearestPlayer(me);
         Entity best = null;
         float bestDistance = 8f;
         if (mirror.main.hosting()) {
@@ -209,14 +232,19 @@ final class FightTest {
         }
     }
 
-    /** To a free, flat tile out of the game's reach of the other player (more than 17 tiles either way). */
+    /** To a free, flat tile out of the game's reach of every other player here (more than 17 tiles either way). */
     private void goAway(Game game) {
         Level level = game.level;
         Player me = game.player;
-        float ox = mirror.main.otherX(), oy = mirror.main.otherY();
+        java.util.List<Peer> others = new java.util.ArrayList<Peer>();
+        for (Peer peer : mirror.main.peers()) {
+            if (peer.here()) others.add(peer);
+        }
         for (int y = 1; y < level.height - 1; y++) {
             for (int x = 1; x < level.width - 1; x++) {
-                if (Math.abs(x + 0.5f - ox) <= 18f && Math.abs(y + 0.5f - oy) <= 18f) continue;
+                boolean near = false;
+                for (Peer peer : others) near |= Math.abs(x + 0.5f - peer.x()) <= 18f && Math.abs(y + 0.5f - peer.y()) <= 18f;
+                if (near) continue;
                 com.interrupt.dungeoneer.tiles.Tile tile = level.getTile(x, y);
                 if (!tile.IsFree() || tile.isWater() || tile.ceilHeight - tile.floorHeight < 1f) continue;
                 if (level.checkEntityCollision(x + 0.5f, y + 0.5f, tile.floorHeight + 0.5f, 0.3f) != null) continue;
@@ -225,16 +253,21 @@ final class FightTest {
                 me.z = tile.floorHeight + 0.5f;
                 me.xa = 0f;
                 me.ya = 0f;
-                Main.log("fight test: went away to " + me.x + ", " + me.y + ", " + Mirror.round((float) Math.hypot(me.x - ox, me.y - oy)) + " tiles from the other player");
+                StringBuilder far = new StringBuilder();
+                for (Peer peer : others) {
+                    far.append(far.length() == 0 ? "" : ", ").append(Mirror.round((float) Math.hypot(me.x - peer.x(), me.y - peer.y()))).append(" from ").append(peer);
+                }
+                Main.log("fight test: went away to " + me.x + ", " + me.y + " (tiles " + far + ")");
                 return;
             }
         }
-        Main.log("fight test: nowhere out of reach of the other player to go");
+        Main.log("fight test: nowhere out of reach of the other players to go");
     }
 
-    /** Host: the bait item, lying 0.6 tiles behind the living monster nearest the other player. */
+    /** Host: the bait item, lying 0.6 tiles behind the living monster nearest the first other player shown. */
     private boolean layBait(Game game, boolean last) {
-        float[] other = mirror.main.standInAt();
+        Peer shown = firstShown();
+        float[] other = shown == null ? null : shown.standInAt();
         Monster nearest = null;
         float best = Float.MAX_VALUE;
         for (Entity entity : game.level.entities) {
@@ -302,7 +335,11 @@ final class FightTest {
     }
 
     private String name(Entity entity) {
-        if (entity instanceof Sprite && entity == mirror.main.standIn()) return "the other player";
+        if (entity instanceof Sprite) {
+            for (Peer peer : mirror.main.peers()) {
+                if (entity == peer.standIn()) return peer.toString();
+            }
+        }
         int number = mirror.ids.of(entity);
         return Ids.describe(entity) + (number == 0 ? "" : " " + number);
     }
