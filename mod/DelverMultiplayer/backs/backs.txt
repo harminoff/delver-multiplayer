@@ -1,0 +1,12 @@
+# Back sheets shipped with Delver Multiplayer: what a monster looks like from behind, drawn for the game's
+# own monster sheets. Beside this file, back_SHEET.png for each line below: the same size and cell layout as
+# the game's SHEET.png, and complete (every cell holds what is shown from behind; a copy of the front where
+# nothing changes, such as death frames).
+#
+# One line a sheet:  SHEET WIDTH HEIGHT CRC
+#
+# WIDTH and HEIGHT are the front sheet's size in pixels; CRC is 8 hex digits, the CRC-32 (as zlib and
+# java.util.zip.CRC32 make it) of the front sheet's pixels, rows from the top, each pixel as four bytes
+# R, G, B, A, and a pixel whose alpha is 0 as four zero bytes. A shipped back is used only when the front the
+# game loaded matches its line exactly; any other front gets a back painted at run time. The test option
+# backhash logs this line for every sheet the game loads. Lines starting with # and blank lines are skipped.
