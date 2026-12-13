@@ -49,7 +49,9 @@ import com.interrupt.dungeoneer.tiles.Tile;
  *               on the menu, with shot=DIR, a picture of it a second later (DIR/menu-N.png)
  *   mainmenu=T  T seconds after the game starts, go from the title screen to the main menu (as any key does)
  *   tags=on|off the name tags setting (Settings.NAME_TAGS), set at start and kept
- * *
+ *
+ * The name tag's own test options (tagtour, tagshots) are described in NameTagTest.
+ *
  * The test stand-in for Steam P2P (standin, refuse=P, goquiet=T, nofail, peer=NAME, allow=A+B) is described in
  * StandInCarrier. With Steam on (a steam_appid.txt in the test copy):
  *   steamprobe  search for this mod's lobbies once Steam is up, and log every one found
@@ -87,6 +89,7 @@ final class Dev {
     private int shots;
     private boolean settingsDone, mainMenuShown;
     private float figureKeyAt = -1f, figureKeyEvery = -1f, menuShotAt = -1f;
+    private final NameTagTest nameTagTest;
 
     /** Every option asked for, by name, with its value ("" for one without); empty when not testing. */
     private static final java.util.Map<String, String> options = new java.util.LinkedHashMap<String, String>();
@@ -153,6 +156,7 @@ final class Dev {
                 if (times.length > 1) figureKeyEvery = Float.parseFloat(times[1]);
             }
         }
+        nameTagTest = new NameTagTest(main);
         Main.log("test helper on: " + wanted);
     }
 
@@ -296,6 +300,7 @@ final class Dev {
             walked += delta * 2f;
         }
         if (shotFolder != null) takeShots(delta);
+        nameTagTest.frame(game, delta);
         playClock += delta;
         if (game.level != lastLevel) {
             lastLevel = game.level;

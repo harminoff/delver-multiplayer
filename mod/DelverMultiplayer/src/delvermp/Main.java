@@ -91,6 +91,8 @@ public final class Main implements Runnable {
     /** The figure the other player chose (Link.FIGURE; the thief until their game says), and their name (Session). */
     private String theirFigure = Figure.DEFAULT;
     private String theirName = "";
+    /** The other player's name over their stand-in. */
+    private final NameTag nameTag = new NameTag();
 
     final Monsters monsters = new Monsters();
     /** The host's monsters as the joiner shows them, and the numbers both games know them by. */
@@ -227,6 +229,8 @@ public final class Main implements Runnable {
         showStandIn(game, together);
         for (Feature feature : features) feature.frame(game, together);
         backs.frame(game, together);
+        // After Downed has said whether the stand-in shows, and after it has been placed.
+        nameTag.frame(game, standIn, figure, theirName, downed.otherKnocked());
     }
 
     /** Deals with what has arrived, in the order it was sent. */
@@ -685,6 +689,8 @@ public final class Main implements Runnable {
     }
 
     private void removeStandIn() {
+        nameTag.removeFrom(shared);
+        nameTag.remove();
         if (standIn == null) return;
         Game game = Game.instance;
         if (game != null && game.level != null && game.level.non_collidable_entities != null) {
@@ -747,6 +753,11 @@ public final class Main implements Runnable {
     /** Session: the other player's name, for their name tag. */
     void otherName(String name) {
         theirName = Identity.cleanName(name);
+    }
+
+    /** For tests: the other player's name tag, or null when it is not shown. */
+    com.interrupt.dungeoneer.entities.Text nameTag() {
+        return nameTag.tag();
     }
 
     /** For tests: the figure the other player's stand-in shows. */
