@@ -5,6 +5,7 @@ import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.Array;
 import com.badlogic.gdx.utils.IntMap;
 import com.interrupt.dungeoneer.Audio;
+import com.interrupt.dungeoneer.GameManager;
 import com.interrupt.dungeoneer.entities.AmbientSound;
 import com.interrupt.dungeoneer.entities.DynamicLight;
 import com.interrupt.dungeoneer.entities.Entity;
@@ -37,9 +38,16 @@ import java.util.Map;
  * finishes has just started or stopped; a trap whose countdown starts has just clicked. The joiner's game is
  * told (Link.ECHO_FIRED, ECHO_MOVER, ECHO_SOUND), by number for what Fixtures numbers, and does what the game
  * does at that moment with its own copy: the copy's sound (the joiner's copy of the level has the same sound
- * names, so none go over the wire), its message, and, for a trigger, the game's own reaction of the lights
- * and particle emitters it is linked to (a light switches, an emitter starts). Nothing else it is linked to
- * is set off here: doors, movers and other triggers are the host's, and come through Fixtures.
+ * names, so none go over the wire), its message, and, for a trigger, the game's own reaction of the one-shot
+ * particle emitters it is linked to (a burst). Nothing else it is linked to is set off here: doors, movers
+ * and other triggers are the host's, and come through Fixtures.
+ *
+ * Lights. Anything can switch a linked light: a button, a trigger, a door opening or closing, a breakable
+ * breaking, a mover starting or stopping, each at moments of its own. So the host's game watches the lights
+ * instead: each light (Light, DynamicLight) and repeating particle emitter with an id, which is what a link
+ * can name, once a frame; when one is switched, the joiner's game is told it is now on or off (Link.ECHO_LIGHT,
+ * by its kind and place, which both games have alike from the level) and switches its own to match. A one-shot
+ * emitter goes back by itself within a frame, so watching it would miss it; it goes with FIRED instead.
  *
  * A teleport trap set off by a trigger (TriggeredTrap) goes off on the host; the other player on it is sent
  * by Monsters, as for a trap stepped on.
@@ -61,6 +69,9 @@ final class Echoes extends Feature {
     private final Map<Mover, Boolean> lastBack = new IdentityHashMap<Mover, Boolean>();
     private final Map<Trap, Boolean> lastClicking = new IdentityHashMap<Trap, Boolean>();
     private final Array<Trap> traps = new Array<Trap>();
+    /** Host: the linked lights and repeating emitters, and whether each was on last frame. */
+    private final Map<Entity, Boolean> lastOn = new IdentityHashMap<Entity, Boolean>();
+    private final Array<Entity> watchedLights = new Array<Entity>();
     private float trapsClock = TRAPS_EVERY;
     private Level hostLevel;
 
@@ -86,6 +97,8 @@ final class Echoes extends Feature {
         lastBack.clear();
         lastClicking.clear();
         traps.clear();
+        lastOn.clear();
+        watchedLights.clear();
         trapsClock = TRAPS_EVERY;
         hostLevel = null;
         for (AmbientSound sound : running.values()) quiet(sound);
@@ -158,11 +171,17 @@ final class Echoes extends Feature {
             trapsClock = 0f;
             hostLevel = level;
             traps.clear();
+            watchedLights.clear();
             for (Array<Entity> list : Ids.lists(level)) {
                 if (list == null) continue;
-                for (int i = 0; i < list.size; i++) if (list.get(i) instanceof Trap) traps.add((Trap) list.get(i));
+                for (int i = 0; i < list.size; i++) {
+                    Entity entity = list.get(i);
+                    if (entity instanceof Trap) traps.add((Trap) entity);
+                    else if (lightKind(entity) != 0 && entity.id != null && !entity.id.trim().isEmpty()) watchedLights.add(entity);
+                }
             }
         }
+        lights(epoch);
         for (Trap trap : traps) {
             if (!trap.isActive) continue;
             Object timer = get(trapTimer(), trap), set = get(trapSet(), trap);
@@ -179,11 +198,40 @@ final class Echoes extends Feature {
         }
     }
 
+    /** 1 a Light, 2 a DynamicLight, 3 a particle emitter that repeats; 0 anything else. */
+    private static byte lightKind(Entity entity) {
+        if (entity instanceof Light) return 1;
+        if (entity instanceof DynamicLight) return 2;
+        if (entity instanceof ParticleEmitter && ((ParticleEmitter) entity).particlesRepeat) return 3;
+        return 0;
+    }
+
+    private static boolean isOn(Entity entity) {
+        if (entity instanceof Light) return ((Light) entity).on;
+        if (entity instanceof DynamicLight) return ((DynamicLight) entity).on;
+        return ((ParticleEmitter) entity).startMode == ParticleEmitter.StartMode.IMMEDIATELY;
+    }
+
+    private void lights(int epoch) {
+        for (Entity entity : watchedLights) {
+            if (!entity.isActive) continue;
+            boolean on = isOn(entity);
+            Boolean was = lastOn.put(entity, on);
+            if (was == null || was == on) continue;
+            ByteBuffer body = ByteBuffer.allocate(4 + 1 + 12 + 1);
+            body.putInt(epoch).put(lightKind(entity)).putFloat(entity.x).putFloat(entity.y).putFloat(entity.z).put((byte) (on ? 1 : 0));
+            main.send(Link.ECHO_LIGHT, body.array());
+            lights++;
+            Main.log("echoes: " + entity.getClass().getSimpleName() + " \"" + entity.id + "\" at " + Mirror.round(entity.x) + ", " + Mirror.round(entity.y)
+                    + " switched " + (on ? "on" : "off") + "; told the joiner");
+        }
+    }
+
     // Joiner
 
     @Override
     boolean received(byte type, ByteBuffer body, Game game) {
-        if (type < Link.ECHO_FIRED || type > Link.ECHO_SOUND) return false;
+        if (type < Link.ECHO_FIRED || type > Link.ECHO_LIGHT) return false;
         if (main.hosting()) return true;
         Fixtures fixtures = main.fixtures;
         try {
@@ -194,6 +242,10 @@ final class Echoes extends Feature {
                 Entity entity = fixtures.ids.get(body.getInt());
                 byte flags = body.get();
                 if (entity instanceof Mover) moverHere(game, (Mover) entity, (flags & START) != 0, (flags & BACK) != 0);
+            } else if (type == Link.ECHO_LIGHT) {
+                byte kind = body.get();
+                float x = body.getFloat(), y = body.getFloat(), z = body.getFloat();
+                lightHere(game, kind, x, y, z, body.get() != 0);
             } else if (type == Link.ECHO_SOUND) {
                 byte which = body.get();
                 float x = body.getFloat(), y = body.getFloat(), z = body.getFloat();
@@ -246,7 +298,8 @@ final class Echoes extends Feature {
             Array<Entity> targets = new Array<Entity>(game.level.getEntitiesById(linked));
             for (Entity target : targets) {
                 if (target == entity || main.fixtures.ids.of(target) != 0) continue;
-                if (target instanceof Light || target instanceof DynamicLight || target instanceof ParticleEmitter) {
+                // Lights and repeating emitters come as their state (ECHO_LIGHT); a one-shot burst only this way.
+                if (target instanceof ParticleEmitter && !((ParticleEmitter) target).particlesRepeat) {
                     target.onTrigger(entity, value);
                     switched++;
                 }
@@ -255,7 +308,36 @@ final class Echoes extends Feature {
         fired++;
         lights += switched;
         Main.log("echoes: " + Ids.describe(entity) + " of the host's went off here" + (sound == null || sound.isEmpty() ? "" : ", sound " + sound)
-                + (message == null || message.isEmpty() ? "" : ", message shown") + (switched == 0 ? "" : ", " + switched + " light(s) or emitter(s) switched"));
+                + (message == null || message.isEmpty() ? "" : ", message shown") + (switched == 0 ? "" : ", " + switched + " one-shot emitter(s) set off"));
+    }
+
+    /** The host's linked light (or repeating emitter) at this place is now on or off: this game's own matches it. */
+    private void lightHere(Game game, byte kind, float x, float y, float z, boolean on) {
+        if (Float.isNaN(x + y + z)) return;
+        Entity found = null;
+        for (Array<Entity> list : Ids.lists(game.level)) {
+            if (list == null) continue;
+            for (int i = 0; i < list.size && found == null; i++) {
+                Entity entity = list.get(i);
+                if (lightKind(entity) == kind && Math.abs(entity.x - x) < 0.01f && Math.abs(entity.y - y) < 0.01f && Math.abs(entity.z - z) < 0.01f) found = entity;
+            }
+        }
+        if (found == null) {
+            Main.log("echoes: no light of kind " + kind + " at " + Mirror.round(x) + ", " + Mirror.round(y) + " here; left alone");
+            return;
+        }
+        if (isOn(found) == on) return;
+        if (found instanceof Light) {
+            ((Light) found).on = on;
+            // As the game's own switch does: the level's baked light near it is drawn again.
+            if (GameManager.renderer != null) GameManager.renderer.refreshChunksNear(found.x, found.y, ((Light) found).range * 2f);
+        } else if (found instanceof DynamicLight) {
+            ((DynamicLight) found).on = on;
+        } else {
+            ((ParticleEmitter) found).startMode = on ? ParticleEmitter.StartMode.IMMEDIATELY : ParticleEmitter.StartMode.DELAYED;
+        }
+        lights++;
+        Main.log("echoes: " + found.getClass().getSimpleName() + " \"" + found.id + "\" at " + Mirror.round(x) + ", " + Mirror.round(y) + " switched " + (on ? "on" : "off") + " here, as on the host");
     }
 
     private void moverHere(Game game, Mover mover, boolean start, boolean back) {
@@ -383,6 +465,6 @@ final class Echoes extends Feature {
 
     String summary() {
         return fired + " trigger(s) gone off, " + moverEvents + " mover start(s)/stop(s), " + sounds + " trap click(s)"
-                + (main.hosting() ? "" : ", " + lights + " light(s)/emitter(s) switched");
+                + ", " + lights + " light(s) switched";
     }
 }

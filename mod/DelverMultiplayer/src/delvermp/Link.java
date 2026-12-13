@@ -71,13 +71,14 @@ abstract class Link {
     static final byte FIX_MANIFEST = 80, FIX_REPORT = 81, FIX_SPAWN = 82, FIX_GONE = 83, FIX_STATE = 84, FIX_ASK = 85,
             FIX_USE = 86, FIX_HIT = 87, FIX_USED = 88;
     /**
-     * 89 to 91: Echoes, host to joiner (from 0.3.5): what the host's level did that the joiner's game holds
+     * 89 to 92: Echoes, host to joiner (from 0.3.5): what the host's level did that the joiner's game holds
      * back and so would never see or hear. FIRED, a numbered button or trigger went off (its sound, its
-     * message, and the lights and particle emitters it switches); MOVER, a numbered mover started or stopped
-     * (its sounds); SOUND, a sound of the level's own at a place (a trap clicking). A game that does not know
-     * these takes no notice.
+     * message, and the one-shot particle emitters it sets off); MOVER, a numbered mover started or stopped
+     * (its sounds); SOUND, a sound of the level's own at a place (a trap clicking); LIGHT, a linked light or
+     * repeating particle emitter is now on or off (whatever switched it). A game that does not know these
+     * takes no notice.
      */
-    static final byte ECHO_FIRED = 89, ECHO_MOVER = 90, ECHO_SOUND = 91;
+    static final byte ECHO_FIRED = 89, ECHO_MOVER = 90, ECHO_SOUND = 91, ECHO_LIGHT = 92;
     /**
      * 112 to 119: the co-op run and who is in it (Session). HELLO, joiner to host: who is asking to join.
      * WELCOME and REFUSE, the host's answer (with the joiner's character if the run has one). CHARACTER,

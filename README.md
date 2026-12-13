@@ -68,10 +68,12 @@ The rules it is being built towards are in [RULES.md](RULES.md).
   teleport trap (stepped on, or set off by a trigger) sends the joiner where the game sends whoever stands
   on it, with the game's own flash.
 - The joiner hears and sees what the host's level does: a button or trigger going off makes its sound and
-  shows its message in both games, and the lights and particle emitters it is linked to switch in both; a
-  mover makes its start, running and stop sounds; a trap clicks before it goes off.
-- The host's monsters show their status effects in the joiner's game: burning, poisoned, paralysed, slowed
-  (the game's white look) and invisible, as the host's game has them.
+  shows its message in both games; a linked light switches in both, whatever switched it (a button, a
+  trigger, a door, a breakable or a mover), and so do linked particle emitters; a mover makes its start,
+  running and stop sounds; a trap clicks before it goes off.
+- The host's monsters show their status effects in the joiner's game: burning (with the game's flame on
+  the monster), poisoned, paralysed, slowed (the game's white look) and invisible, as the host's game has
+  them.
 - No menu stops the world while two games are connected: not the pause menu, the map, a level-up, a
   message or the options, in either game. Alone, the game stops under them; together the host's world goes
   on, and so does the joiner's game, as it already does under the game's character screen. A player with a
@@ -96,15 +98,13 @@ The rules it is being built towards are in [RULES.md](RULES.md).
   hitting (an arrow striking a wall) plays only in its own game; a burst or an explosion makes its sound in
   both. The joiner's explosions don't set off the host's potions lying near them (in the joiner's game such
   a potion stays whole, as it does in the host's).
-- A monster's status effect is shown on the joiner's copy without the game's flame sprite that sits on a
-  burning monster (the burning bursts of flame and their sound are shown); the speed, shield, drunk and
-  slowed-time effects show nothing on a monster in either game. A status effect is sent as its kind and how
-  long it lasts: one with numbers of its own (a stronger poison, say) is the game's ordinary one of that kind
-  in the joiner's game.
-- A door or a breakable that sets off a light when it opens or breaks, and a mover that does when it starts
-  or stops, switch it only on the host (lights switched by buttons and triggers switch in both). A sound
-  the game makes for a door, spikes or a breakable already played in both games; other sounds of the host's
-  level (a monster's footsteps aside) may still play only on the host.
+- The speed, shield, drunk and slowed-time effects show nothing on a monster in either game. A status effect
+  put on the joiner is sent as its kind and how long it lasts: one with numbers of its own (a stronger
+  poison, say) is the game's ordinary one of that kind in the joiner's game.
+- A particle emitter that bursts once and is set off by a door, a breakable or a mover bursts only on the
+  host (one set off by a button or trigger bursts in both; one that keeps going switches in both, whatever
+  set it off). A sound the game makes for a door, spikes or a breakable already played in both games; other
+  sounds of the host's level (a monster's footsteps aside) may still play only on the host.
 - The other player is drawn as the monster they chose, whatever they carry. They show their back while they
   look away from you (that monster's back from the back sheets, front or back settled as for a monster);
   knocked down, they lie as the game draws it. A partner on 0.3.2 or before sends no choice and is drawn as
@@ -664,8 +664,15 @@ not (they live outside it); a monster or frame they did not cover keeps the pain
     emitter that bursts once goes back by itself within a frame, so watching its state would miss it.
   - A status effect on a copy would be the joiner's doing to the joiner's game (`Fight` sends it to the host)
     and would change the damage the joiner's hits do (a shield halves it). The effects are carried by an
-    actor of the game's own kind that stands where the copy is, ticked by the mod; the game's flame sprite on
-    a burning monster hangs from whatever carries it and never runs there, so it is not shown.
+    actor of the game's own kind that stands where the copy is, ticked by the mod.
+  - The game's flame on a burning monster is a `Fire` hanging from it, which runs only when the monster does.
+    A burning copy gets a `Fire` of the game's own in the level beside it instead (never saved), moved with
+    the copy, with its timers to burn and to spread held off, so it burns and lights nothing.
+  - Anything can switch a linked light (buttons, triggers, doors opening or closing, breakables breaking,
+    movers at several moments of their own), so the host watches the lights, not what switched them: each
+    light and repeating particle emitter with an id, once a frame, and the joiner's game is sent its state
+    (on or off, not a switch) and finds its own by kind and place. A one-shot emitter goes back by itself
+    within the frame it bursts, so it is still sent with the button or trigger that set it off.
   - A burning monster's flames hit the joiner with fire damage, which can set the joiner's player alight by
     the game's own rule; the joiner then burns the monster touching them, as a burning player does alone, and
     that counts as the joiner's hit (seen in a test: "hit SKELETON 1 for 1 ... carrying BURNING" with no swing).
@@ -682,7 +689,11 @@ not (they live outside it); a monster or frame they did not cover keeps the pain
     game's flash (and its record of being teleported), and the host's game then showed the joiner there.
   - The test gate (`gate`, `press`): the button's sound and the linked light (switched off, then on again at
     the second press) in both games; the gate's start sound, its running sound and its stop sound in the
-    joiner's game, and on the way back the running sound only (it has no return sounds).
+    joiner's game, and on the way back the running sound only (it has no return sounds). Again with the
+    lights sent as their state, and a second light the gate switches when it stops: both switched off in the
+    joiner's game as on the host.
+  - A burning skeleton four tiles from the joiner: the game's flame on it in the joiner's game (a picture,
+    `test\flame-on-joiner.png`), and nothing hurt by it there.
   - The stairs, down and revive test, the fight test (the joiner's kill counted for the joiner) and the loot
     test (both games agreeing on the 63 items of the last level) passed again; the decoy saves were unchanged.
   - Not tested: a teleport trap set off by a trigger (`TriggeredTrap`); paralysed, poisoned and invisible

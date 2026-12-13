@@ -32,7 +32,8 @@ import com.interrupt.dungeoneer.tiles.Tile;
  *   gate            host: in the first dungeon level, put a button (ButtonModel) and the gate it raises
  *                   (a Mover) in the test's flat run, four and five tiles along from where the host stands;
  *                   the button and gate get sounds of the game's (so Echoes has some to play), and in each game a
- *                   light (DynamicLight, not saved) above the gate is linked to the button, as a level's can be
+ *                   light (DynamicLight, not saved) above the gate is linked to the button, as a level's can be,
+ *                   and a second, higher one to the gate itself (switched each time the gate stops)
  *   press=T[:T]     at each time, stand in front of the button and press Use (the level's own button if
  *                   it has one and there is no test gate)
  *   smash=T[:T]     at each time, stand at this game's crate (host: the first breakable by number with
@@ -47,7 +48,7 @@ import com.interrupt.dungeoneer.tiles.Tile;
  */
 final class FixturesTest {
     static final boolean ON = System.getenv("DELVERMP_TEST") != null;
-    private static final String GATE_ID = "delvermp-test-gate";
+    private static final String GATE_ID = "delvermp-test-gate", LAMP_ID = "delvermp-test-lamp";
 
     private final Fixtures fixtures;
     private final float[] openAt = times("opendoor"), pressAt = times("press"), smashAt = times("smash");
@@ -230,6 +231,7 @@ final class FixturesTest {
         setString(gateMover, "startSound", "trap_activate.mp3");
         setString(gateMover, "endSound", "trap_tele.mp3");
         setString(gateMover, "movingSound", "torch.mp3");
+        gateMover.triggersIdWhenDone = LAMP_ID;
         level.SpawnEntity(gateMover);
         placeLight(level, gateMover);
         Main.log("fixtures test: put a button at " + lever.x + ", " + lever.y + " and the gate it raises at " + gateMover.x + ", " + gateMover.y);
@@ -334,7 +336,7 @@ final class FixturesTest {
         if (logClock >= 2f) {
             logClock = 0f;
             Main.log("fixtures test t=" + Math.round(clock) + ": host's door " + show(hostDoor) + "; joiner's door " + show(joinDoor) + "; button "
-                    + show(button) + "; gate " + show(gateMover) + (light == null ? "" : ", light " + (light.on ? "on" : "off")) + (plate == 0 ? "" : "; plate " + show(plate)) + "; host's crate " + show(hostCrate) + "; joiner's crate " + show(joinCrate)
+                    + show(button) + "; gate " + show(gateMover) + (light == null ? "" : ", light " + (light.on ? "on" : "off") + ", lamp " + (lamp.on ? "on" : "off")) + (plate == 0 ? "" : "; plate " + show(plate)) + "; host's crate " + show(hostCrate) + "; joiner's crate " + show(joinCrate)
                     + (host ? "; uses done for the other player " + fixtures.usesDone + ", hits " + fixtures.hitsDone
                     : "; uses sent " + fixtures.usesSent + ", hits sent " + fixtures.hitsSent) + "; keys " + game.player.keys);
         }
@@ -351,7 +353,7 @@ final class FixturesTest {
     }
 
     /** A light a tile above the gate, linked to the button as the gate is. Each game puts its own. */
-    private DynamicLight light;
+    private DynamicLight light, lamp;
 
     private void placeLight(Level level, Entity gate) {
         if (light != null && level.non_collidable_entities.contains(light, true)) return;
@@ -359,7 +361,11 @@ final class FixturesTest {
         light.id = GATE_ID;
         light.persists = false;
         level.SpawnNonCollidingEntity(light);
-        Main.log("fixtures test: put a light linked to the button above the gate, on " + light.on);
+        lamp = new DynamicLight(gate.x, gate.y, gate.z + 1.5f, new Vector3(0.2f, 0.5f, 1f));
+        lamp.id = LAMP_ID;
+        lamp.persists = false;
+        level.SpawnNonCollidingEntity(lamp);
+        Main.log("fixtures test: put a light linked to the button above the gate, and a lamp linked to the gate above that, both on");
     }
 
     private void findGate() {

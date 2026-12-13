@@ -74,8 +74,7 @@ trusts what the other sends. Play with people you trust.
 
 KNOWN LIMITS
 
-A burning monster's flame sprite shows only in the host's game. A partner on an older version of the mod
-is drawn as a thief. Monsters' back views come with the mod for the game's own art; with a texture
+A partner on an older version of the mod is drawn as a thief. Monsters' back views come with the mod for the game's own art; with a texture
 mod they are worked out from its art, so some look rough.
 
 UNINSTALLING

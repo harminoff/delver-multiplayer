@@ -12,9 +12,11 @@ For each upload, add a heading here and write the change notes for Steam in `wor
 - What the host's world does to the joiner now happens in the joiner's game: a monster's knockback, the push
   of an explosion, a status effect an explosion puts on them (slowed, poisoned, ...), and a teleport trap,
   which now reacts to the joiner and sends them where the game sends whoever stands on it.
-- The joiner sees the host's monsters burning, poisoned, paralysed, slowed or invisible.
-- The joiner hears and sees what the host's level does: a button's or trigger's sound and message, the lights
-  and particle emitters it switches, a mover's start, running and stop sounds, and a trap's click.
+- The joiner sees the host's monsters burning (with the game's flame on them), poisoned, paralysed, slowed or
+  invisible.
+- The joiner hears and sees what the host's level does: a button's or trigger's sound and message, a mover's
+  start, running and stop sounds, a trap's click, and the level's linked lights and particle emitters
+  switching, whatever switched them (a button, a trigger, a door, a breakable or a mover).
 - Still protocol 4: plays with 0.3.0 to 0.3.4 (a partner on 0.3.4 or before shows and hears none of the new
   things, and its player is not pushed, afflicted or teleported by the host's world).
 

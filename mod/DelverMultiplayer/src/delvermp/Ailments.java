@@ -6,6 +6,7 @@ import com.badlogic.gdx.utils.IntIntMap;
 import com.badlogic.gdx.utils.IntMap;
 import com.interrupt.dungeoneer.entities.Actor;
 import com.interrupt.dungeoneer.entities.Entity;
+import com.interrupt.dungeoneer.entities.Fire;
 import com.interrupt.dungeoneer.entities.Monster;
 import com.interrupt.dungeoneer.entities.items.Weapon;
 import com.interrupt.dungeoneer.game.Game;
@@ -30,6 +31,11 @@ import java.util.Map;
  * the game draws their flames, bubbles and stars at the copy and plays their sounds. A carrier takes no
  * damage. What an effect changes on the one carrying it that the copy must show, the copy is given: the
  * slow effect's shader, and invisibility.
+ *
+ * A burning monster also has the game's flame on it: a Fire that hangs from the monster and runs only when
+ * the monster does, which a copy never does. A burning copy gets a Fire of the game's own beside it instead,
+ * in the level (never saved), kept where the copy is, with its timers to burn and to spread held off: it
+ * flickers, lights and crackles as the game's does, and hurts and sets alight nothing.
  */
 final class Ailments {
     private static final float ALL_EVERY = 1f;
@@ -50,13 +56,15 @@ final class Ailments {
     // Joiner
     private final IntIntMap masks = new IntIntMap();
     private final Map<Entity, Shown> shown = new IdentityHashMap<Entity, Shown>();
-    int listsTaken, begun;
+    int listsTaken, begun, flames;
 
     private static final class Shown {
         final Carrier carrier = new Carrier();
         final IntMap<StatusEffect> effects = new IntMap<StatusEffect>();
         String shaderWas;
         boolean invisibleWas;
+        /** The flame shown on a burning copy, or null. */
+        Fire flame;
     }
 
     /** Stands where a copy is and carries the effects shown on it. Never in a level, never saved. */
@@ -231,7 +239,44 @@ final class Ailments {
             }
             copy.shader = shader;
             ((Monster) copy).invisible = (mask & bit(StatusEffect.StatusEffectType.INVISIBLE)) != 0 || s.invisibleWas;
+            flame(s, copy, (mask & bit(StatusEffect.StatusEffectType.BURNING)) != 0, game);
         }
+    }
+
+    /** The game's flame beside a burning copy, as BurningEffect hangs one on the monster it burns. */
+    private void flame(Shown s, Entity copy, boolean burning, Game game) {
+        if (!burning) {
+            putOut(s);
+            return;
+        }
+        if (s.flame == null || !s.flame.isActive) {
+            Fire fire = new Fire();
+            fire.persists = false;
+            fire.playAnimation();
+            s.flame = fire;
+            place(fire, copy);
+            game.level.SpawnNonCollidingEntity(fire);
+            flames++;
+            Main.log("ailments: the game's flame shown on " + ((Monster) copy).name + " " + mirror.ids.of(copy) + " (it hurts nothing here)");
+        }
+        place(s.flame, copy);
+    }
+
+    private static void place(Fire fire, Entity copy) {
+        fire.x = copy.x;
+        fire.y = copy.y;
+        fire.z = copy.z + 0.125f;   // where BurningEffect puts it on the one burning
+        fire.xa = fire.ya = fire.za = 0f;
+        // Never burns or spreads, and never burns out while the host says the monster burns.
+        fire.hurtTimer = Float.MAX_VALUE;
+        fire.spreadTimer = Float.MAX_VALUE;
+        fire.lifeTime = 1000000f;
+        fire.lifeTimeTimer = 0f;
+    }
+
+    private static void putOut(Shown s) {
+        if (s.flame != null) s.flame.isActive = false;   // the game's loop takes it away
+        s.flame = null;
     }
 
     private static void end(Entity copy, Shown s) {
@@ -239,6 +284,7 @@ final class Ailments {
         s.effects.clear();
         copy.shader = s.shaderWas;
         if (copy instanceof Monster) ((Monster) copy).invisible = s.invisibleWas;
+        putOut(s);
     }
 
     private void endAll() {
@@ -247,6 +293,6 @@ final class Ailments {
     }
 
     String summary() {
-        return listsSent > 0 ? listsSent + " effect list(s) sent" : listsTaken + " effect list(s) taken, " + begun + " effect(s) shown, " + shown.size() + " monster(s) showing some now";
+        return listsSent > 0 ? listsSent + " effect list(s) sent" : listsTaken + " effect list(s) taken, " + begun + " effect(s) shown, " + flames + " flame(s), " + shown.size() + " monster(s) showing some now";
     }
 }
