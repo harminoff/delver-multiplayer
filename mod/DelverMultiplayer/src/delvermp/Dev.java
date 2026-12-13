@@ -326,7 +326,7 @@ final class Dev {
     }
 
     private void pressHostOrJoin(String where) {
-        if (host) {
+        if (host && !has("menu")) {   // a host given menu steps hosts through the menu (its waiting room)
             Main.log("test helper: pressing " + (has("newrun") ? "Shift+F9" : "F9") + " " + where);
             press(Input.Keys.F9, has("newrun"));
         } else if (join && !has("menu")) {   // a joiner given menu steps joins through the menu

@@ -164,7 +164,8 @@ copies the mod into the game's `mods` folder. `-InstallTo <folder>` installs int
 The main menu and the pause menu each have a **Multiplayer** button. It opens a window, made of the game's
 own menu parts, with everything the keys below do and what used to be set in text files:
 
-- **Host a co-op run** (or **Continue the co-op run** when one is saved, with **Host a new run** beside it).
+- **Host a co-op run** (or **Continue the co-op run** when one is saved, with **Host a new run** beside it)
+  opens your **waiting room** (below). No game starts until you press Start.
 - **Join a Steam friend** opens a list of your Steam friends who are hosting a co-op run right now, each
   with a Join button (a friend whose party is full, or who has another version of the mod, is listed
   without one). The list looks again every few seconds and has a Refresh button; without Steam it says so.
@@ -173,6 +174,22 @@ own menu parts, with everything the keys below do and what used to be set in tex
 - **End the session** (host) or **Leave** (joiner), once a session is on.
 - **Your player**: your name (when Steam does not give one), the figure your partner sees you as, with its
   picture, and whether names are shown over heads.
+
+**The waiting room.** It shows the run you are about to play (a new one or the saved one), both players
+with the figure each is drawn as, and whether the joiner is ready. A friend who joins you (from their list,
+from your invite or by address) arrives here first, and their window opens on the room by itself. The joiner
+ticks **Ready**, or presses **Leave the room**. The host has:
+
+- **Start the run**: starts the run for both games at once (once the joiner is ready; alone, at any time).
+- **Invite a Steam friend**: your online Steam friends, six at a time, each with an Invite button. Steam
+  shows them a message with a button to join; it is sent only when you press it.
+- **Remove** the player in the room: they are told, and cannot come back into this room.
+- **Close the room**: the player in it is told, and nothing is started.
+
+Back closes the window and leaves the room open; the Multiplayer button shows it again. A run already being
+hosted (F9, or started from the room) still takes a joiner at any time, straight into the game, as before.
+A joiner with 0.3.4 or older is told that the host is in a waiting room and to update, or to join once the
+run has started.
 
 A line in the window, and at the foot of the main menu, says where multiplayer stands ("Connecting...",
 "Hosting: waiting for a player", why a join failed). The keys still work as shortcuts:
@@ -209,9 +226,9 @@ the test joiner does) keeps its settings in a file named after it: `multiplayer-
 
 - **Over Steam.** With Steam running, F9 also opens a Steam lobby for the run. A Steam friend presses F10
   to find and join it: no addresses, no port forwarding. If several friends are hosting, F10 joins the
-  newest and names the others; F11 then F10 tries the next. The host can also invite a friend from
-  Steam itself once the lobby is up (Shift+Tab for Steam's overlay, then the friends list); accepting that
-  invite, or Join Game on the host in Steam's friends list, joins too. The mod has no invite key of its own.
+  newest and names the others; F11 then F10 tries the next. The host can invite a friend from the waiting
+  room, or from Steam itself once the lobby is up (Shift+Tab for Steam's overlay, then the friends list);
+  accepting that invite, or Join Game on the host in Steam's friends list, joins too.
 - **By address.** If `multiplayer-join.txt` beside `delver.jar` has an address on its first line (`host` or
   `host:port`), F10 connects there by socket in place of Steam. The host always listens on port 47800 as
   well, for LAN play or a forwarded port.
@@ -281,7 +298,7 @@ Each feature's own test options are listed at the top of its test class:
 | `FixturesTest` | `opendoor=T`, `watchdoor=T`, `gate` (with sounds and a linked light), `lock`, `key=T`, `press=T`, `smash=T`, `plate=T` | `"tough,dungeon,arena,clear,opendoor=6,gate,lock,press=24,smash=30,onward=60,quit=95" "arena,tough,watchdoor=3,opendoor=12:21,key=16,press=17,smash=38,plate=46,quit=90"` |
 | `BacksTest` | `backart=DIR`, `backhash`, `look`, `watch`, `shift=T:D`, `shiftturn=A`, `snap=DIR` | `"tough,dungeon,arena,clear,spawn=SKELETON,spawntoward,look,backart=../backart,snap=../snaps,quit=85" "arena,tough,beside=5,look,shift=28:4,snap=../snaps,quit=78"` |
 | `Dev` (figures) | `figure=NAME` (`_` for a space), `figurekey=T[:S]`, `mainmenu=T`, `tags=on\|off` | `--fresh-coop "tough,dungeon,arena,figure=GOBLIN_WARRIOR,quit=75" "arena,tough,figure=MAGE,figurekey=55,quit=67"` |
-| `MenuTest` | `menu=T:STEP+T:STEP...`: at T seconds do STEP, as a player's clicks would. Steps: `mainmenu`, `open`, `pause`, `close`, `address TEXT`, `name TEXT`, `shot NAME` (a picture in `test\menu`), or the text of a button or tick box (`Host a co-op run`, `Join address`, `Your player`, `Next figure`, `Names over heads`, `Leave`, `Back`) | `tools/run-test.sh host "size=1280:720,menu=4:mainmenu+6:open+8:Host a co-op run,quit=60" 47805` (started by hand: `run-pair.sh` presses the keys; a joiner given `menu=` steps is not sent F10, so `run-pair.sh --steam "steamself,lobby=invisible,quit=66" "steamself,size=1280:720,menu=6:mainmenu+24:open+25:Join a Steam friend+29:shot friends+30:Join friend 1,quit=46"` shows the friends list with the host in it) |
+| `MenuTest` | `menu=T:STEP+T:STEP...`: at T seconds do STEP, as a player's clicks would. Steps: `mainmenu`, `open`, `pause`, `close`, `address TEXT`, `name TEXT`, `shot NAME` (a picture in `test\menu`), or the text of a button or tick box (`Host a co-op run`, `Join address`, `Your player`, `Next figure`, `Names over heads`, `Leave`, `Back`; in the waiting room `Start the run`, `Remove`, `Close the room`, `Invite a Steam friend`, `Ready`, `Leave the room`). A host given menu steps is not sent F9 either. `oldhello` (joiner): say only what 0.3.4 says on joining | `tools/run-test.sh host "size=1280:720,menu=4:mainmenu+6:open+8:Host a co-op run,quit=60" 47805` (started by hand: `run-pair.sh` presses the keys; a joiner given `menu=` steps is not sent F10, so `run-pair.sh --steam "steamself,lobby=invisible,quit=66" "steamself,size=1280:720,menu=6:mainmenu+24:open+25:Join a Steam friend+29:shot friends+30:Join friend 1,quit=46"` shows the friends list with the host in it) |
 | `NameTagTest` | `tagtour=T`, `tagshots=DIR`, `figurecycle=S` | `--fresh-coop "tough,dungeon,arena,size=960:540,tagtour=4,tagshots=../tagshots,quit=150" "arena,tough,spin,figurecycle=4,at=1000:40,quit=145"` |
 | `SaveTest` | `census`, `mark=N:T`, `checkmarks`, `wear=T`, `win=T`, `restart=T`, `guardcheck` | `--fresh-coop "tough,dungeon,arena,clear,loot,census,mark=2:20,quit=185" "arena,tough,loot,census,quit=175"`, then `"census,checkmarks,quit=50" "census,quit=42"` |
 
@@ -333,6 +350,17 @@ main menu inside the game's `OverlayWrapperScreen`, in a game pushed on the over
 has no text field, so the two fields use one made from the skin's font and button art. A choice that starts
 or ends a session closes the menus first and is carried out a frame or two later, from the main menu or the
 game, exactly as the key would do it (`Session.hostKey`, `Session.join`, `Session.stopKey`).
+
+The waiting room is `Session`'s (states `ROOM` for the host, `IN_ROOM` for the joiner), shown by `Menu`. Opening
+it listens and makes the Steam lobby as hosting does, and reads the saved run's records (who is in it, whether
+it has gone below the camp) to let a joiner in by the same rules as a run being played. The joiner's HELLO
+gains two fields at its end (that it knows the room, and its figure), which older hosts never read. Instead of
+WELCOME, a room answers with `Link.ROOM`, and the two games send each other `ROOM` while the room is open (the
+host: its name, figure, the run, whether the joiner is ready and in the run; the joiner: ready, figure). Start
+does what F9 does without ending what the room has (the listening, the lobby, the joiner's connection) and
+sends the joiner WELCOME at that moment, with their character if the run has one, so both games load
+together. Invites use the lobby invite of the game's Steam library, which has no overlay invite dialog; a test
+game never sends one.
 
 The shipped back sheets are in `mod\DelverMultiplayer\backs`, which goes with the mod into the test copy and
 the Workshop upload: `back_<sheet>.png` for each of the game's sheets `<sheet>.png` (the same size and cells,
@@ -439,7 +467,25 @@ not (they live outside it); a monster or frame they did not cover keeps the pain
     game (that slot was saved once, on leaving, and never again), a win, the host's F11, and going on
     after everyone is down.
 - The Steam library in the game's jar is steamworks4j 1.6.0 (2016): lobbies, the friends list and the
-  older P2P calls, but no overlay invite dialog and no way to tell which friends are playing Delver.
+  older P2P calls, but no overlay invite dialog and no way to tell which friends are playing Delver. It
+  does have `inviteUserToLobby` and the friends' online state, which the waiting room's invite list uses.
+- Tests of the waiting room, 2026-12-13, two games on one PC by socket (Steam off), no exceptions in the
+  final runs:
+  - A new run: the host opened the room, the joiner joined by address and their window opened on the room
+    by itself; the joiner ticked Ready, the host pressed Start, and both games loaded the camp together with
+    the joiner beside the host. Pictures of both windows, before and after Ready.
+  - The saved run: the joiner was known as a player in it ("Your character from this run is kept") and got
+    their character back on Start.
+  - Remove: the joiner was told, and their second try was refused ("removed from this waiting room").
+  - Leave the room, then join again: let in again. Close the room with the joiner in it: they were told.
+  - A joiner saying only what 0.3.4 says (`oldhello`) was refused with the message to update.
+  - The joiner changed figure in the room; the host's room showed the new one.
+  - F9 still hosts at once: the stairs-and-revive test passed. Decoy saves unchanged.
+  - Found while testing: after the joiner left, the host's room read one more message from a player who was
+    gone; the error that followed stopped the host listening. Fixed before the runs above.
+  - Not tested: the invite list and invites (they need Steam and a real friend, and a test game never sends
+    one); joining a room over Steam; opening the room from the pause menu of a game being played; a joiner on
+    a real 0.3.4.
 - A level is 0.8 to 2 MB as the game saves it and about a ninth of that deflated, in a few milliseconds.
   Over packets, large messages are sent deflated, in packets of at most 64 KB.
 - One Steam account cannot test Steam play with itself. A second game on the same account found the first

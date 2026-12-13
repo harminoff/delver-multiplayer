@@ -40,7 +40,8 @@ That line is for Steam's usual folder. If Delver is in another Steam library (sa
 [h2]Playing[/h2]
 The main menu and the pause menu each have a [b]Multiplayer[/b] button. Everything is done from its window:
 [list]
-[*][b]Host a co-op run[/b] starts one with a new character. Once a run is saved it reads [b]Continue the co-op run[/b], and [b]Host a new run[/b] starts afresh: the saved one is moved aside (to save\coop-old-<date>), not deleted.
+[*][b]Host a co-op run[/b] opens your waiting room for a new run. Once a run is saved it reads [b]Continue the co-op run[/b], and [b]Host a new run[/b] starts afresh: the saved one is moved aside (to save\coop-old-<date>), not deleted.
+[*][b]The waiting room:[/b] both of you, with your figures. Invite an online Steam friend from it; your friend ticks [b]Ready[/b], and [b]Start the run[/b] starts it in both games at once. The host can also remove the player or close the room.
 [*][b]Join a Steam friend:[/b] lists your Steam friends who are hosting right now. Press Join beside one.
 [*][b]Join by address:[/b] type the host's address and press Join. It is remembered for next time.
 [*][b]Leave[/b] (joiner) or [b]End the session[/b] (host; the run is saved). Both go back to the main menu.
@@ -48,7 +49,7 @@ The main menu and the pause menu each have a [b]Multiplayer[/b] button. Everythi
 [/list]
 Hosting or joining from inside a single-player game saves and leaves that game first, as Quit does. A line at the top of the window and at the foot of the main menu says what is going on, such as "Connecting..." or why a join failed.
 
-[b]Finding each other:[/b] be Steam friends, both with Steam running. One of you hosts; the other opens Join a Steam friend and picks them: no addresses, no ports. The host can also invite from Steam itself: press Shift+Tab once hosting and use the friends list; accepting the invite joins too. Only your Steam friends can join your run, and you only join a friend's.
+[b]Finding each other:[/b] be Steam friends, both with Steam running. One of you hosts; the other opens Join a Steam friend and picks them: no addresses, no ports. The host can also invite from the waiting room, or from Steam itself (Shift+Tab, the friends list); accepting the invite joins too. Only your Steam friends can join your run, and you only join a friend's.
 
 [b]Without Steam, or on a LAN:[/b] the joiner types the host's address (and [i]:port[/i] if not 47800) into the window and presses Join.
 

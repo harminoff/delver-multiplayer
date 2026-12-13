@@ -34,8 +34,8 @@ PLAYING
 
 The main menu and the pause menu each have a Multiplayer button. Everything is done from its window:
 
-  Host a co-op run       starts a run with a new character; once a run is saved the button reads
-                         Continue the co-op run
+  Host a co-op run       opens your waiting room for a new run; once a run is saved the button
+                         reads Continue the co-op run
   Host a new run         shown beside Continue: starts afresh (the saved run is moved to
                          save\coop-old-<date>, not deleted)
   Join a Steam friend    lists your Steam friends who are hosting right now; press Join beside one
@@ -46,13 +46,17 @@ The main menu and the pause menu each have a Multiplayer button. Everything is d
                          the skeleton), whether names show over heads, and your name (your Steam name
                          when Steam is running)
 
+The waiting room shows both of you and how each looks. The host can invite an online Steam friend from
+it, remove the player in it or close it; the joiner ticks Ready, and the host's Start the run starts the
+run in both games at once. Back leaves the room open.
+
 Hosting or joining from inside a single-player game saves and leaves that game first, as Quit does. A line at
 the top of the window and at the foot of the main menu says what is going on, such as "Connecting..." or why
 a join failed. What you choose is kept in multiplayer-settings.txt in Delver's folder.
 
 To find each other you need to be Steam friends, both with Steam running. One of you hosts; the other opens
-Join a Steam friend and picks them: no addresses, no ports. The host can also invite a friend from Steam
-itself: press Shift+Tab once hosting and use the friends list. Only Steam friends can join each other.
+Join a Steam friend and picks them: no addresses, no ports. The host can also invite a friend from the
+waiting room, or from Steam itself (Shift+Tab, then the friends list). Only Steam friends can join each other.
 
 Without Steam, or on a LAN: type the host's address (and :port if not 47800) into the window and press Join.
 

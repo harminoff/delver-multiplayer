@@ -84,9 +84,12 @@ abstract class Link {
      * WELCOME and REFUSE, the host's answer (with the joiner's character if the run has one). CHARACTER,
      * joiner to host: the joiner's character as the game would save it; SAVED, the host's word that it is
      * kept. BYE, joiner to host: leaving on purpose. END, host to joiner: the session is over, and why.
-     * These are dealt with at once, in menus too, not held until a level is being played.
+     * These are dealt with at once, in menus too, not held until a level is being played. ROOM (from 0.3.5),
+     * both ways while the host's waiting room is open, before any WELCOME: host to joiner, what the room shows
+     * (the host's name and figure, the run, whether the joiner is ready and in the run already); joiner to
+     * host, whether they are ready and their figure. A joiner is sent ROOM only if its HELLO says it knows it.
      */
-    static final byte HELLO = 112, WELCOME = 113, REFUSE = 114, CHARACTER = 115, SAVED = 116, BYE = 117, END = 118;
+    static final byte HELLO = 112, WELCOME = 113, REFUSE = 114, CHARACTER = 115, SAVED = 116, BYE = 117, END = 118, ROOM = 119;
     /**
      * 120 to 127: PacketLink's own packets, never handed to the game as messages. They are the first byte of a
      * packet, not of a message: OPEN starts a connection, DATA carries messages, ALIVE says "still here" when

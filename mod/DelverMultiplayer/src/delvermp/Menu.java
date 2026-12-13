@@ -45,6 +45,11 @@ import java.lang.reflect.Field;
  * them. The main menu's row of buttons is a private field of the game's, read by name; if it cannot be read
  * the button is put on the menu's stage instead, in a corner.
  *
+ * Hosting from the window opens a waiting room first (Session): the window then shows who is in it, how each
+ * looks and whether the joiner is ready, with the host's Start, Remove, Close and an invite list of online
+ * Steam friends, and the joiner's Ready and Leave. A joiner's window opens by itself when they get into a
+ * host's room, on the menu or over their game.
+ *
  * Hosting and joining start from the main menu or a game being played, never from inside another screen, so
  * a choice made in the window closes it first and is carried out a frame or two later (Session.canAct).
  * What the mod has to say meanwhile ("Connecting", a refusal) shows on a line at the foot of the main menu,
@@ -69,6 +74,7 @@ final class Menu {
     private TextField.TextFieldStyle fieldStyle;
     private MenuTest test;
     private boolean testAsked;
+    private Session.State lastState = Session.State.IDLE;
 
     Menu(Main main) {
         this.main = main;
@@ -90,6 +96,9 @@ final class Menu {
         if (test != null) test.frame();
         GameApplication app = GameApplication.instance;
         Screen screen = app == null ? null : app.getScreen();
+        Session.State state = main.session.state();
+        if (state == Session.State.IN_ROOM && lastState != Session.State.IN_ROOM && open == null) showRoom(screen);
+        lastState = state;
         try {
             if (screen instanceof MainMenuScreen) onMainMenu((MainMenuScreen) screen);
             Overlay current = OverlayManager.instance == null ? null : OverlayManager.instance.current();
@@ -109,6 +118,18 @@ final class Menu {
                 main.tell("Not now: wait until the game or the menu is up");
             }
         }
+    }
+
+    /** Opens the window on the waiting room: over the main menu, or over the game being played. */
+    private void showRoom(Screen screen) {
+        if (screen instanceof MainMenuScreen) {
+            GameApplication.SetScreen(new OverlayWrapperScreen(new Window(false)));
+        } else if (Main.playing() != null && OverlayManager.instance != null) {
+            OverlayManager.instance.push(new Window(true));
+        } else {
+            return;
+        }
+        Main.log("menu: opened the window on the waiting room");
     }
 
     // The game's own menus
@@ -179,6 +200,8 @@ final class Menu {
     String line() {
         Session.State state = main.session.state();
         switch (state) {
+            case ROOM: return main.session.guestName() == null ? "Waiting room open" : "Waiting room: " + main.session.guestName() + (main.session.guestReady() ? " is ready" : " is here");
+            case IN_ROOM: return "In " + main.session.roomHost() + "'s waiting room";
             case STARTING_HOST: return "Starting the co-op run...";
             case STARTING_JOIN: return "Joining...";
             case CONNECTING:
@@ -277,8 +300,12 @@ final class Menu {
         private TextField address, name;
         private final Array<Actor> pressable = new Array<Actor>();
         /** The second page: the player's own name and looks. The third: Steam friends who are hosting. */
-        private boolean playerPage, friendsPage;
-        private String friendsShown = "";
+        private boolean playerPage, friendsPage, invitePage;
+        private String friendsShown = "", roomShown = "";
+        /** The invite page: online friends when it was opened, which of them were invited, the page of them shown. */
+        private java.util.List<Steam.Friend> online = new java.util.ArrayList<Steam.Friend>();
+        private final java.util.Set<Long> invited = new java.util.HashSet<Long>();
+        private int invitePart;
         private float lookClock;
 
         Window(boolean inGame) {
@@ -318,6 +345,7 @@ final class Menu {
                 makeLayout();
             }
             if (status != null) status.setText(statusText());
+            if (stageTable != null && main.session.inRoom() && !playerPage && !invitePage && !roomShown.equals(main.session.roomNow())) makeLayout();
             if (friendsPage && stageTable != null) {
                 lookClock += delta;
                 if (lookClock > 4f) {
@@ -392,7 +420,9 @@ final class Menu {
             address = null;
             name = null;
             Table content = new Table();
-            Label header = label(playerPage ? "Your player" : friendsPage && shown == Session.State.IDLE ? "Steam friends hosting" : "Multiplayer");
+            boolean room = shown == Session.State.ROOM || shown == Session.State.IN_ROOM;
+            if (!room) invitePage = false;
+            Label header = label(playerPage ? "Your player" : invitePage ? "Invite a Steam friend" : room ? "Waiting room" : friendsPage && shown == Session.State.IDLE ? "Steam friends hosting" : "Multiplayer");
             header.setAlignment(1);
             content.add(header).colspan(3).width(210f).padBottom(2f);
             content.row();
@@ -404,6 +434,15 @@ final class Menu {
             if (friendsPage && shown == Session.State.IDLE) {
                 status = null;
                 friendsPage(content);
+                return content;
+            }
+            if (invitePage) {
+                status = null;
+                invitePage(content);
+                return content;
+            }
+            if (room) {
+                roomPage(content);
                 return content;
             }
             friendsPage = false;
@@ -420,12 +459,8 @@ final class Menu {
                 content.add(add(content, saved ? "Continue the co-op run" : "Host a co-op run", new Runnable() {
                     @Override
                     public void run() {
-                        choose(new Runnable() {
-                            @Override
-                            public void run() {
-                                session.hostKey(false);
-                            }
-                        });
+                        keep();
+                        session.openRoom(false);
                     }
                 })).colspan(3).fillX().padBottom(1f);
                 content.row();
@@ -433,12 +468,8 @@ final class Menu {
                     content.add(add(content, "Host a new run", new Runnable() {
                         @Override
                         public void run() {
-                            choose(new Runnable() {
-                                @Override
-                                public void run() {
-                                    session.hostKey(true);
-                                }
-                            });
+                            keep();
+                            session.openRoom(true);
                         }
                     })).colspan(3).fillX().padBottom(1f);
                     content.row();
@@ -587,6 +618,225 @@ final class Menu {
                     public void run() {
                         lookClock = 0f;
                         main.steam.look();
+                    }
+                })).align(16);
+            }
+            content.add(foot).colspan(3).fillX().padTop(8f);
+        }
+
+        /** One player in the room: how they look, their name, and a word on them. */
+        private void playerRow(Table content, String figure, String name, String note, boolean lit) {
+            TextureRegion picture = Figure.picture(figure);
+            if (picture != null) content.add(new Image(new TextureRegionDrawable(picture))).size(20f).padRight(4f).padTop(2f);
+            else content.add().size(20f).padRight(4f);
+            String shownName = name.length() > 20 ? name.substring(0, 19) + "..." : name;
+            content.add(label(shownName)).align(8).expandX().padTop(2f);
+            Label word = label(note);
+            word.setColor(lit ? new Color(0.5f, 0.9f, 0.4f, 1f) : new Color(0.6f, 0.6f, 0.6f, 1f));
+            content.add(word).align(16).padTop(2f);
+            content.row();
+        }
+
+        /** The waiting room: who is in it, and what each player can do there. */
+        private void roomPage(Table content) {
+            final Session session = main.session;
+            roomShown = session.roomNow();
+            boolean host = shown == Session.State.ROOM;
+            String guest = session.guestName();
+            String said;
+            if (host) said = guest == null ? "Waiting for a friend to join" : session.guestReady() ? guest + " is ready" : guest + " is here, not ready yet";
+            else said = session.myReady() ? "Waiting for " + session.roomHost() + " to start" : "Tick Ready when you are";
+            status = null;
+            Label top = label(said);
+            top.setAlignment(1);
+            top.setWrap(true);
+            top.setColor(0.93f, 0.79f, 0.19f, 1f);
+            content.add(top).colspan(3).width(210f).padBottom(2f);
+            content.row();
+            Label run = label(session.roomRunText());
+            run.setAlignment(1);
+            run.setColor(0.7f, 0.7f, 0.7f, 1f);
+            content.add(run).colspan(3).width(210f).padBottom(4f);
+            content.row();
+            if (host) {
+                playerRow(content, Main.myFigure(), Identity.name(), "host", true);
+                if (guest == null) playerRow(content, Figure.DEFAULT, "(a free place)", "", false);
+                else playerRow(content, session.guestFigure(), guest, session.guestReady() ? "ready" : "not ready", session.guestReady());
+            } else {
+                playerRow(content, session.roomHostFigure(), session.roomHost(), "host", true);
+                playerRow(content, Main.myFigure(), Identity.name(), session.myReady() ? "ready" : "not ready", session.myReady());
+            }
+            if (host && guest != null && session.guestReturning()) {
+                Label back = label(guest + " has a character in this run");
+                back.setColor(0.7f, 0.7f, 0.7f, 1f);
+                content.add(back).colspan(3).padTop(2f);
+                content.row();
+            } else if (!host && session.roomReturning()) {
+                Label back = label("Your character from this run is kept");
+                back.setColor(0.7f, 0.7f, 0.7f, 1f);
+                content.add(back).colspan(3).padTop(2f);
+                content.row();
+            }
+            if (host) {
+                TextButton start = add(content, "Start the run", new Runnable() {
+                    @Override
+                    public void run() {
+                        if (session.guestName() != null && !session.guestReady()) {
+                            say(session.guestName() + " is not ready yet");
+                            return;
+                        }
+                        choose(new Runnable() {
+                            @Override
+                            public void run() {
+                                session.startRoom();
+                            }
+                        });
+                    }
+                });
+                content.add(start).colspan(3).fillX().padTop(6f).padBottom(1f);
+                content.row();
+                if (guest != null) {
+                    TextButton remove = add(content, "Remove " + (guest.length() > 16 ? guest.substring(0, 15) + "..." : guest), new Runnable() {
+                        @Override
+                        public void run() {
+                            session.removeGuest();
+                        }
+                    });
+                    remove.setName("Remove");
+                    content.add(remove).colspan(3).fillX().padBottom(1f);
+                    content.row();
+                } else if (main.steam.ready()) {
+                    content.add(add(content, "Invite a Steam friend", new Runnable() {
+                        @Override
+                        public void run() {
+                            invitePage = true;
+                            invitePart = 0;
+                            online = main.steam.onlineFriends();
+                            makeLayout();
+                        }
+                    })).colspan(3).fillX().padBottom(1f);
+                    content.row();
+                } else {
+                    Label off = label("Steam is off: a friend can join by your address");
+                    off.setColor(0.6f, 0.6f, 0.6f, 1f);
+                    off.setWrap(true);
+                    off.setAlignment(1);
+                    content.add(off).colspan(3).width(210f).padBottom(2f);
+                    content.row();
+                }
+                content.add(add(content, "Close the room", new Runnable() {
+                    @Override
+                    public void run() {
+                        session.closeRoom();
+                    }
+                })).colspan(3).fillX().padBottom(1f);
+                content.row();
+            } else {
+                final CheckBox ready = new CheckBox(" Ready", UiSkin.getSkin());
+                ready.setChecked(session.myReady());
+                ready.addListener(new ClickListener() {
+                    @Override
+                    public void clicked(InputEvent event, float x, float y) {
+                        session.setReady(ready.isChecked());
+                    }
+                });
+                ready.setName("Ready");
+                pressable.add(ready);
+                buttonOrder.add(ready);
+                content.add(ready).colspan(3).padTop(6f).padBottom(2f);
+                content.row();
+                content.add(add(content, "Leave the room", new Runnable() {
+                    @Override
+                    public void run() {
+                        session.stopKey();
+                    }
+                })).colspan(3).fillX().padBottom(1f);
+                content.row();
+            }
+            Table foot = new Table();
+            foot.add(add(content, "Back", new Runnable() {
+                @Override
+                public void run() {
+                    close();
+                }
+            })).align(8).expandX();
+            foot.add(add(content, "Your player", new Runnable() {
+                @Override
+                public void run() {
+                    keep();
+                    playerPage = true;
+                    makeLayout();
+                }
+            })).align(16);
+            content.add(foot).colspan(3).fillX().padTop(8f);
+        }
+
+        /** The host's online Steam friends, six at a time, each with a button that sends them Steam's invite. */
+        private void invitePage(Table content) {
+            final Steam steam = main.steam;
+            if (!steam.ready()) {
+                content.add(label("Steam is not running.")).colspan(3).padTop(6f);
+                content.row();
+            } else if (!steam.canInvite()) {
+                content.add(label("The Steam lobby is not ready yet.")).colspan(3).padTop(6f);
+                content.row();
+            } else if (online.isEmpty()) {
+                content.add(label("None of your Steam friends is online.")).colspan(3).padTop(6f);
+                content.row();
+            } else {
+                int from = invitePart * 6;
+                if (from >= online.size()) from = invitePart = 0;
+                for (int i = from; i < Math.min(from + 6, online.size()); i++) {
+                    final Steam.Friend friend = online.get(i);
+                    final String who = friend.name.isEmpty() ? "A friend" : friend.name.length() > 20 ? friend.name.substring(0, 19) + "..." : friend.name;
+                    boolean sent = invited.contains(friend.id);
+                    TextButton invite = add(content, sent ? who + ": invited" : "Invite " + who, new Runnable() {
+                        @Override
+                        public void run() {
+                            if (invited.contains(friend.id)) return;
+                            if (steam.invite(friend.id)) {
+                                invited.add(friend.id);
+                                say("Invited " + who + ": Steam shows them a message to join");
+                            } else {
+                                say(Dev.on() ? "Not sent: a test game never invites anyone" : "Steam did not send the invite");
+                            }
+                            makeLayout();
+                        }
+                    });
+                    invite.setName("Invite friend " + (i + 1));
+                    content.add(invite).colspan(3).fillX().padTop(2f);
+                    content.row();
+                }
+                Label note = label("Steam shows them a message with a button to join.");
+                note.setColor(0.6f, 0.6f, 0.6f, 1f);
+                note.setWrap(true);
+                note.setAlignment(1);
+                content.add(note).colspan(3).width(210f).padTop(4f);
+                content.row();
+            }
+            Table foot = new Table();
+            foot.add(add(content, "Back", new Runnable() {
+                @Override
+                public void run() {
+                    invitePage = false;
+                    makeLayout();
+                }
+            })).align(8).expandX();
+            if (online.size() > 6) {
+                foot.add(add(content, "More", new Runnable() {
+                    @Override
+                    public void run() {
+                        invitePart++;
+                        makeLayout();
+                    }
+                })).padRight(4f);
+            }
+            if (steam.ready()) {
+                foot.add(add(content, "Refresh", new Runnable() {
+                    @Override
+                    public void run() {
+                        online = steam.onlineFriends();
+                        makeLayout();
                     }
                 })).align(16);
             }

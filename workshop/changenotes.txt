@@ -1,10 +1,11 @@
 [b]0.3.5[/b]
 
 [list]
+[*]A waiting room: hosting opens a room first, where you both see who is in and how each looks. Invite an online Steam friend from it; they tick Ready, and Start the run starts it in both games at once. The host can also remove the player or close the room.
 [*]Menus no longer freeze the world for both of you. While you play together, neither game stops when one of you opens the pause menu, the map, a level-up or the options: the monsters keep coming. Alone, the menus pause the game as before.
 [*]The joiner now feels the host's world: monsters knock you back, explosions push you, slow or poison you, and teleport traps work for you too.
 [*]The joiner sees monsters burning, poisoned, paralysed, slowed or invisible, as the host does.
 [*]The joiner hears the level: buttons and triggers make their sounds and show their messages, gates and platforms rumble, traps click, and the level's lights go on and off for both of you, whatever switched them.
 [/list]
 
-Works with 0.3.0 to 0.3.4: you can play together while one of you is still on an older one (the joiner then misses the new things above).
+Works with 0.3.0 to 0.3.4: you can play together while one of you is still on an older one (the joiner then misses the new things above, and joins once the run has started, not in the waiting room).
