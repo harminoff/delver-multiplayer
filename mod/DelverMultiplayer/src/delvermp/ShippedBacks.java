@@ -119,7 +119,7 @@ final class ShippedBacks {
         }
         for (int i = 0; i < lines.length; i++) {
             String text = lines[i].trim();
-            if (i == 0 && text.startsWith("﻿")) text = text.substring(1).trim();
+            if (i == 0 && text.startsWith("\uFEFF")) text = text.substring(1).trim();
             if (text.isEmpty() || text.startsWith("#")) continue;
             String[] parts = text.split("\\s+");
             try {
