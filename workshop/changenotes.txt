@@ -1,11 +1,7 @@
-[b]0.3.4[/b]
+[b]0.3.5[/b]
 
 [list]
-[*]You now see what flies: monsters' arrows and spells, your partner's arrows, spells and thrown items, and bombs and thrown potions, with the explosions they end in.
-[*]The joiner's arrows that miss are no longer lost: they land in the shared dungeon for either of you to pick up.
-[*]Fixed: for the joiner, a potion lying in a blast could go off again and again, hurting the monsters beside it.
-[*]The way out of the dungeon waits for both of you, like stairs, and the orb counts whoever carries it. You leave together, and each of you sees the ending.
-[*]When either of you picks up the orb, the escape begins for both.
+[*]Menus no longer freeze the world for both of you. While you play together, neither game stops when one of you opens the pause menu, the map, a level-up or the options: the monsters keep coming. Alone, the menus pause the game as before.
 [/list]
 
-Works with 0.3.0 to 0.3.3: you can play together while one of you is still on an older one. A partner on an older one doesn't see things in flight.
+Works with 0.3.0 to 0.3.4: you can play together while one of you is still on an older one.

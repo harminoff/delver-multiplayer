@@ -271,7 +271,7 @@ final class Dev {
             Player me = game.player;
             Main.log("me " + me.x + ", " + me.y + ", " + me.z + " in " + game.level.levelName
                     + (other == null ? "; other player not shown" : "; other player shown at " + other[0] + ", " + other[1] + ", " + other[2])
-                    + "; health " + me.hp);
+                    + "; health " + me.hp + "; " + menuState() + ", game clock " + Math.round(game.time) + " (counts only while the game runs)");
             if (spawned != null && other != null) {
                 Main.log("skeleton at " + spawned.x + ", " + spawned.y + (spawned.isAlive() ? "" : " (dead)") + (spawned.alerted ? ", alerted" : ", not alerted")
                         + ", " + away(spawned, other[0], other[1]) + " from the other player, " + away(spawned, me.x, me.y) + " from me; "
@@ -376,6 +376,14 @@ final class Dev {
     private static void setKey(int key, boolean down) {
         GameInput input = GameApplication.instance == null ? null : GameApplication.instance.input;
         if (input != null && key > 0 && key < input.keysDown.length) input.keysDown[key] = down;
+    }
+
+    /** For the report: the menu on top, and whether it stops the game (GameScreen skips the game's tick then). */
+    private static String menuState() {
+        com.interrupt.dungeoneer.overlays.OverlayManager overlays = com.interrupt.dungeoneer.overlays.OverlayManager.instance;
+        com.interrupt.dungeoneer.overlays.Overlay current = overlays == null ? null : overlays.current();
+        if (current == null) return "no menu";
+        return "menu " + current.getClass().getSimpleName() + (current.pausesGame ? " (stops the game)" : " (the game goes on)");
     }
 
     /** The game's ending level (the warp a win makes), which no stairs lead on from. */

@@ -109,8 +109,11 @@ public final class Main implements Runnable {
     final Flight flight = new Flight();
     /** Monsters seen from behind, in the co-op game (whether or not anyone has joined yet). */
     final Backs backs = new Backs(this);
+    /** Menus that stop the game alone don't while connected. */
+    final Menus menus = new Menus();
     /** Each piece of shared play; see Feature. New ones go on this list, one a line. */
     private final Feature[] features = {
+        menus,   // first: the others ask whether a menu stops the game
         monsters,
         mirror,
         new CoopTest(),

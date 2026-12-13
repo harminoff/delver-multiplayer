@@ -19,7 +19,8 @@ import java.io.File;
  *                           tried again each frame for five seconds, then given up with a line in the log.
  *
  * Steps: "mainmenu" (leave the splash screen for the main menu), "open" (press the Multiplayer button of the
- * main menu or of the pause menu, whichever is up), "pause" (open the game's pause menu), "address TEXT" and
+ * main menu or of the pause menu, whichever is up), "pause" (open the game's pause menu), "close" (close the
+ * menu on top, as Escape does), "address TEXT" and
  * "name TEXT" (type into that field), "shot NAME" (a picture of the screen, ../menu/NAME.png), and anything
  * else is the text of a button or tick box of the window to press, e.g. "Host a co-op run", "Join address".
  */
@@ -75,6 +76,12 @@ final class MenuTest {
         if (what.equals("pause")) {
             if (Main.playing() == null || OverlayManager.instance == null) return false;
             OverlayManager.instance.push(new PauseOverlay());
+            return true;
+        }
+        if (what.equals("close")) {
+            // As Escape in a menu does: the top one goes.
+            if (OverlayManager.instance == null || OverlayManager.instance.current() == null) return false;
+            OverlayManager.instance.pop();
             return true;
         }
         if (what.startsWith("address ")) return menu.type("address", what.substring(8).trim());

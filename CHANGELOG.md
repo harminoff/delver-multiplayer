@@ -3,6 +3,14 @@
 The first `## ` heading is the version `tools\package-workshop.ps1` puts in the Workshop item's `version.txt`.
 For each upload, add a heading here and write the change notes for Steam in `workshop\changenotes.txt`.
 
+## 0.3.5 (2026-12-13)
+
+- Menus no longer stop the world for both players. The host's pause menu (or map, level-up, options) froze the
+  monsters, doors and traps for the joiner too; now, while you play together, neither game stops for a menu.
+  A player with a menu open stands still and can be hurt, as in any game played together. Alone, menus stop
+  the game as before.
+- Still protocol 4: plays with 0.3.0 to 0.3.4.
+
 ## 0.3.4 (2026-12-13)
 
 - Both players see what flies: monsters' arrows and spells, each other's arrows, spells and thrown items,
