@@ -73,8 +73,9 @@ A new player can join until the party goes below the camp; someone who was in th
 
 PLAY WITH FRIENDS
 
-Code mods are not sandboxed: they run with the same access to your PC as the game. In co-op, each game
-trusts what the other sends. Play with people you trust.
+Code mods are not sandboxed: they run with the same access to your PC as the game. In co-op, what the
+other game sends is loaded only as game things (levels, items, characters), but a partner can still crash
+your game or cheat. Play with people you trust.
 
 KNOWN LIMITS
 

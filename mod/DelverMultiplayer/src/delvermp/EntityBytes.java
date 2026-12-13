@@ -6,7 +6,6 @@ import com.esotericsoftware.kryo.io.Output;
 import com.interrupt.dungeoneer.entities.Entity;
 import com.interrupt.dungeoneer.game.Level;
 import com.interrupt.dungeoneer.serializers.KryoSerializer;
-import com.interrupt.dungeoneer.serializers.v2.LevelSerializer;
 
 /**
  * One entity as bytes and back, the way the game saves it in a level: the game's own Kryo, with its own
@@ -17,18 +16,11 @@ import com.interrupt.dungeoneer.serializers.v2.LevelSerializer;
  * Call only on the game's thread.
  */
 final class EntityBytes {
-    private static Kryo kryo;
-
     private EntityBytes() {
     }
 
     private static Kryo kryo() throws Exception {
-        if (kryo == null) {
-            java.lang.reflect.Field field = LevelSerializer.class.getDeclaredField("kryo");
-            field.setAccessible(true);
-            kryo = (Kryo) field.get(null);
-        }
-        return kryo;
+        return SafeLoad.kryo();
     }
 
     /** The entity with its class, or null if it could not be written. */
@@ -45,16 +37,22 @@ final class EntityBytes {
         }
     }
 
-    /** What write made, or null if it could not be read or is not an entity. */
-    static Entity read(byte[] bytes) {
-        synchronized (KryoSerializer.class) {
-            try {
-                Object read = kryo().readClassAndObject(new Input(bytes));
-                return read instanceof Entity ? (Entity) read : null;
-            } catch (Throwable problem) {
-                Main.log("could not read an entity of " + bytes.length + " bytes: " + problem);
-                return null;
-            }
+    /**
+     * What write made, or null if it could not be read or is not an entity. These bytes come from the other
+     * game, so they are read through SafeLoad's gate: only the kinds of thing an entity can hold are made.
+     */
+    static Entity read(final byte[] bytes) {
+        try {
+            Object read = SafeLoad.withGate(new SafeLoad.Read<Object>() {
+                @Override
+                public Object read(Kryo kryo) {
+                    return kryo.readClassAndObject(new Input(bytes));
+                }
+            });
+            return read instanceof Entity ? (Entity) read : null;
+        } catch (Throwable problem) {
+            Main.log("could not read an entity of " + bytes.length + " bytes: " + problem);
+            return null;
         }
     }
 

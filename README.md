@@ -123,14 +123,18 @@ The rules it is being built towards are in [RULES.md](RULES.md).
   the menu before the joiner has finished, the joiner goes back to the menu without the game's win screen.
 - The joiner's character is kept the moment the host receives it, but the host's levels are saved only at a
   level change or on leaving. If the host's game crashes, an item the joiner took since then exists twice.
-- Each game loads what the other sends (levels, items, characters) with the game's own loaders, which were
-  not written to be safe against a hostile sender. Play with people you trust.
+- What the other game sends (levels, items, monsters, characters) is loaded only as the kinds of things a
+  level, an item or a character holds (`SafeLoad`): the other game cannot make yours build anything else.
+  But a hostile or broken partner can still make your game use a lot of memory or stop (a level that says
+  it holds a huge list), and can cheat: their own character, and the items they drop into the host's
+  level, are theirs to make up.
 - Two players only.
 - Joining through Steam has not yet been played between two PCs. One Steam account cannot be both players,
   so on this PC only lobby creation and the stand-in for Steam's packets could be tested (see "Found along
   the way").
-- A stranger who finds the public lobby can enter it and hold the second place until they leave. The host
-  never connects to them.
+- Only Steam friends can join each other, and the friends list shows only friends' runs. (A stranger who
+  enters a host's Steam lobby no longer takes the second place: the lobby has room for eight, and who plays
+  is the mod's to say.)
 
 ## Getting it (Steam Workshop)
 
@@ -301,6 +305,7 @@ Each feature's own test options are listed at the top of its test class:
 | `MenuTest` | `menu=T:STEP+T:STEP...`: at T seconds do STEP, as a player's clicks would. Steps: `mainmenu`, `open`, `pause`, `close`, `address TEXT`, `name TEXT`, `shot NAME` (a picture in `test\menu`), or the text of a button or tick box (`Host a co-op run`, `Join address`, `Your player`, `Next figure`, `Names over heads`, `Leave`, `Back`; in the waiting room `Start the run`, `Remove`, `Close the room`, `Invite a Steam friend`, `Ready`, `Leave the room`). A host given menu steps is not sent F9 either. `oldhello` (joiner): say only what 0.3.4 says on joining | `tools/run-test.sh host "size=1280:720,menu=4:mainmenu+6:open+8:Host a co-op run,quit=60" 47805` (started by hand: `run-pair.sh` presses the keys; a joiner given `menu=` steps is not sent F10, so `run-pair.sh --steam "steamself,lobby=invisible,quit=66" "steamself,size=1280:720,menu=6:mainmenu+24:open+25:Join a Steam friend+29:shot friends+30:Join friend 1,quit=46"` shows the friends list with the host in it) |
 | `NameTagTest` | `tagtour=T`, `tagshots=DIR`, `figurecycle=S` | `--fresh-coop "tough,dungeon,arena,size=960:540,tagtour=4,tagshots=../tagshots,quit=150" "arena,tough,spin,figurecycle=4,at=1000:40,quit=145"` |
 | `SaveTest` | `census`, `mark=N:T`, `checkmarks`, `wear=T`, `win=T`, `restart=T`, `guardcheck` | `--fresh-coop "tough,dungeon,arena,clear,loot,census,mark=2:20,quit=185" "arena,tough,loot,census,quit=175"`, then `"census,checkmarks,quit=50" "census,quit=42"` |
+| `SafeLoadTest`, `Dev` | `gatecheck` (check the gate on a sword, a `java.util.Date`, this player's character and the same with an item said to be a date); `garbage=T:N` (at T, once connected, send N pairs of broken messages: a short monster state and a level of noise) | `--solo --fresh-coop "tough,gatecheck,quit=30" x`; `--fresh-coop "tough,dungeon,arena,garbage=30:3,quit=55" "arena,tough,quit=50"` |
 
 The joiner's log has a "mirror check" line comparing where it draws each monster with where the host has
 it.
@@ -338,7 +343,8 @@ play is a new `Feature` on the list in `Main`, with message types from a range o
 | `Backs` (with `ShippedBacks` and `BackPainter`; not on the list: `Main` calls it every frame of the co-op game, joined or not) | monsters seen from behind: a back sheet for each monster sheet (the shipped one, else painted), which way each monster faces, front or back in each game |
 
 Shared helpers: `Use` (the player's Use press, seen and taken before the game acts on it), `Ids` (numbers
-both games know a level's entities by), `EntityBytes` (one entity as the game would save it), `Settings`
+both games know a level's entities by), `EntityBytes` (one entity as the game would save it), `SafeLoad`
+(the gate on every class named in what the other game sends; below), `Settings`
 (the player's own settings file) and `MenuLine` (a line of text for the player, on the main menu as well as
 in a game).
 
@@ -361,6 +367,22 @@ does what F9 does without ending what the room has (the listening, the lobby, th
 sends the joiner WELCOME at that moment, with their character if the run has one, so both games load
 together. Invites use the lobby invite of the game's Steam library, which has no overlay invite dialog; a test
 game never sends one.
+
+`SafeLoad` is how a game takes what the other sends. The game's loaders (its Kryo for levels and entities,
+its JSON for a character) make whatever class the bytes name, with that class's own constructor, before
+anything else looks at it: fine for the game's own files, not for bytes from another game. So each class
+named passes a gate: the game's own (`com.interrupt`), libGDX's maths, `Color` and the top-level collections
+of `com.badlogic.gdx.utils`, a short list of Java's own (boxed numbers, `String`, the plain collections), and
+another installed mod's class only if it is a kind of the game's `Entity`; nothing else. For Kryo the gate is
+a class loader set on the game's Kryo for the time of one read, under the game's own Kryo lock (this Kryo
+finds a class named in the bytes with `Class.forName` through its class loader; registered classes go by
+number, and classes met before in the game's own files are kept and not looked up again). A level is read in
+the current format only: the game falls back to the old format's reader, a second Kryo the gate does not
+watch. A character's JSON is first parsed as plain JSON, which makes nothing, and every `class` in it
+checked; the joiner checks the character the host welcomes it with before writing it into its scratch
+save, since the game reads that save with its own loader, ungated. `Main` deals with each message on its
+own: one that cannot be read is dropped with a line in the log (before, it stayed in the mail and failed
+every frame until the mod gave up on everything), and 50 in a minute close the connection.
 
 The shipped back sheets are in `mod\DelverMultiplayer\backs`, which goes with the mod into the test copy and
 the Workshop upload: `back_<sheet>.png` for each of the game's sheets `<sheet>.png` (the same size and cells,
@@ -466,6 +488,23 @@ not (they live outside it); a monster or frame they did not cover keeps the pain
   - From the agent's own runs, not repeated on the combined mod: F9 and F10 from inside a single-player
     game (that slot was saved once, on leaving, and never again), a win, the host's F11, and going on
     after everyone is down.
+- Tests of what each game takes from the other, 2026-12-13, two games on one PC, no exceptions but the
+  ones the tests cause:
+  - The gate on normal play: the loot test's whole script (items both ways, a level change; both games
+    agree on 68 items, 15 given, 0 refused) and the stairs, revive and fight tests. Every class named by
+    name in what came over was one of the game's own (items, spells, drawables, tiles, triggers, doors and
+    the like); nothing was refused.
+  - The gate on what does not belong (`gatecheck`): a sword went through; a `java.util.Date` written as an
+    entity was refused; this player's own character went through; the same character with one item said to
+    be a `java.util.Date` was refused before the game's reader saw it.
+  - Broken messages (`garbage`): three short monster states and three levels of noise sent to the joiner.
+    Each was dropped with a line in the log ("could not be read"; the level: "it could not be read"), and
+    both games went on to the end.
+  - The waiting room again, by socket: room, Ready, Start, both in the camp.
+  - Not tested: a class from another installed mod (none was installed); 50 unreadable messages closing
+    the connection (every message type the mod reads checks its own length, so none could be made to fail
+    there: that check is a backstop); a sender that makes the game use huge memory (not guarded against);
+    Steam lobbies with a stranger in them.
 - The Steam library in the game's jar is steamworks4j 1.6.0 (2016): lobbies, the friends list and the
   older P2P calls, but no overlay invite dialog and no way to tell which friends are playing Delver. It
   does have `inviteUserToLobby` and the friends' online state, which the waiting room's invite list uses.

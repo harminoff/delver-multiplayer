@@ -816,7 +816,7 @@ final class Session {
             DataInputStream in = new DataInputStream(new ByteArrayInputStream(body));
             roomHost = Identity.cleanName(in.readUTF());
             roomHostFigure = shownAs(in.readUTF());
-            roomRunText = in.readUTF();
+            roomRunText = in.readUTF().replaceAll("\\p{Cntrl}", " ").trim();
             if (roomRunText.length() > 60) roomRunText = roomRunText.substring(0, 60);
             int flags = in.readByte();
             roomReturning = (flags & 2) != 0;
@@ -970,6 +970,15 @@ final class Session {
         if (current != null && current.getSaveSlot() == CoopSave.SCRATCH_SLOT && GameApplication.instance.getScreen() == GameApplication.instance.mainScreen) {
             // Never happens (a session always leaves its scratch game), but the scratch game would save over what is made below.
             main.tell("Leave this game first");
+            asking.close();
+            asking = null;
+            state = State.IDLE;
+            main.leave();
+            return;
+        }
+        if (character != null && Characters.read(character) == null) {
+            // Written into the scratch save, it would be read by the game's own loader, which has no gate.
+            main.tell("The host sent a character this game cannot read safely; not joining");
             asking.close();
             asking = null;
             state = State.IDLE;
@@ -1208,8 +1217,10 @@ final class Session {
         return text.getBytes(Characters.UTF8);
     }
 
+    /** A line of text the other game sent, to show: printable characters only, and not too long. */
     private static String readText(byte[] body) {
-        return new String(body, Characters.UTF8);
+        String text = new String(body, 0, Math.min(body.length, 600), Characters.UTF8).replaceAll("\\p{Cntrl}", " ").trim();
+        return text.length() > 200 ? text.substring(0, 200) + "..." : text;
     }
 
     private static void send(Link link, byte type, String text) {

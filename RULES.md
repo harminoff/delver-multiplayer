@@ -90,8 +90,13 @@ game does, not at the camp.
   Both carry the same messages.
 - Over Steam the host connects only to a Steam friend who is a member of its lobby. The joiner joins only a
   friend's lobby and talks only to its owner. Anything from anyone else is dropped unread.
-- The lobby holds two players. It can't be joined while the party is full, and is closed when the host's
-  session ends.
+- The lobby has room for eight, so someone who enters it and never plays keeps no one out; who plays is the
+  mod's to say (two players). It is marked full, and can't be joined, while the party is full, and is closed
+  when the host's session ends.
+- What the other game sends is loaded only as game things: every class named in a level, an entity or a
+  character must be the game's own, one of a few of libGDX's and Java's plain ones, or another installed
+  mod's kind of entity. A message that can't be read is dropped on its own; many in a minute close the
+  connection.
 - A player is gone when Steam says the connection failed, 3 seconds after they leave the lobby, or after 30
   seconds with nothing from them. Their character stays in the run as last kept.
 - Over Steam a player is their SteamID, named by their Steam name.

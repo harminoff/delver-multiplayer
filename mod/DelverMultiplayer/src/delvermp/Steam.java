@@ -26,8 +26,11 @@ import java.util.concurrent.ConcurrentLinkedQueue;
  * beside it) and runs Steam's callbacks every frame; this class waits until Steam is up, then makes its own
  * interfaces. Without Steam the mod works as before, by socket.
  *
- * Hosting: while a co-op run is hosted, it has a lobby: public (a search finds it), two members at most, its data
- * saying it is this mod's ("mod" = "delvermp"), the protocol, the host's Steam name and SteamID. It is marked not
+ * Hosting: while a co-op run is hosted, it has a lobby: public (a search finds it), with room for more members
+ * than the party (LOBBY_ROOM), so that someone who enters it and never plays cannot keep a friend out: who plays
+ * is the mod's to say (Session), not the lobby's. Its data says it is this mod's ("mod" = "delvermp"), the
+ * protocol, the host's Steam name and SteamID, and whether the party is full ("full", from 0.3.5; for an older
+ * host the member count says it). It is marked not
  * joinable while the party is full, and left when the session ends (Main.leave), which the host's game leaving
  * the run and the game closing both come to.
  *
@@ -41,7 +44,9 @@ import java.util.concurrent.ConcurrentLinkedQueue;
  */
 final class Steam {
     private static final String MOD_KEY = "mod", MOD = "delvermp", PROTOCOL_KEY = "protocol", HOST_KEY = "host", OWNER_KEY = "owner",
-            SINCE_KEY = "since";
+            SINCE_KEY = "since", FULL_KEY = "full";
+    /** Members a hosted lobby has room for: more than the party, so a stranger sitting in it keeps no one out. */
+    private static final int LOBBY_ROOM = 8;
     /** A member who left the lobby counts as gone this long after, so their last packets are read first. */
     private static final long LEFT_GRACE = 3000;
     private static final long SEARCH_TIMEOUT = 20000, ENTER_TIMEOUT = 20000, REQUEST_PATIENCE = 15000, CREATE_TIMEOUT = 20000;
@@ -282,8 +287,8 @@ final class Steam {
         hostClock = PacketLink.now();
         partyFull = false;
         SteamMatchmaking.LobbyType type = lobbyType();
-        matchmaking.createLobby(type, 2);
-        Main.log("asked Steam for a lobby for two (type " + type + ")");
+        matchmaking.createLobby(type, LOBBY_ROOM);
+        Main.log("asked Steam for a lobby (type " + type + ", room for " + LOBBY_ROOM + ")");
     }
 
     private static SteamMatchmaking.LobbyType lobbyType() {
@@ -312,7 +317,8 @@ final class Steam {
                 & matchmaking.setLobbyData(lobby, PROTOCOL_KEY, String.valueOf(Session.PROTOCOL))
                 & matchmaking.setLobbyData(lobby, HOST_KEY, identityName)
                 & matchmaking.setLobbyData(lobby, OWNER_KEY, String.valueOf(me))
-                & matchmaking.setLobbyData(lobby, SINCE_KEY, String.valueOf(System.currentTimeMillis() / 1000L));
+                & matchmaking.setLobbyData(lobby, SINCE_KEY, String.valueOf(System.currentTimeMillis() / 1000L))
+                & matchmaking.setLobbyData(lobby, FULL_KEY, partyFull ? "1" : "0");
         matchmaking.setLobbyJoinable(lobby, !partyFull);
         Main.log("Steam lobby " + lobby.getNativeHandle() + " made" + (data ? "" : " (some of its data was NOT set)") + ": mod=" + matchmaking.getLobbyData(lobby, MOD_KEY)
                 + " protocol=" + matchmaking.getLobbyData(lobby, PROTOCOL_KEY) + " host=" + matchmaking.getLobbyData(lobby, HOST_KEY) + " owner="
@@ -379,6 +385,7 @@ final class Steam {
         partyFull = full;
         if (hostState == HostState.READY) {
             matchmaking.setLobbyJoinable(hosted, !full);
+            matchmaking.setLobbyData(hosted, FULL_KEY, full ? "1" : "0");
             Main.log("Steam lobby marked " + (full ? "not joinable (the party is full)" : "joinable again"));
         }
     }
@@ -484,6 +491,7 @@ final class Steam {
         long owner, since;
         String name;
         int protocol, members;
+        boolean full;
     }
 
     private void listed(int count) {
@@ -497,7 +505,10 @@ final class Steam {
             found.since = parseLong(matchmaking.getLobbyData(lobby, SINCE_KEY));
             found.protocol = (int) parseLong(matchmaking.getLobbyData(lobby, PROTOCOL_KEY));
             found.members = matchmaking.getNumLobbyMembers(lobby);
-            found.name = nameOf(found.owner);
+            String fullSaid = matchmaking.getLobbyData(lobby, FULL_KEY);
+            // An older host's lobby had room for two: there the member count says it.
+            found.full = fullSaid == null || fullSaid.isEmpty() ? found.members >= 2 : "1".equals(fullSaid);
+            found.name = Identity.cleanName(nameOf(found.owner));
             all.add(found);
         }
         if (Dev.has("steamprobe")) {
@@ -527,7 +538,7 @@ final class Steam {
                 one.owner = found.owner;
                 one.name = found.name;
                 one.sameVersion = found.protocol == Session.PROTOCOL;
-                one.full = found.members >= 2;
+                one.full = found.full;
                 now.add(one);
             }
             hosting = now;
@@ -546,7 +557,7 @@ final class Steam {
         }
         List<Found> good = new ArrayList<Found>();
         for (Found found : friendly) {
-            if (found.protocol == Session.PROTOCOL && found.members < 2) good.add(found);
+            if (found.protocol == Session.PROTOCOL && !found.full) good.add(found);
         }
         if (good.isEmpty()) {
             Found one = friendly.get(0);

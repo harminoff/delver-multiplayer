@@ -58,7 +58,7 @@ Hosting or joining from inside a single-player game saves and leaves that game f
 [b]A new player can join[/b] until the party goes below the camp; someone who was in the run can rejoin at any time and appears beside the host.
 
 [h2]Play with friends[/h2]
-Code mods are not sandboxed: with the code mod loader in, every mod you switch on that has a [i]java[/i] folder runs with the same access to your PC as the game. And in a co-op game each game trusts what the other sends (levels, items, characters, loaded with the game's own loaders). Play with people you trust.
+Code mods are not sandboxed: with the code mod loader in, every mod you switch on that has a [i]java[/i] folder runs with the same access to your PC as the game. In a co-op game, what the other game sends is loaded only as game things (levels, items, characters), but a partner can still crash your game or cheat. Play with people you trust.
 
 [h2]Known limits[/h2]
 [list]

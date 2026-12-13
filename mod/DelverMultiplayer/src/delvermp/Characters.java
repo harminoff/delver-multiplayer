@@ -66,7 +66,13 @@ final class Characters {
     static Player read(byte[] json) {
         if (json == null || json.length < 100 || json.length > LARGEST) return null;
         try {
-            Player player = JsonUtil.fromJson(Player.class, new String(json, UTF8));
+            String text = new String(json, UTF8);
+            String refused = SafeLoad.jsonRefusal(text);
+            if (refused != null) {
+                Main.log("did not read a character of " + json.length + " bytes: it names " + refused + ", which is not taken from another game");
+                return null;
+            }
+            Player player = JsonUtil.fromJson(Player.class, text);
             return player != null && player.maxHp > 0 && player.inventory != null ? player : null;
         } catch (Throwable unreadable) {
             Main.log("could not read a character of " + json.length + " bytes: " + unreadable);
