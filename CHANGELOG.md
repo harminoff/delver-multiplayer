@@ -17,8 +17,13 @@ For each upload, add a heading here and write the change notes for Steam in `wor
 - The joiner hears and sees what the host's level does: a button's or trigger's sound and message, a mover's
   start, running and stop sounds, a trap's click, and the level's linked lights and particle emitters
   switching, whatever switched them (a button, a trigger, a door, a breakable or a mover).
+- A waiting room. Hosting from the Multiplayer window now opens a room before any game starts: both players
+  see who is in it and how each looks, the joiner ticks Ready, and the host starts the run for both games at
+  once. The host can invite an online Steam friend from the room, remove the player in it, or close it. F9
+  still hosts at once, and a run being played still takes a joiner at any time.
 - Still protocol 4: plays with 0.3.0 to 0.3.4 (a partner on 0.3.4 or before shows and hears none of the new
-  things, and its player is not pushed, afflicted or teleported by the host's world).
+  things, and its player is not pushed, afflicted or teleported by the host's world; it cannot enter a
+  waiting room, and is told to update or to join once the run has started).
 
 ## 0.3.4 (2026-12-13)
 

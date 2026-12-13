@@ -321,6 +321,58 @@ final class Steam {
         main.tell("Steam lobby ready: a Steam friend can join with F10, or invite one from Steam (Shift+Tab)");
     }
 
+    /** A Steam friend who is online now, for the waiting room's invite list. */
+    static final class Friend {
+        final long id;
+        final String name;
+
+        Friend(long id, String name) {
+            this.id = id;
+            this.name = name;
+        }
+    }
+
+    /** This player's Steam friends who are online now, by name; empty without Steam. */
+    List<Friend> onlineFriends() {
+        List<Friend> online = new ArrayList<Friend>();
+        if (!ready) return online;
+        int count = friends.getFriendCount(SteamFriends.FriendFlags.Immediate);
+        for (int i = 0; i < count; i++) {
+            SteamID friend = friends.getFriendByIndex(i, SteamFriends.FriendFlags.Immediate);
+            if (friend == null || !friend.isValid()) continue;
+            if (friends.getFriendPersonaState(friend) == SteamFriends.PersonaState.Offline) continue;
+            String name = friends.getFriendPersonaName(friend);
+            online.add(new Friend(friend.getNativeHandle(), name == null ? "" : name));
+        }
+        java.util.Collections.sort(online, new java.util.Comparator<Friend>() {
+            @Override
+            public int compare(Friend a, Friend b) {
+                return a.name.compareToIgnoreCase(b.name);
+            }
+        });
+        return online;
+    }
+
+    /** Whether the hosted lobby is up, so a friend can be invited to it. */
+    boolean canInvite() {
+        return ready && hostState == HostState.READY && hosted != null;
+    }
+
+    /**
+     * Sends a Steam friend an invite to the hosted lobby, which Steam shows them as a message with a button
+     * to join. Only ever on the player's own click; a test game never sends one (Dev).
+     */
+    boolean invite(long friend) {
+        if (!canInvite()) return false;
+        if (Dev.on()) {
+            Main.log("test game: an invite was asked for and NOT sent (test games never invite anyone)");
+            return false;
+        }
+        boolean sent = matchmaking.inviteUserToLobby(hosted, SteamID.createFromNativeHandle(friend));
+        Main.log("invited a Steam friend to the lobby: " + (sent ? "sent" : "Steam said no"));
+        return sent;
+    }
+
     /** The party is full (a joiner is in) or not: the lobby is joinable only when it is not. */
     void partyFull(boolean full) {
         if (partyFull == full) return;
