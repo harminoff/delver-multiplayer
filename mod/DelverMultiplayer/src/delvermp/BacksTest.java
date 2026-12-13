@@ -29,6 +29,8 @@ import java.util.Map;
  *   backhash     log, for every sheet handled, "backs: hash SHEET WIDTH HEIGHT CRC" in the format of the
  *                shipped backs' backs.txt (ShippedBacks), to check that list against the game's art
  *   look         keep this player turned to the nearest monster, living or dying
+ *   watch        keep this player turned to the other player (to see their front and back; with snap, pictures
+ *                are taken while the other player is shown, monster or not)
  *   shift=T:D    T seconds after this game first had both players in a dungeon level, stand D tiles further
  *                from the other player (towards them if D is negative), along the line between them or up
  *                to 60 degrees off it, as far as the floor goes (put, not walked)
@@ -48,7 +50,7 @@ final class BacksTest {
     private final Main main;
     private final Backs backs;
     private final String artFolder = Dev.value("backart"), snapFolder = Dev.value("snap");
-    private final boolean look = Dev.has("look");
+    private final boolean look = Dev.has("look"), watch = Dev.has("watch");
     private final float shiftAt, shiftBy;
     private boolean shifted;
     private float clock = -1f, reportClock;
@@ -87,6 +89,7 @@ final class BacksTest {
         Monster nearest = nearest(game.level, me, false);
         Monster watched = look ? nearest(game.level, me, true) : null;
         if (watched != null) me.rot = (float) Math.atan2(watched.x - me.x, watched.y - me.y);
+        if (watch && together && main.standIn() != null) me.rot = (float) Math.atan2(main.otherX() - me.x, main.otherY() - me.y);
 
         if (clock < 0f && together && inDungeon(game.level)) clock = 0f;
         if (clock >= 0f) clock += delta;
@@ -143,7 +146,7 @@ final class BacksTest {
             }
         }
 
-        if (snapFolder != null && nearest != null && snaps < 60) {
+        if (snapFolder != null && (nearest != null || (watch && main.standIn() != null)) && snaps < 60) {
             long now = System.currentTimeMillis() / 3000L;
             if (lastSnap != 0 && now != lastSnap) snap(now * 3L);
             lastSnap = now;

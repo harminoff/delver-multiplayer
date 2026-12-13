@@ -3,6 +3,11 @@
 The first `## ` heading is the version `tools\package-workshop.ps1` puts in the Workshop item's `version.txt`.
 For each upload, add a heading here and write the change notes for Steam in `workshop\changenotes.txt`.
 
+## 0.3.2 (2026-12-12)
+
+- The other player shows their back when they look away from you, and their front when they look your way.
+- Still protocol 4: plays with 0.3.0 and 0.3.1.
+
 ## 0.3.1 (2026-12-12)
 
 - Better monster backs: the mod now ships a back view of every monster, all of its animation frames, made

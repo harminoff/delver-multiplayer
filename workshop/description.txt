@@ -16,7 +16,7 @@ Two-player co-op for Delver: you and a friend in the same dungeon, in the same r
 [*][b]Stairs together:[/b] the floor changes only when you both stand at the same stairs and press Use.
 [*][b]Knocked down, not dead:[/b] at zero health you go down with 16 seconds on the clock (2 less each further time, never under 4). You can crawl. Your partner stands over you and holds Use for 3 seconds, and you're back with a quarter of your health; the clock stops while they do.
 [*][b]Out of time:[/b] you watch your partner until they take the stairs, then you're back beside them on the next floor. When nobody is left standing, the run is over.
-[*][b]A partner who moves, and monsters with backs:[/b] your partner walks, winds up and swings; a monster going for them shows you its back.
+[*][b]A partner who moves, and monsters with backs:[/b] your partner walks, winds up and swings, and shows their back when they look away; a monster going for them shows you its back.
 [*][b]A co-op save of its own,[/b] on the host's PC. Each of you starts the run with a new character; the joiner's character is kept in the host's save, and comes back when they rejoin. You can't hurt each other.
 [/list]
 
@@ -60,7 +60,7 @@ Code mods are not sandboxed: with the code mod loader in, every mod you switch o
 [*]Joining through Steam has been tested on one PC only so far; a first try between two PCs may fail. If it does, send us [i]multiplayer-log.txt[/i] and [i]modloader-log.txt[/i] from Delver's folder.
 [*]Arrows, thrown items and bombs in flight aren't shared until they land (lit bombs not at all). The joiner doesn't see monsters' missiles or their status effects, and doesn't feel knockback.
 [*]A teleport trap moves only the host. Sounds of gates and buttons play only for the host.
-[*]The other player is drawn as a thief, always seen from the front, with no name.
+[*]The other player is drawn as a thief, with no name.
 [*]Monsters' back views come with the mod for the game's own art. With a texture mod they are worked out from its art instead, so some look rough. There are no side views.
 [*]The way out of the dungeon isn't held for the party the way stairs are.
 [*]If the host's game crashes, an item the joiner picked up since the last level change can exist twice.

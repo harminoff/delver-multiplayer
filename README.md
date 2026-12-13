@@ -65,8 +65,9 @@ The rules it is being built towards are in [RULES.md](RULES.md).
   explosion don't reach the joiner, and a teleport trap moves only the host.
 - Sounds of movers and buttons play only on the host. Lights and particle effects that a trigger switches
   are not shown to the joiner.
-- The other player is drawn as the game's thief, always seen from the front, whatever they carry, and has
-  no name.
+- The other player is drawn as the game's thief, whatever they carry, and has no name. They show their back
+  while they look away from you (the thief's back from the back sheets, front or back settled as for a
+  monster); knocked down, they lie as the game draws it.
 - With a texture mod, or any sheet that is not exactly the game's own, the back views are worked out by a
   program, not drawn, and some look it: a zombie's forward-reaching arms read as a hat brim, a skeleton keeps
   its ribs, the animated skull is a blue blob with a pale patch, and a worm keeps its red feelers. A texture
@@ -200,7 +201,7 @@ Each feature's own test options are listed at the top of its test class:
 | `FightTest` | `arm=ITEM`, `fight=T`, `toss=T`, `aim=player`, `reach`, `fightfor=S`, `away=T` | `"tough,dungeon,arena,clear,spawn=SKELETON,quit=80" "arena,tough,arm=Iron sword,fight=6,reach,quit=70"` |
 | `LootTest` | `loot` (a scripted run of pickups, drops, races and a level change, in both games) | `"tough,dungeon,arena,clear,loot,quit=185" "arena,tough,loot,quit=175"` |
 | `FixturesTest` | `opendoor=T`, `watchdoor=T`, `gate`, `lock`, `key=T`, `press=T`, `smash=T`, `plate=T` | `"tough,dungeon,arena,clear,opendoor=6,gate,lock,press=24,smash=30,onward=60,quit=95" "arena,tough,watchdoor=3,opendoor=12:21,key=16,press=17,smash=38,plate=46,quit=90"` |
-| `BacksTest` | `backart=DIR`, `backhash`, `look`, `shift=T:D`, `shiftturn=A`, `snap=DIR` | `"tough,dungeon,arena,clear,spawn=SKELETON,spawntoward,look,backart=../backart,snap=../snaps,quit=85" "arena,tough,beside=5,look,shift=28:4,snap=../snaps,quit=78"` |
+| `BacksTest` | `backart=DIR`, `backhash`, `look`, `watch`, `shift=T:D`, `shiftturn=A`, `snap=DIR` | `"tough,dungeon,arena,clear,spawn=SKELETON,spawntoward,look,backart=../backart,snap=../snaps,quit=85" "arena,tough,beside=5,look,shift=28:4,snap=../snaps,quit=78"` |
 | `SaveTest` | `census`, `mark=N:T`, `checkmarks`, `wear=T`, `win=T`, `restart=T`, `guardcheck` | `--fresh-coop "tough,dungeon,arena,clear,loot,census,mark=2:20,quit=185" "arena,tough,loot,census,quit=175"`, then `"census,checkmarks,quit=50" "census,quit=42"` |
 
 The joiner's log has a "mirror check" line comparing where it draws each monster with where the host has

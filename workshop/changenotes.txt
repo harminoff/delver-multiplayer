@@ -1,8 +1,7 @@
-[b]0.3.1[/b]
+[b]0.3.2[/b]
 
 [list]
-[*]Better monster backs. The mod now comes with a back view of every monster, for every frame of its animations, in place of the rough ones worked out when the game loaded.
-[*]With a texture mod the back views are still worked out from that mod's art, as before.
+[*]Your partner now shows their back when they look away from you.
 [/list]
 
-Works with 0.3.0: you can play together while one of you is still on it.
+Works with 0.3.0 and 0.3.1: you can play together while one of you is still on an older one.

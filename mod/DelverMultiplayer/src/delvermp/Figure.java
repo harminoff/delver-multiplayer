@@ -10,7 +10,8 @@ import java.lang.reflect.Field;
  * How the other player looks in this game: one of the game's own figures, the thief of the dungeon, with the
  * frames the game gives it for standing, walking, attacking and lying on the floor. Nothing is drawn by the
  * mod and no art comes with it: the frames are looked up in the game's own list of monsters (so a mod that
- * redraws the thief redraws the other player), with the base game's frame numbers to fall back on.
+ * redraws the thief redraws the other player), with the base game's frame numbers to fall back on. Seen
+ * from behind (they look away from this game's camera), Backs shows the same frames from its back sheet.
  *
  * The other game says what its player is doing with each position (Main): whether they are winding up an
  * attack, and a count of the attacks they have made, so that none is missed between two positions. Walking

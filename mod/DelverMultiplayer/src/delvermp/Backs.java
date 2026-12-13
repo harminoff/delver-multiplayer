@@ -89,6 +89,9 @@ final class Backs {
     /** The drawables now showing a back sheet, so that they can be given the game's own back. */
     private final IdentityHashMap<DrawableSprite, Sheet> switched = new IdentityHashMap<DrawableSprite, Sheet>();
     private float pruneClock;
+    /** The other player's stand-in (Main's), and which of its views this game shows. */
+    private Entity partner;
+    private Face partnerFace = new Face();
 
     private final BacksTest test;
     /** In a test, every change of view is logged. */
@@ -461,6 +464,7 @@ final class Backs {
                 switched.remove(drawable);
             }
         }
+        viewPartner(cameraX, cameraY, delta);
         pruneClock += delta;
         if (pruneClock > 2f) {
             pruneClock = 0f;
@@ -469,6 +473,53 @@ final class Backs {
                 if (!monster.isActive || !entities.contains(monster, true)) it.remove();
             }
         }
+    }
+
+    /**
+     * The other player, drawn as one of the game's monsters (Figure): from behind while they look away from
+     * this game's camera. Which way they look is what their own game sends with their position; front or
+     * back is settled as for a monster. Knocked down, they lie as the game draws it.
+     */
+    private void viewPartner(float cameraX, float cameraY, float delta) {
+        Entity standIn = main.standIn();
+        if (standIn == null || !(standIn.drawable instanceof DrawableSprite)) {
+            partner = null;
+            return;
+        }
+        DrawableSprite drawable = (DrawableSprite) standIn.drawable;
+        Sheet sheet = sheetShowing(drawable);
+        if (sheet == null) return;
+        if (standIn != partner) {
+            partner = standIn;
+            partnerFace = new Face();
+        }
+        Face face = partnerFace;
+        boolean back = false;
+        if (main.otherDown()) {
+            face.back = false;
+            face.checked = false;
+        } else {
+            // A player's rot is atan2(x, y) of the way they look.
+            double rot = main.otherRot();
+            face.angle = degrees((float) Math.cos(rot), (float) Math.sin(rot));
+            float away = Math.abs(wrap(face.angle - degrees(cameraY - standIn.y, cameraX - standIn.x)));
+            int settled = settle(face, away, delta);
+            back = face.back;
+            if (logChanges && settled != SAME) {
+                Main.log("backs: the other player at " + round(standIn.x) + ", " + round(standIn.y) + (settled == FIRST ? " first seen from the " : " now seen from the ")
+                        + (back ? "back" : "front") + " (looking " + Math.round(face.angle) + ", the camera " + Math.round(away) + " degrees round from that; frame "
+                        + standIn.tex + (settled == FIRST ? "" : ", change " + face.changes) + ")");
+            }
+        }
+        TextureAtlas wanted = back && sheet.back != null ? sheet.back : sheet.front;
+        if (drawable.atlas != wanted) drawable.atlas = wanted;
+        if (wanted == sheet.back) switched.put(drawable, sheet);
+        else switched.remove(drawable);
+    }
+
+    /** Whether this game shows the other player's back now. */
+    boolean showsPartnerBack() {
+        return partner != null && partnerFace.back && partner.drawable instanceof DrawableSprite && switched.containsKey(partner.drawable);
     }
 
     /** The sheet whose front or back the drawable shows now; null if it shows another atlas. */
@@ -529,26 +580,15 @@ final class Backs {
     private boolean decide(Monster monster, Face face, float cameraX, float cameraY, float delta) {
         float toCamera = degrees(cameraY - monster.y, cameraX - monster.x);
         float away = Math.abs(wrap(face.angle - toCamera));
-        if (!face.checked) {
-            // First look: whichever side is nearer.
-            face.checked = true;
-            face.back = away > 90f;
-            face.since = 0f;
+        int settled = settle(face, away, delta);
+        if (settled == FIRST) {
             if (logChanges) {
                 Main.log("backs: " + monster.name + " at " + round(monster.x) + ", " + round(monster.y) + " first seen from the " + (face.back ? "back" : "front")
                         + " (facing " + Math.round(face.angle) + ", the camera " + Math.round(away) + " degrees round from that)");
             }
             return face.back;
         }
-        face.since += delta;
-        boolean was = face.back;
-        if (face.since >= DWELL) {
-            if (!face.back && away >= TO_BACK) face.back = true;
-            else if (face.back && away <= TO_FRONT) face.back = false;
-        }
-        if (face.back != was) {
-            face.since = 0f;
-            face.changes++;
+        if (settled == CHANGED) {
             changes++;
             if (logChanges) {
                 Main.log("backs: " + monster.name + " at " + round(monster.x) + ", " + round(monster.y) + " now shows its " + (face.back ? "back" : "front")
@@ -557,6 +597,29 @@ final class Backs {
             }
         }
         return face.back;
+    }
+
+    private static final int SAME = 0, FIRST = 1, CHANGED = 2;
+
+    /** Front or back for a facing `away` degrees round from the line to the camera; says whether the view is the first or a new one. */
+    private static int settle(Face face, float away, float delta) {
+        if (!face.checked) {
+            // First look: whichever side is nearer.
+            face.checked = true;
+            face.back = away > 90f;
+            face.since = 0f;
+            return FIRST;
+        }
+        face.since += delta;
+        boolean was = face.back;
+        if (face.since >= DWELL) {
+            if (!face.back && away >= TO_BACK) face.back = true;
+            else if (face.back && away <= TO_FRONT) face.back = false;
+        }
+        if (face.back == was) return SAME;
+        face.since = 0f;
+        face.changes++;
+        return CHANGED;
     }
 
     /** Host: the way the monster faces, for the joiner (degrees); its game rotation's way if not worked out yet. */
@@ -577,6 +640,7 @@ final class Backs {
         switched.clear();
         faces.clear();
         facesLevel = null;
+        partner = null;
     }
 
     // Helpers

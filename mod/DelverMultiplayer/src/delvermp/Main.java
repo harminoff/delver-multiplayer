@@ -688,6 +688,11 @@ public final class Main implements Runnable {
         standIn = null;
     }
 
+    /** For Backs: whether the other player is knocked down. */
+    boolean otherDown() {
+        return downed.otherKnocked();
+    }
+
     /** For the dev helper: where the stand-in is drawn, or null when the other player is not shown. */
     float[] standInAt() {
         return standIn == null ? null : new float[] {standIn.x, standIn.y, standIn.z};
