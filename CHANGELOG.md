@@ -9,7 +9,14 @@ For each upload, add a heading here and write the change notes for Steam in `wor
   monsters, doors and traps for the joiner too; now, while you play together, neither game stops for a menu.
   A player with a menu open stands still and can be hurt, as in any game played together. Alone, menus stop
   the game as before.
-- Still protocol 4: plays with 0.3.0 to 0.3.4.
+- What the host's world does to the joiner now happens in the joiner's game: a monster's knockback, the push
+  of an explosion, a status effect an explosion puts on them (slowed, poisoned, ...), and a teleport trap,
+  which now reacts to the joiner and sends them where the game sends whoever stands on it.
+- The joiner sees the host's monsters burning, poisoned, paralysed, slowed or invisible.
+- The joiner hears and sees what the host's level does: a button's or trigger's sound and message, the lights
+  and particle emitters it switches, a mover's start, running and stop sounds, and a trap's click.
+- Still protocol 4: plays with 0.3.0 to 0.3.4 (a partner on 0.3.4 or before shows and hears none of the new
+  things, and its player is not pushed, afflicted or teleported by the host's world).
 
 ## 0.3.4 (2026-12-13)
 

@@ -31,6 +31,11 @@ abstract class Link {
      */
     static final byte MIRROR_HURT = 22, MIRROR_DIED = 23, MIRROR_LOOT = 24;
     /**
+     * 25: AILMENTS, host to joiner (from 0.3.5): the status effects the host's monsters carry (burning,
+     * poisoned, ...), so the joiner's game shows them (Ailments). A game that does not know it shows none.
+     */
+    static final byte MIRROR_AILMENTS = 25;
+    /**
      * 48 to 63: the stairs rule (PartyStairs) and knocked-down players (Downed). DOWNED, each game of its own
      * player: up, knocked down or out, the seconds left and allowed, the knock-downs this run, and whether a
      * revive has stopped the countdown. READY, each game: what its player is at (kind, x, y), then (from 0.3.4)
@@ -40,8 +45,13 @@ abstract class Link {
      * so the joiner is at it (a game that does not know AT takes no notice).
      */
     static final byte READY = 48, GO = 49, RESEND = 50, REVIVING = 51, DOWNED = 52, REVIVE = 53, ALL_DOWN = 54, AT = 55;
-    /** 40 to 47: Monsters. HURT is damage already decided (a monster's arrow or spell, an explosion). */
-    static final byte HURT = 40;
+    /**
+     * 40 to 47: Monsters. HURT is damage already decided (a monster's arrow or spell, an explosion). From
+     * 0.3.6, host to joiner: PUSH, what the host's world did to move the joiner (a monster's knockback, the
+     * push of an explosion); AFFLICT, a status effect put on the joiner (an explosion that slows or poisons);
+     * MOVED, a teleport trap sent the joiner elsewhere. A game that does not know these takes no notice.
+     */
+    static final byte HURT = 40, PUSH = 41, AFFLICT = 42, MOVED = 43;
     /**
      * 96 to 111: Loot, the items lying in the shared level. TAKE is the joiner asking for one, GIVE and
      * REFUSE the host's answer; DROP is an item the joiner put down, PLACED and RETURNED the host's answer.
@@ -60,6 +70,14 @@ abstract class Link {
     /** 80 to 95: Fixtures, the level's doors, buttons, movers, spikes and breakables (the host's in both games). */
     static final byte FIX_MANIFEST = 80, FIX_REPORT = 81, FIX_SPAWN = 82, FIX_GONE = 83, FIX_STATE = 84, FIX_ASK = 85,
             FIX_USE = 86, FIX_HIT = 87, FIX_USED = 88;
+    /**
+     * 89 to 91: Echoes, host to joiner (from 0.3.5): what the host's level did that the joiner's game holds
+     * back and so would never see or hear. FIRED, a numbered button or trigger went off (its sound, its
+     * message, and the lights and particle emitters it switches); MOVER, a numbered mover started or stopped
+     * (its sounds); SOUND, a sound of the level's own at a place (a trap clicking). A game that does not know
+     * these takes no notice.
+     */
+    static final byte ECHO_FIRED = 89, ECHO_MOVER = 90, ECHO_SOUND = 91;
     /**
      * 112 to 119: the co-op run and who is in it (Session). HELLO, joiner to host: who is asking to join.
      * WELCOME and REFUSE, the host's answer (with the joiner's character if the run has one). CHARACTER,

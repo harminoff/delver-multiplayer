@@ -1175,6 +1175,11 @@ final class Fixtures extends Feature {
         return 0;
     }
 
+    /** The count of levels shared this numbering belongs to (the host's; the joiner's once the list has come). */
+    int epoch() {
+        return epoch;
+    }
+
     private static void setHp(Entity entity, int hp) {
         if (entity instanceof Breakable) ((Breakable) entity).hp = hp;
         else if (entity instanceof Door) ((Door) entity).hp = hp;

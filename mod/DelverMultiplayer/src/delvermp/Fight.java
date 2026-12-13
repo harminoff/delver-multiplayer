@@ -206,7 +206,13 @@ final class Fight {
     private static String held() {
         Game game = Game.instance;
         Item item = game == null || game.player == null ? null : game.player.GetHeldItem();
-        return item == null ? "bare hands or a thrown thing" : item.name == null ? item.getClass().getSimpleName() : item.name;
+        if (item == null) return "bare hands or a thrown thing";
+        String name = item.name == null ? item.getClass().getSimpleName() : item.name;
+        if (item instanceof com.interrupt.dungeoneer.entities.items.Weapon) {
+            com.interrupt.dungeoneer.entities.items.Weapon.DamageType type = ((com.interrupt.dungeoneer.entities.items.Weapon) item).getDamageType();
+            if (type != null && type != com.interrupt.dungeoneer.entities.items.Weapon.DamageType.PHYSICAL) name += " (" + type + " damage)";
+        }
+        return name;
     }
 
     /**

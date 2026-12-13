@@ -17,7 +17,10 @@ The rules it is being built towards are in [RULES.md](RULES.md).
 - The host's game runs the monsters. They go for whichever player is nearer, stop at that player's body,
   and their swings, arrows, spells and explosions hit that player. What reaches the joiner is sent to the
   joiner's game: a swing is rolled against the joiner's own armour, and an arrow, spell or explosion lands
-  as the host worked it out.
+  as the host worked it out. So does what the host's world does to move the joiner or put a spell on them:
+  a monster's knockback (only when its swing lands, as the game has it), the push of an explosion, and a
+  status effect an explosion puts on whoever it reaches (slowed, poisoned, ...); the joiner's game does each
+  by the game's own rules.
 - The joiner sees the host's monsters: where they are, their sprite frame, new ones as they appear (sent
   whole, as a save would hold them), and gone when they die on the host. The two games number the level's
   monsters the same way and check that they agree after every level change. The joiner's game runs no
@@ -61,7 +64,14 @@ The rules it is being built towards are in [RULES.md](RULES.md).
 - The level's doors, buttons, Use triggers, movers (gates, platforms, pressure plates, falling floors),
   spikes and breakables are the host's in both games. The joiner's game runs none of them on its own. A
   joiner's Use on a door or button is done by the host's game with the joiner's keys, and a joiner's hit on
-  a crate breaks the host's. The host's plates, touch triggers and spikes react to the joiner.
+  a crate breaks the host's. The host's plates, touch triggers, spikes and traps react to the joiner, and a
+  teleport trap (stepped on, or set off by a trigger) sends the joiner where the game sends whoever stands
+  on it, with the game's own flash.
+- The joiner hears and sees what the host's level does: a button or trigger going off makes its sound and
+  shows its message in both games, and the lights and particle emitters it is linked to switch in both; a
+  mover makes its start, running and stop sounds; a trap clicks before it goes off.
+- The host's monsters show their status effects in the joiner's game: burning, poisoned, paralysed, slowed
+  (the game's white look) and invisible, as the host's game has them.
 - No menu stops the world while two games are connected: not the pause menu, the map, a level-up, a
   message or the options, in either game. Alone, the game stops under them; together the host's world goes
   on, and so does the joiner's game, as it already does under the game's character screen. A player with a
@@ -86,10 +96,15 @@ The rules it is being built towards are in [RULES.md](RULES.md).
   hitting (an arrow striking a wall) plays only in its own game; a burst or an explosion makes its sound in
   both. The joiner's explosions don't set off the host's potions lying near them (in the joiner's game such
   a potion stays whole, as it does in the host's).
-- The joiner sees no status effects on monsters. Knockback and the push of an explosion don't reach the
-  joiner, and a teleport trap moves only the host.
-- Sounds of movers and buttons play only on the host. Lights and particle effects that a trigger switches
-  are not shown to the joiner.
+- A monster's status effect is shown on the joiner's copy without the game's flame sprite that sits on a
+  burning monster (the burning bursts of flame and their sound are shown); the speed, shield, drunk and
+  slowed-time effects show nothing on a monster in either game. A status effect is sent as its kind and how
+  long it lasts: one with numbers of its own (a stronger poison, say) is the game's ordinary one of that kind
+  in the joiner's game.
+- A door or a breakable that sets off a light when it opens or breaks, and a mover that does when it starts
+  or stops, switch it only on the host (lights switched by buttons and triggers switch in both). A sound
+  the game makes for a door, spikes or a breakable already played in both games; other sounds of the host's
+  level (a monster's footsteps aside) may still play only on the host.
 - The other player is drawn as the monster they chose, whatever they carry. They show their back while they
   look away from you (that monster's back from the back sheets, front or back settled as for a monster);
   knocked down, they lie as the game draws it. A partner on 0.3.2 or before sends no choice and is drawn as
@@ -259,11 +274,11 @@ Each feature's own test options are listed at the top of its test class:
 | Class | Options | Example |
 |-------|---------|---------|
 | `MirrorTest` | host `lure=S`, `kill=S`, `onward=S`; joiner `drop=N`, `stray`, `face` | `"tough,dungeon,arena,monster,lure=4,kill=40,onward=55,quit=110" "arena,tough,face,quit=100"` |
-| `HazardTest` | host `clear`, `spawn=NAME`, `spawnby=me`, `spawntoward`, `root`, `blast=N`; joiner `beside=D` | `"tough,dungeon,arena,clear,spawn=ARCHER,root,quit=85" "arena,tough,quit=75"` |
+| `HazardTest` | host `clear`, `spawn=NAME`, `spawnby=me`, `spawntoward`, `root`, `blast=N` with `blasteffect=TYPE`, `ail=TYPE` (with spawn), `teletrap`; joiner `beside=D` | `"tough,dungeon,arena,clear,spawn=ARCHER,root,quit=85" "arena,tough,quit=75"` |
 | `CoopTest` | `stairs=T[:T]`, `upstairs=T[:T]`, `warp=T`, `portal=T`, `firewarp=T`, `down=T[:T]`, `downcount=N`, `revive=T[:T]`, `tease=T[:T]`, `crawl=T[:T]` with `crawlfor=S`, `leave=T`, `coop`, `pausemenu=T[:T]`, host `wayout`, host `layorb=T`, `takeorb=T`, `endgame=T` | `"tough,dungeon,stairs=20:50,down=22,quit=95" "tough,stairs=25,revive=35,quit=88"`; the way out: `"tough,dungeon,wayout,upstairs=10:36:56,layorb=42,endgame=85,quit=125" "tough,upstairs=11:37:57,takeorb=47,endgame=72,quit=135"` |
 | `FightTest` | `arm=ITEM`, `fight=T`, `toss=T`, `aim=player`, `reach`, `fightfor=S`, `away=T`, `potion=TYPE`, host `bait=ITEM` | `"tough,dungeon,arena,clear,spawn=SKELETON,quit=80" "arena,tough,arm=Iron sword,fight=6,reach,quit=70"` |
 | `LootTest` | `loot` (a scripted run of pickups, drops, races and a level change, in both games) | `"tough,dungeon,arena,clear,loot,quit=185" "arena,tough,loot,quit=175"` |
-| `FixturesTest` | `opendoor=T`, `watchdoor=T`, `gate`, `lock`, `key=T`, `press=T`, `smash=T`, `plate=T` | `"tough,dungeon,arena,clear,opendoor=6,gate,lock,press=24,smash=30,onward=60,quit=95" "arena,tough,watchdoor=3,opendoor=12:21,key=16,press=17,smash=38,plate=46,quit=90"` |
+| `FixturesTest` | `opendoor=T`, `watchdoor=T`, `gate` (with sounds and a linked light), `lock`, `key=T`, `press=T`, `smash=T`, `plate=T` | `"tough,dungeon,arena,clear,opendoor=6,gate,lock,press=24,smash=30,onward=60,quit=95" "arena,tough,watchdoor=3,opendoor=12:21,key=16,press=17,smash=38,plate=46,quit=90"` |
 | `BacksTest` | `backart=DIR`, `backhash`, `look`, `watch`, `shift=T:D`, `shiftturn=A`, `snap=DIR` | `"tough,dungeon,arena,clear,spawn=SKELETON,spawntoward,look,backart=../backart,snap=../snaps,quit=85" "arena,tough,beside=5,look,shift=28:4,snap=../snaps,quit=78"` |
 | `Dev` (figures) | `figure=NAME` (`_` for a space), `figurekey=T[:S]`, `mainmenu=T`, `tags=on\|off` | `--fresh-coop "tough,dungeon,arena,figure=GOBLIN_WARRIOR,quit=75" "arena,tough,figure=MAGE,figurekey=55,quit=67"` |
 | `MenuTest` | `menu=T:STEP+T:STEP...`: at T seconds do STEP, as a player's clicks would. Steps: `mainmenu`, `open`, `pause`, `close`, `address TEXT`, `name TEXT`, `shot NAME` (a picture in `test\menu`), or the text of a button or tick box (`Host a co-op run`, `Join address`, `Your player`, `Next figure`, `Names over heads`, `Leave`, `Back`) | `tools/run-test.sh host "size=1280:720,menu=4:mainmenu+6:open+8:Host a co-op run,quit=60" 47805` (started by hand: `run-pair.sh` presses the keys; a joiner given `menu=` steps is not sent F10, so `run-pair.sh --steam "steamself,lobby=invisible,quit=66" "steamself,size=1280:720,menu=6:mainmenu+24:open+25:Join a Steam friend+29:shot friends+30:Join friend 1,quit=46"` shows the friends list with the host in it) |
@@ -292,10 +307,11 @@ play is a new `Feature` on the list in `Main`, with message types from a range o
 
 | Feature | Does |
 |---------|------|
-| `Monsters` (with `RemotePlayer`, `Paths`, `JoinerHash`) | host: monsters and what they shoot deal with both players |
-| `Mirror` (with `Fight`) | joiner: shows the host's monsters, and sends the host what the joiner does to them; whose kill a death was, and the experience for that player |
+| `Monsters` (with `RemotePlayer`, `Paths`, `JoinerHash`) | host: knockback, pushes, status effects and teleport traps on the joiner go to the joiner's game; monsters and what they shoot deal with both players |
+| `Mirror` (with `Fight`, `Ailments`) | joiner: shows the host's monsters and their status effects, and sends the host what the joiner does to them; whose kill a death was, and the experience for that player |
 | `Loot` | the items lying in the level are the host's: pickups, drops, gold |
 | `Fixtures` | doors, buttons, triggers, movers, spikes and breakables are the host's |
+| `Echoes` | joiner: the sounds and messages of the host's buttons, triggers, movers and traps, and the lights and emitters a trigger switches |
 | `PartyStairs` | the stairs rule, the way out of the dungeon and the orb |
 | `Figure` (in `Main`) | how the other player looks: the monster they chose (sent as `Link.FIGURE`), with the game's own frames for standing, walking, winding up, attacking and lying |
 | `NameTag` (in `Main`) | the other player's name over their head: the game's own `Text`, turned to this game's camera every frame |
@@ -628,6 +644,50 @@ not (they live outside it); a monster or frame they did not cover keeps the pain
   - The stairs, down and revive test passed again; the decoy saves were unchanged.
   - Not tested: other menus than the pause menu (the map, a level-up, a message, the Multiplayer window), which
     go through the same flag; a gamepad held during a menu.
+- What the host's world does to the joiner, found while building `Echoes`, `Ailments` and the rest:
+  - A monster's knockback is not a call the mod can catch: the game sets the speed of whoever its swing
+    landed on. The stand-in's speed is read after each monster's turn taken against it, and taken away again.
+    An explosion's push (`applyPhysicsImpulse`) and a status effect (`addStatusEffect`) are calls, which the
+    stand-in writes down. All three go in the same list as the hits, so the joiner's game does them in the
+    order they happened, and it moves its player for a knockback only when the swing before it landed.
+  - The game's trap looks for what stands on it in the level's own list and in the player seat, where the
+    stand-in never is; the stand-in on a trap sets the trap's own flags as the game does for its player. The
+    game's teleport picks where to send things from the trap's own position, so the stand-in is sent with
+    the same pick, and the game moves the trap itself too when it fires (it counts as something standing on
+    it): where the trap was is taken before its turn.
+  - The game's teleport kills whatever stands where it lands. With both players on one trap the joiner would
+    land on the host; the host's health is put back when that happens.
+  - Buttons and triggers go off in their tick, not in a call the mod sees; each has a state that goes from
+    waiting (or triggered) to resetting (or used up) at that moment, which the host watches. A light's and a
+    particle emitter's own reaction to a trigger is to switch (`onTrigger`), so the joiner's game calls it on
+    its own copies, which both games have from the level, rather than being sent a state: a particle
+    emitter that bursts once goes back by itself within a frame, so watching its state would miss it.
+  - A status effect on a copy would be the joiner's doing to the joiner's game (`Fight` sends it to the host)
+    and would change the damage the joiner's hits do (a shield halves it). The effects are carried by an
+    actor of the game's own kind that stands where the copy is, ticked by the mod; the game's flame sprite on
+    a burning monster hangs from whatever carries it and never runs there, so it is not shown.
+  - A burning monster's flames hit the joiner with fire damage, which can set the joiner's player alight by
+    the game's own rule; the joiner then burns the monster touching them, as a burning player does alone, and
+    that counts as the joiner's hit (seen in a test: "hit SKELETON 1 for 1 ... carrying BURNING" with no swing).
+- Tests of what the host's world does to the joiner, 2026-12-13, each a pair of games on one PC, no exceptions
+  in either log:
+  - A skeleton on the joiner: 16 knockbacks sent, 13 done by the joiner's game (the other swings missed on the
+    joiner's armour). A second skeleton set burning by the test: burning shown on the joiner's copy, and on the
+    first skeleton when the fire spread to it on the host; gone when it died.
+  - Explosions of 2 that slow, beside the joiner: each pushed the joiner (0.03), hurt them and put the game's
+    slow effect on them for 350 ticks.
+  - A slowed skeleton: slow shown on the joiner's copy.
+  - A teleport trap put under the joiner: the joiner stepped on it, it clicked in both games, and the host's
+    game sent the joiner from 22.5, 6.5 to 7.5, 49.5; the joiner's game moved its player there with the
+    game's flash (and its record of being teleported), and the host's game then showed the joiner there.
+  - The test gate (`gate`, `press`): the button's sound and the linked light (switched off, then on again at
+    the second press) in both games; the gate's start sound, its running sound and its stop sound in the
+    joiner's game, and on the way back the running sound only (it has no return sounds).
+  - The stairs, down and revive test, the fight test (the joiner's kill counted for the joiner) and the loot
+    test (both games agreeing on the 63 items of the last level) passed again; the decoy saves were unchanged.
+  - Not tested: a teleport trap set off by a trigger (`TriggeredTrap`); paralysed, poisoned and invisible
+    monsters (they go through the same code as burning and slowed); a trigger's message in the joiner's game;
+    a real level's lights linked to a button; both players on one teleport trap; a partner on 0.3.4 or before (from reading the code, they ignore the new messages).
 - Not tested: picking up by mouse click; drops other than the Drop key; spikes and falling floors against
   the joiner; the party going through a warp together; a real keyboard on the co-op keys; a window closed
   by its close button; two PCs with real network delay; how a downed

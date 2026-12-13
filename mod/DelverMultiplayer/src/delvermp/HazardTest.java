@@ -6,10 +6,12 @@ import com.interrupt.dungeoneer.entities.Entity;
 import com.interrupt.dungeoneer.entities.Explosion;
 import com.interrupt.dungeoneer.entities.Monster;
 import com.interrupt.dungeoneer.entities.Player;
+import com.interrupt.dungeoneer.entities.Trap;
 import com.interrupt.dungeoneer.entities.projectiles.Missile;
 import com.interrupt.dungeoneer.entities.projectiles.Projectile;
 import com.interrupt.dungeoneer.game.Game;
 import com.interrupt.dungeoneer.game.Level;
+import com.interrupt.dungeoneer.statuseffects.StatusEffect;
 import com.interrupt.dungeoneer.tiles.Tile;
 
 /**
@@ -27,6 +29,11 @@ import com.interrupt.dungeoneer.tiles.Tile;
  *   root        with spawn: keep the monster where it was put (so an archer keeps shooting from there)
  *   blast=N     (host) every five seconds, an explosion of strength N just beyond the other player, on the
  *               side away from this player (a plain Explosion, not saved)
+ *   blasteffect=TYPE  with blast: the explosion also puts the game's status effect TYPE (SLOW, POISON, ...;
+ *               StatusEffect.StatusEffectType) on whoever it reaches, as some of the game's explosions do
+ *   ail=TYPE    with spawn: put the game's status effect TYPE on the monster for a long while (BURNING, ...)
+ *   teletrap    host: once the other player has stood still in a dungeon level for two seconds, put the
+ *               game's teleport trap (a Trap of type teleport, not sent to the joiner) where they stand
  *   beside=D    joiner: on loading a dungeon level, stand D tiles along from the host (with Dev's arena,
  *               in place of its two)
  *
@@ -51,6 +58,8 @@ final class HazardTest {
     private Monster rooted;
     private float rootX, rootY;
     private final String beside;
+    private final StatusEffect.StatusEffectType blastEffect = effectType("blasteffect"), ail = effectType("ail");
+    private boolean teleTrap = Dev.has("teletrap");
 
     private int lastHp = -1;
     private float clock, still;
@@ -125,6 +134,17 @@ final class HazardTest {
         boolean steady = !Float.isNaN(lastX) && Math.abs(otherX - lastX) < 0.01f && Math.abs(otherY - lastY) < 0.01f;
         still = steady && inDungeon(level) ? still + delta : 0f;
         if (spawn != null && still > 2f && put(level, me, otherX, otherY)) spawn = null;
+        if (teleTrap && still > 2f) {
+            teleTrap = false;
+            Trap trap = new Trap();
+            trap.trapType = Trap.TrapType.teleport;
+            trap.x = otherX;
+            trap.y = otherY;
+            trap.z = level.getTile((int) otherX, (int) otherY).getFloorHeight(otherX, otherY) + 0.5f;
+            trap.persists = false;
+            level.SpawnEntity(trap);
+            Main.log("test: put a teleport trap under the other player at " + round(otherX) + ", " + round(otherY));
+        }
         lastX = otherX;
         lastY = otherY;
         if (blast > 0 && inDungeon(level) && still > 2f && (blastClock += delta) > 5f) {
@@ -176,11 +196,26 @@ final class HazardTest {
         Explosion explosion = new Explosion(x, y, level.getTile((int) x, (int) y).getFloorHeight(x, y) + 0.5f, 0.05f, 1.5f);
         explosion.damage = blast;
         explosion.persists = false;
+        if (blastEffect != null) {
+            explosion.applyStatusEffect = StatusEffect.getStatusEffect(blastEffect);
+            explosion.applyStatusEffectChance = 1f;
+        }
         // Not yet: the game's loop is about to run, before the host's hazards. It goes off next frame.
         explosion.skipTick = true;
         level.SpawnEntity(explosion);
         Main.log("test: an explosion of " + blast + " at " + round(x) + ", " + round(y) + ", " + round((float) Math.hypot(x - otherX, y - otherY))
                 + " from the other player and " + round((float) Math.hypot(x - me.x, y - me.y)) + " from me");
+    }
+
+    private static StatusEffect.StatusEffectType effectType(String option) {
+        String value = Dev.value(option);
+        if (value == null) return null;
+        try {
+            return StatusEffect.StatusEffectType.valueOf(value.toUpperCase());
+        } catch (IllegalArgumentException unknown) {
+            Main.log("test: " + option + "=" + value + " is not one of the game's status effects");
+            return null;
+        }
     }
 
     /** For finding out why a monster does not attack: some of its private state. */
@@ -280,6 +315,12 @@ final class HazardTest {
                 monster.z = level.getTile((int) x, (int) y).getFloorHeight(x, y) + 0.5f;
                 if (Dev.value("spawnhp") != null) monster.hp = monster.maxHp = Integer.parseInt(Dev.value("spawnhp"));
                 level.SpawnEntity(monster);
+                if (ail != null) {
+                    StatusEffect effect = StatusEffect.getStatusEffect(ail);
+                    effect.timer = 100000f;
+                    monster.addStatusEffect(effect);
+                    Main.log("test: put " + ail + " on the " + monster.name);
+                }
                 if (root) {
                     rooted = monster;
                     rootX = x;

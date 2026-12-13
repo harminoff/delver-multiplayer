@@ -77,6 +77,7 @@ final class Mirror extends Feature {
     private final MirrorTest test = MirrorTest.ON ? new MirrorTest(this) : null;
     /** The joiner's hits on the copies, and deaths, in both games. */
     final Fight fight = new Fight(this);
+    final Ailments ailments = new Ailments(this);
     private final FightTest fightTest = FightTest.ifWanted(this);
 
     /** Joiner: where the host last said a mirrored entity is, and how well this game has kept up. */
@@ -118,6 +119,7 @@ final class Mirror extends Feature {
         shown.clear();
         asked.clear();
         fight.clear();
+        ailments.clear();
         sendClock = 0f;
         allClock = ALL_EVERY;
         if (main.hosting()) {
@@ -145,6 +147,7 @@ final class Mirror extends Feature {
         shown.clear();
         asked.clear();
         fight.clear();
+        ailments.clear();
         level = null;
         ready = false;
         awaitingManifest = false;
@@ -158,10 +161,12 @@ final class Mirror extends Feature {
             if (game.level == level) {
                 fight.hostSense(level, game.player);
                 host(game);
+                if (together) ailments.host(ids, epoch);
             }
         } else {
             if (ready) fight.senseAll();
             show(game);
+            if (ready) ailments.show(ids, game);
             if (test != null && ready) test.joinFrame(game);
         }
         if (fightTest != null) fightTest.frame(game, together);
@@ -323,7 +328,7 @@ final class Mirror extends Feature {
 
     @Override
     boolean received(byte type, ByteBuffer body, Game game) {
-        if (type < Link.MIRROR_MANIFEST || type > Link.MIRROR_LOOT) return false;
+        if (type < Link.MIRROR_MANIFEST || type > Link.MIRROR_AILMENTS) return false;
         try {
             if (main.hosting()) {
                 if (type == Link.MIRROR_REPORT) report(body);
@@ -344,6 +349,8 @@ final class Mirror extends Feature {
                 state(game, body);
             } else if (type == Link.MIRROR_DIED) {
                 died(game, body);
+            } else if (type == Link.MIRROR_AILMENTS) {
+                if (ready && game.level == level) ailments.received(body, epoch);
             }
         } catch (RuntimeException bad) {
             Main.log("mirror: a message of type " + type + " could not be read: " + bad);
