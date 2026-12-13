@@ -22,6 +22,17 @@ on the page it names and run `.\tools\upload-workshop.ps1` (no `-Create`).
 
 The preview is `workshop\modPreview.png`: the title picture, 800 by 800: two players' screens from one moment of a test game, each showing the other, one above the other, with DELVER MULTIPLAYER across the join in letters drawn for it (the tools want it square and under 1 MB). It was put together outside the repository from a picture of the two game windows; to make another, take both screens with `size=800:400,shot=DIR`. If the file is missing, `java tools\workshop\MakePreview.java workshop\modPreview.png` draws a stand-in.
 
+The pictures beside the preview on the item's page are `workshop\screenshots\screenshot-*.png`, in name order:
+the main menu with its Multiplayer button, the Multiplayer window, the Your player page, a partner with their
+name over their head, and the window opened from the pause menu. Every upload takes off the ones an earlier
+upload put there and adds these, so the page shows exactly this folder. They are taken in the test copy with
+`MenuTest`'s `shot` step at `size=1280:720`, with invented player names (Ava and Ben) and Steam off: no Steam
+name, address or id is in them. Keep it that way: a picture of the friends list shows real Steam names and does
+not belong here. The game's Steam library (steamworks4j 1.6.0) has no call for these pictures, so the uploader
+makes that one call straight to the `steam_api64.dll` the library loads; it needs Java 22 or later.
+
+The item is public since 0.3.3 (`-Visibility public`); an upload without `-Visibility` leaves it as it is.
+
 ## Test it as a subscriber (item still friends-only)
 
 1. Move `mods\DelverMultiplayer` out of the real game's mods folder if it is there (both copies would start; the
