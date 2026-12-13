@@ -305,7 +305,7 @@ final class Steam {
                 + " protocol=" + matchmaking.getLobbyData(lobby, PROTOCOL_KEY) + " host=" + matchmaking.getLobbyData(lobby, HOST_KEY) + " owner="
                 + matchmaking.getLobbyData(lobby, OWNER_KEY) + "; owner by Steam " + idOf(matchmaking.getLobbyOwner(lobby)) + ", members "
                 + matchmaking.getNumLobbyMembers(lobby));
-        main.tell("Steam lobby ready: a Steam friend can join with F10 (F8 invites your online friends)");
+        main.tell("Steam lobby ready: a Steam friend can join with F10, or invite one from Steam (Shift+Tab)");
     }
 
     /** The party is full (a joiner is in) or not: the lobby is joinable only when it is not. */
@@ -368,65 +368,6 @@ final class Steam {
 
     void forgetRequests() {
         requests.clear();
-    }
-
-    /** When F8 was last pressed without sending, and how long a second press counts as the go-ahead. */
-    private long inviteAsked;
-    private static final long INVITE_CONFIRM = 10000L;
-
-    /**
-     * Host: invites to the lobby the Steam friends who are online, on the second press of two (the jar's Steam
-     * library cannot tell who is playing Delver, so everyone online would get one). In a test it only says whom
-     * it would invite.
-     */
-    void invite() {
-        if (!ready) {
-            main.tell("Steam is not running: nobody to invite");
-            return;
-        }
-        if (hostState != HostState.READY) {
-            main.tell("No Steam lobby to invite to: host the co-op run with F9 first");
-            return;
-        }
-        if (partyFull) {
-            main.tell("The party is full");
-            return;
-        }
-        int count = friends.getFriendCount(SteamFriends.FriendFlags.Immediate);
-        List<SteamID> online = new ArrayList<SteamID>();
-        List<String> names = new ArrayList<String>();
-        for (int i = 0; i < count; i++) {
-            SteamID friend = friends.getFriendByIndex(i, SteamFriends.FriendFlags.Immediate);
-            SteamFriends.PersonaState state = friends.getFriendPersonaState(friend);
-            if (state == SteamFriends.PersonaState.Online || state == SteamFriends.PersonaState.LookingToPlay || state == SteamFriends.PersonaState.LookingToTrade) {
-                online.add(friend);
-                names.add(friends.getFriendPersonaName(friend));
-            }
-        }
-        if (online.isEmpty()) {
-            main.tell("None of your Steam friends is online (away and busy friends are not invited)");
-            return;
-        }
-        if (Dev.on()) {
-            // A test never sends an invite: the call that sends is the one line not run.
-            Main.log("test: would invite " + online.size() + " online Steam friend(s) of " + count + " to lobby " + hosted.getNativeHandle() + " (not sent)");
-            main.tell("Test: would invite " + online.size() + " online friend(s); nothing sent");
-            return;
-        }
-        // Invites go to every online friend, so one press only says who; a second press soon after sends.
-        long now = System.currentTimeMillis();
-        if (now - inviteAsked > INVITE_CONFIRM) {
-            inviteAsked = now;
-            main.tell("Press F8 again to invite " + online.size() + " online Steam friend(s): " + join(names, 4));
-            return;
-        }
-        inviteAsked = 0L;
-        int sent = 0;
-        for (SteamID friend : online) {
-            if (matchmaking.inviteUserToLobby(hosted, friend)) sent++;
-        }
-        Main.log("invited " + sent + " of " + online.size() + " online Steam friend(s) to lobby " + hosted.getNativeHandle());
-        main.tell("Invited " + sent + " Steam friend(s): " + join(names, 4));
     }
 
     // Joining

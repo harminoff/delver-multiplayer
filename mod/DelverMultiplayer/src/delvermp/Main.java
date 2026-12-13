@@ -330,11 +330,6 @@ public final class Main implements Runnable {
         if (old != null) old.close();
     }
 
-    /** F8: the host invites its online Steam friends to the lobby. */
-    void invite() {
-        steam.invite();
-    }
-
     /** Listens for a joiner (Session decides who may join). */
     void listen() {
         leave();

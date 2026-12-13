@@ -43,8 +43,6 @@ import com.interrupt.dungeoneer.tiles.Tile;
  *   small       a 640 by 360 window, so several test games fit on one screen
  *   size=W:H    a window of that size instead (for a picture of the screen worth keeping)
  *   at=X:Y      where on the screen to put the window
- *   invite=T    press F8 (the host's Steam invite) T seconds after the game starts; in a test it never sends,
- *               only logs how many friends it would invite
  *
  * The test stand-in for Steam P2P (standin, refuse=P, goquiet=T, nofail, peer=NAME, allow=A+B) is described in
  * StandInCarrier. With Steam on (a steam_appid.txt in the test copy):
@@ -99,10 +97,8 @@ final class Dev {
 
     /** Options a test game may have with Steam on: none of them plays (see the class comment). */
     private static final java.util.Set<String> STEAM_SAFE = new java.util.HashSet<String>(java.util.Arrays.asList(
-            "host", "join", "newrun", "small", "at", "quit", "stop", "save", "shot", "invite", "steamprobe", "steamself", "p2pself", "lobby"));
+            "host", "join", "newrun", "small", "at", "quit", "stop", "save", "shot", "steamprobe", "steamself", "p2pself", "lobby"));
     private boolean steamChecked;
-    private float inviteAfter = -1f;
-    private boolean invited;
 
     /** Whether this is a test game at all (DELVERMP_TEST set). */
     static boolean on() {
@@ -133,7 +129,6 @@ final class Dev {
             else if (word.startsWith("quit=")) quitAfter = Float.parseFloat(word.substring(5));
             else if (word.startsWith("save=")) saveAfter = Float.parseFloat(word.substring(5));
             else if (word.startsWith("stop=")) stopAfter = Float.parseFloat(word.substring(5));
-            else if (word.startsWith("invite=")) inviteAfter = Float.parseFloat(word.substring(7));
             else if (word.equals("host")) host = true;
             else if (word.equals("join")) join = true;
             else if (word.equals("apart")) apart = true;
@@ -197,11 +192,6 @@ final class Dev {
             if (com.interrupt.dungeoneer.overlays.OverlayManager.instance != null) com.interrupt.dungeoneer.overlays.OverlayManager.instance.clear();
             GameApplication.ShowMainMenuScreen();
             return;
-        }
-        if (!invited && inviteAfter > 0f && runClock > inviteAfter) {
-            invited = true;
-            Main.log("test helper: pressing F8");
-            press(Input.Keys.F8, false);
         }
         if (!stopped && stopAfter > 0f && runClock > stopAfter) {
             stopped = true;

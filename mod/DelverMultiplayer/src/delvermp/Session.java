@@ -32,9 +32,9 @@ import java.nio.ByteBuffer;
  *   F10       join: the host named in multiplayer-join.txt (or DELVERMP_HOST) by socket; with no address named
  *             and Steam running, a Steam friend's run (Steam); with neither, this PC
  *   F11       stop: the host saves the run and goes to the menu; the joiner leaves and goes to the menu
- *   F8        host: invite your online Steam friends to the run's lobby
  *
- * Accepting a friend's Steam invite, or "Join Game" on a friend in Steam while the game runs, joins as F10 does.
+ * The host invites from Steam itself (its overlay's friends list, Shift+Tab, once the lobby is up). Accepting
+ * a friend's Steam invite, or "Join Game" on a friend in Steam while the game runs, joins as F10 does.
  *
  * Each works from the main menu and from inside a game. A game being played is first left the way the game
  * leaves one (its LoadingScreen hides the game, and the game saves it), so a single-player game is saved to
@@ -70,7 +70,7 @@ final class Session {
 
     private final Main main;
     private State state = State.IDLE;
-    private final boolean[] wasDown = new boolean[4];
+    private final boolean[] wasDown = new boolean[3];
 
     // Host
     private CoopSave.Run run;
@@ -156,7 +156,6 @@ final class Session {
         if (pressed(0, Input.Keys.F9)) hostKey(shift);
         if (pressed(1, Input.Keys.F10)) joinKey();
         if (pressed(2, Input.Keys.F11)) stopKey();
-        if (pressed(3, Input.Keys.F8)) inviteKey();
     }
 
     /** A key is down on the keyboard, or in the game's own input (where the test helper presses it). */
@@ -255,15 +254,6 @@ final class Session {
         state = State.CONNECTING;
         connectClock = 0f;
         main.joinSteamLobby(lobby, friend);
-    }
-
-    void inviteKey() {
-        Main.log("invite key in state " + state);
-        if (state != State.HOSTING) {
-            main.tell("Only the host can invite (F9 hosts the co-op run)");
-            return;
-        }
-        main.invite();
     }
 
     void stopKey() {

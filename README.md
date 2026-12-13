@@ -125,7 +125,6 @@ copies the mod into the game's `mods` folder. `-InstallTo <folder>` installs int
 | F9 | host the co-op run: continue it if one is saved, otherwise start one with a new character |
 | Shift+F9 | host a new co-op run; the saved one is moved to `save\coop-old-<date>`, not deleted |
 | F10 | join: a Steam friend who is hosting, or the address in `multiplayer-join.txt` |
-| F8 | host: press twice to send a Steam invite to the friends who are online |
 | F11 | joiner: leave. Host: end the session and save the run. Both go back to the main menu |
 
 All of them work from the main menu or from inside a single-player game, which the game first saves and
@@ -135,8 +134,9 @@ leaves as it does on Quit.
 
 - **Over Steam.** With Steam running, F9 also opens a Steam lobby for the run. A Steam friend presses F10
   to find and join it: no addresses, no port forwarding. If several friends are hosting, F10 joins the
-  newest and names the others; F11 then F10 tries the next. Accepting the host's invite (F8), or Join Game
-  on the host in Steam's friends list, joins too.
+  newest and names the others; F11 then F10 tries the next. The host can also invite a friend from
+  Steam itself once the lobby is up (Shift+Tab for Steam's overlay, then the friends list); accepting that
+  invite, or Join Game on the host in Steam's friends list, joins too. The mod has no invite key of its own.
 - **By address.** If `multiplayer-join.txt` beside `delver.jar` has an address on its first line (`host` or
   `host:port`), F10 connects there by socket in place of Steam. The host always listens on port 47800 as
   well, for LAN play or a forwarded port.
