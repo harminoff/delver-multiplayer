@@ -36,8 +36,12 @@ PLAYING
   Shift+F9   host a new co-op run (the saved one is moved to save\coop-old-<date>, not deleted)
   F10        join the host's co-op run
   F11        leave (joiner), or end the session and save the run (host)
+  F7         choose how your partner sees you: the next of nine of the game's monsters, from the thief
+             to the skeleton (on the main menu or in a game; your partner sees the change at once)
 
-They work from the main menu or from inside a single-player game, which is saved and left first.
+F9, F10 and F11 work from the main menu or from inside a single-player game, which is saved and left first.
+Your partner's name is shown over their head. Your F7 choice is kept in multiplayer-settings.txt in Delver's
+folder; put the line nametags=off in it to hide names.
 
 To find each other you need to be Steam friends, both with Steam running. The host presses F9; the joiner
 presses F10 and joins the friend who is hosting: no addresses, no ports. The host can also invite a friend
@@ -58,8 +62,8 @@ trusts what the other sends. Play with people you trust.
 KNOWN LIMITS
 
 Arrows, thrown items and bombs in flight aren't shared until they land. The joiner doesn't see monsters'
-missiles or status effects. Teleport traps move only the host. The other player is drawn as a thief,
-with no name. Monsters' back views come with the mod for the game's own art; with a texture
+missiles or status effects. Teleport traps move only the host. A partner on an older version of the mod
+is drawn as a thief. Monsters' back views come with the mod for the game's own art; with a texture
 mod they are worked out from its art, so some look rough. The way out of the dungeon isn't held for the party the way stairs are.
 
 UNINSTALLING

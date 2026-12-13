@@ -11,8 +11,9 @@ The rules it is being built towards are in [RULES.md](RULES.md).
 - One game hosts, one joins.
 - The host sends the level it is standing in, the same bytes the game writes to a save. The joiner loads
   them in place of its own level and is put where the host stands.
-- Each game sends where its player is twenty times a second, and shows the other player as a sprite (the
-  thief from the game's own monster sheet).
+- Each game sends where its player is twenty times a second, and shows the other player as a sprite: one of
+  the game's own monsters, which that player chooses for themselves (F7; the thief unless they choose
+  another), with their name over their head in the game's own in-world text.
 - The host's game runs the monsters. They go for whichever player is nearer, stop at that player's body,
   and their swings, arrows, spells and explosions hit that player. What reaches the joiner is sent to the
   joiner's game: a swing is rolled against the joiner's own armour, and an arrow, spell or explosion lands
@@ -68,9 +69,11 @@ The rules it is being built towards are in [RULES.md](RULES.md).
   explosion don't reach the joiner, and a teleport trap moves only the host.
 - Sounds of movers and buttons play only on the host. Lights and particle effects that a trigger switches
   are not shown to the joiner.
-- The other player is drawn as the game's thief, whatever they carry, and has no name. They show their back
-  while they look away from you (the thief's back from the back sheets, front or back settled as for a
-  monster); knocked down, they lie as the game draws it.
+- The other player is drawn as the monster they chose, whatever they carry. They show their back while they
+  look away from you (that monster's back from the back sheets, front or back settled as for a monster);
+  knocked down, they lie as the game draws it. A partner on 0.3.2 or before sends no choice and is drawn as
+  the thief, and their game shows you as the thief. The name tag is hidden by walls in front of it, as the
+  game's own text is, and takes the level's fog; a letter the game's font lacks shows as a question mark.
 - With a texture mod, or any sheet that is not exactly the game's own, the back views are worked out by a
   program, not drawn, and some look it: a zombie's forward-reaching arms read as a hat brim, a skeleton keeps
   its ribs, the animated skull is a blue blob with a pale patch, and a worm keeps its red feelers. A texture
@@ -126,9 +129,24 @@ copies the mod into the game's `mods` folder. `-InstallTo <folder>` installs int
 | Shift+F9 | host a new co-op run; the saved one is moved to `save\coop-old-<date>`, not deleted |
 | F10 | join: a Steam friend who is hosting, or the address in `multiplayer-join.txt` |
 | F11 | joiner: leave. Host: end the session and save the run. Both go back to the main menu |
+| F7 | the next figure your partner sees you as: the thief, the second thief, the druid, the druidette, the mage, the zombie, the goblin, the goblin warrior, the skeleton, then the thief again |
 
-All of them work from the main menu or from inside a single-player game, which the game first saves and
-leaves as it does on Quit.
+F9, F10 and F11 work from the main menu or from inside a single-player game, which the game first saves and
+leaves as it does on Quit. F7 works on the main menu and in any game, joined or not (not on the title screen
+before the menu, where any key just goes on), and says on screen which figure is chosen; a partner already
+joined sees the new one at once.
+
+### Settings
+
+`multiplayer-settings.txt` beside `delver.jar` keeps the player's own settings, one `key=value` a line:
+
+- `figure`: the figure your partner sees you as (`THIEF`, `THIEF2`, `DRUID`, `DRUIDETTE`, `MAGE`, `ZOMBIE`,
+  `GOBLIN`, `GOBLIN WARRIOR` or `SKELETON`); F7 changes it.
+- `nametags`: `on` (the default) or `off`, whether the other player's name is shown over them.
+
+A key the mod does not know is kept as it is. A game that names its identity file (`DELVERMP_ID_FILE`, as
+the test joiner does) keeps its settings in a file named after it: `multiplayer-id-join.txt` goes with
+`multiplayer-settings-join.txt`.
 
 ### Finding each other
 
@@ -205,6 +223,8 @@ Each feature's own test options are listed at the top of its test class:
 | `LootTest` | `loot` (a scripted run of pickups, drops, races and a level change, in both games) | `"tough,dungeon,arena,clear,loot,quit=185" "arena,tough,loot,quit=175"` |
 | `FixturesTest` | `opendoor=T`, `watchdoor=T`, `gate`, `lock`, `key=T`, `press=T`, `smash=T`, `plate=T` | `"tough,dungeon,arena,clear,opendoor=6,gate,lock,press=24,smash=30,onward=60,quit=95" "arena,tough,watchdoor=3,opendoor=12:21,key=16,press=17,smash=38,plate=46,quit=90"` |
 | `BacksTest` | `backart=DIR`, `backhash`, `look`, `watch`, `shift=T:D`, `shiftturn=A`, `snap=DIR` | `"tough,dungeon,arena,clear,spawn=SKELETON,spawntoward,look,backart=../backart,snap=../snaps,quit=85" "arena,tough,beside=5,look,shift=28:4,snap=../snaps,quit=78"` |
+| `Dev` (figures) | `figure=NAME` (`_` for a space), `figurekey=T[:S]`, `mainmenu=T`, `tags=on\|off` | `--fresh-coop "tough,dungeon,arena,figure=GOBLIN_WARRIOR,quit=75" "arena,tough,figure=MAGE,figurekey=55,quit=67"` |
+| `NameTagTest` | `tagtour=T`, `tagshots=DIR`, `figurecycle=S` | `--fresh-coop "tough,dungeon,arena,size=960:540,tagtour=4,tagshots=../tagshots,quit=150" "arena,tough,spin,figurecycle=4,at=1000:40,quit=145"` |
 | `SaveTest` | `census`, `mark=N:T`, `checkmarks`, `wear=T`, `win=T`, `restart=T`, `guardcheck` | `--fresh-coop "tough,dungeon,arena,clear,loot,census,mark=2:20,quit=185" "arena,tough,loot,census,quit=175"`, then `"census,checkmarks,quit=50" "census,quit=42"` |
 
 The joiner's log has a "mirror check" line comparing where it draws each monster with where the host has
@@ -234,12 +254,15 @@ play is a new `Feature` on the list in `Main`, with message types from a range o
 | `Loot` | the items lying in the level are the host's: pickups, drops, gold |
 | `Fixtures` | doors, buttons, triggers, movers, spikes and breakables are the host's |
 | `PartyStairs` | the stairs rule |
-| `Figure` (in `Main`) | how the other player looks: the game's own thief frames for standing, walking, winding up, attacking and lying |
+| `Figure` (in `Main`) | how the other player looks: the monster they chose (sent as `Link.FIGURE`), with the game's own frames for standing, walking, winding up, attacking and lying |
+| `NameTag` (in `Main`) | the other player's name over their head: the game's own `Text`, turned to this game's camera every frame |
 | `Downed` | knocked down, crawling, revive, out until the next floor; last on the list, so it sees a fall to zero health before the game does |
 | `Backs` (with `ShippedBacks` and `BackPainter`; not on the list: `Main` calls it every frame of the co-op game, joined or not) | monsters seen from behind: a back sheet for each monster sheet (the shipped one, else painted), which way each monster faces, front or back in each game |
 
 Shared helpers: `Use` (the player's Use press, seen and taken before the game acts on it), `Ids` (numbers
-both games know a level's entities by) and `EntityBytes` (one entity as the game would save it).
+both games know a level's entities by), `EntityBytes` (one entity as the game would save it), `Settings`
+(the player's own settings file) and `MenuLine` (a line of text for the player, on the main menu as well as
+in a game).
 
 The shipped back sheets are in `mod\DelverMultiplayer\backs`, which goes with the mod into the test copy and
 the Workshop upload: `back_<sheet>.png` for each of the game's sheets `<sheet>.png` (the same size and cells,
@@ -427,8 +450,37 @@ not (they live outside it); a monster or frame they did not cover keeps the pain
 - The Workshop setup was tested against a stand-in Steam library (16 cases: install, repair after an
   update, uninstall, a locked or read-only jar, a jar Delver HD patched). A real start from Steam's launch
   options has not been tried with this mod's line.
+- The game's in-world text (`Text`, drawn as `DrawableText`) is laid flat in the plane its rotation gives it,
+  not turned to the camera: from behind its letters read mirrored. Turning it to the camera every frame
+  (rotation z from the camera's x and z, which are the world's x and y) keeps it readable from every side.
+  `Text` sets `isDynamic` off, which the game reads as "never moves": no physics runs for it, and the level's
+  own adding files it with the static entities, kept by place, so the tag goes straight into the level's
+  non-collidable list and is moved by hand. The game's text has no fallback letter: a character its font
+  lacks would stop the drawing with an error, so a name is cut down to the font's letters first.
+- The main menu shows none of the game's messages (`Game.ShowMessage` needs a game); a label on the menu's
+  own stage shows the F7 line there. The title screen before the menu takes any key as "go on" and has no
+  stage of its own to show it on.
+- Tests of the figure choice and the name tag, 2026-12-13, each a pair of games on one PC, no exceptions in
+  either log:
+  - The host chose the goblin warrior and the joiner the mage: each game's log named the other's choice
+    and its frames ("the game's MAGE (entities_dungeon): standing 128, walking 128 to 131, attacking 132 to
+    138, lying 145"; the goblin warrior from `entities_sewer`, 32 to 46).
+  - F7 pressed by the test helper every 9 seconds in a run: the other game's stand-in took each new figure
+    the frame it arrived. On the main menu, three presses went on through the list and showed the line; the
+    choice was there in the next run without `figure=`.
+  - The partner's back with a goblin warrior: 15 changes between front and back, the back from
+    `entities_sewer`'s back sheet; changed by F7 to the skeleton while being watched, the back came from
+    `entities_undead`'s.
+  - Name tag pictures from 2 to 6 tiles and from many sides, with all nine figures: the name read the right
+    way round in every one, centred over the head (0.77 to 0.93 tiles above the figure's middle). Before
+    the tag grew with distance it was a few pixels high at 6 tiles in a 960 by 540 window. `nametags=off`
+    showed none.
+  - The monster back test, the fight test and the stairs, down and revive test passed again; the decoy
+    saves were unchanged.
 - Not tested: picking up by mouse click; drops other than the Drop key; spikes and falling floors against
   the joiner; the party going through a warp together; a real keyboard on the co-op keys; a window closed
   by its close button; a win by carrying the orb out; two PCs with real network delay; how a downed
   player looks in the other game; back views of a mod's own monsters; a texture reload in the middle of a
-  level; and back views in a hosted game with nobody joined.
+  level; back views in a hosted game with nobody joined; F7 on a real keyboard; a partner on 0.3.2 or
+  before (that it ignores the figure message is from reading the code); and a name with letters outside
+  the game's font (cut down in the code, not seen).

@@ -1,10 +1,9 @@
-[b]0.3.2[/b]
+[b]0.3.3[/b]
 
 [list]
-[*]Your partner now shows their back when they look away from you.
-[*]A new co-op run always starts at the camp, never in the tutorial.
-[*]The F8 invite key is gone: host with F9, then press Shift+Tab and invite from Steam's friends list.
-[*]Fixed: the portal in the dark place a new game begins in did not take the party through.
+[*]Choose how your partner sees you: press F7 (on the main menu or in a game) to go through nine of the game's own monsters, from the thief to the skeleton. Your partner sees the change at once.
+[*]Your partner's name now floats over their head.
+[*]Your choice is kept in multiplayer-settings.txt beside the game. Put nametags=off in it to hide names.
 [/list]
 
-Works with 0.3.0 and 0.3.1: you can play together while one of you is still on an older one.
+Works with 0.3.0, 0.3.1 and 0.3.2: you can play together while one of you is still on an older one. A partner on an older one is drawn as the thief, and sees you as the thief.
