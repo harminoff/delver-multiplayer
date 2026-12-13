@@ -6,8 +6,8 @@ For each upload, add a heading here and write the change notes for Steam in `wor
 ## 0.3.3 (2026-12-13)
 
 - A Multiplayer menu. The main menu and the pause menu each have a Multiplayer button that opens a window
-  made of the game's own menu parts: host or continue the co-op run, host a new one, join a Steam friend or
-  a typed address (remembered), end the session or leave, and a "Your player" page with your name, your
+  made of the game's own menu parts: host or continue the co-op run, host a new one, join a Steam friend
+  picked from a list of those hosting right now, or a typed address (remembered), end the session or leave, and a "Your player" page with your name, your
   figure (with its picture) and the name-tag switch. A line there and at the foot of the main menu says
   where multiplayer stands, so a join from the main menu is no longer silent. The keys still work.
 - Each player chooses how their partner sees them: F7, on the main menu or in a game, goes through nine of

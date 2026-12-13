@@ -81,6 +81,19 @@ final class Steam {
     private long lastTried;
     private long launchLobby;
 
+    // Looking, for the menu's list of friends who are hosting: nothing is joined
+    /** A Steam friend's co-op run, as the menu lists it. */
+    static final class Hosting {
+        long lobby, owner;
+        String name;
+        boolean sameVersion, full;
+    }
+
+    private boolean looking;
+    private long lookClock;
+    private int looks;
+    private List<Hosting> hosting = new ArrayList<Hosting>();
+
     // Tests
     private long probeClock;
     private int probes;
@@ -382,6 +395,31 @@ final class Steam {
         main.tell("Looking on Steam for a friend's co-op run...");
     }
 
+    /** Asks Steam which friends are hosting a co-op run, for the menu to list. Joins nothing. */
+    void look() {
+        if (!ready) return;
+        if (looking && PacketLink.now() - lookClock < 10000L) return;
+        looking = true;
+        lookClock = PacketLink.now();
+        requestList();
+    }
+
+    /** How many looks have been answered: the menu draws its list again when this changes. */
+    int looks() {
+        if (looking && PacketLink.now() - lookClock >= 10000L) {
+            looking = false;
+            hosting = new ArrayList<Hosting>();
+            looks++;
+            Main.log("Steam did not answer the look for friends' runs");
+        }
+        return looks;
+    }
+
+    /** The friends found hosting at the last look, the newest run first. */
+    List<Hosting> friendsHosting() {
+        return hosting;
+    }
+
     private void requestList() {
         matchmaking.addRequestLobbyListStringFilter(MOD_KEY, MOD, SteamMatchmaking.LobbyComparison.Equal);
         matchmaking.addRequestLobbyListDistanceFilter(SteamMatchmaking.LobbyDistanceFilter.Worldwide);
@@ -417,6 +455,32 @@ final class Steam {
                         + matchmaking.getLobbyData(found.lobby, HOST_KEY));
             }
             Main.log("steam probe: " + count + " lobby(ies) listed");
+        }
+        if (looking) {
+            looking = false;
+            List<Found> theirs = new ArrayList<Found>();
+            for (Found found : all) {
+                if (isFriend(found.owner)) theirs.add(found);
+            }
+            java.util.Collections.sort(theirs, new java.util.Comparator<Found>() {
+                @Override
+                public int compare(Found a, Found b) {
+                    return Long.compare(b.since, a.since);
+                }
+            });
+            List<Hosting> now = new ArrayList<Hosting>();
+            for (Found found : theirs) {
+                Hosting one = new Hosting();
+                one.lobby = found.lobby.getNativeHandle();
+                one.owner = found.owner;
+                one.name = found.name;
+                one.sameVersion = found.protocol == Session.PROTOCOL;
+                one.full = found.members >= 2;
+                now.add(one);
+            }
+            hosting = now;
+            looks++;
+            Main.log("Steam look: " + count + " of this mod's lobbies listed, " + now.size() + " hosted by a friend");
         }
         if (joinState != JoinState.SEARCHING) return;
         List<Found> friendly = new ArrayList<Found>();

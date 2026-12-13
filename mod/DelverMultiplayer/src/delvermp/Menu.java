@@ -130,11 +130,12 @@ final class Menu {
             row.pack();
             menuLine = new Label("", UiSkin.getSkin().get(Label.LabelStyle.class));
             menuLine.setAlignment(1);
+            menuLine.setWrap(true);   // a long line (why a join failed) takes two rows, not the screen's edge
             Table foot = new Table();
             foot.setFillParent(true);
             foot.bottom().padBottom(4f);
             foot.setTouchable(Touchable.disabled);
-            foot.add(menuLine);
+            foot.add(menuLine).width(row.getStage().getWidth() * 0.9f);
             row.getStage().addActor(foot);
             Main.log("menu: the Multiplayer button is on the main menu");
         }
@@ -275,8 +276,10 @@ final class Menu {
         private Label status;
         private TextField address, name;
         private final Array<Actor> pressable = new Array<Actor>();
-        /** The second page: the player's own name and looks. */
-        private boolean playerPage;
+        /** The second page: the player's own name and looks. The third: Steam friends who are hosting. */
+        private boolean playerPage, friendsPage;
+        private String friendsShown = "";
+        private float lookClock;
 
         Window(boolean inGame) {
             this.inGame = inGame;
@@ -315,6 +318,14 @@ final class Menu {
                 makeLayout();
             }
             if (status != null) status.setText(statusText());
+            if (friendsPage && stageTable != null) {
+                lookClock += delta;
+                if (lookClock > 4f) {
+                    lookClock = 0f;
+                    main.steam.look();
+                }
+                if (!friendsShown.equals(friendsNow())) makeLayout();
+            }
         }
 
         private String statusText() {
@@ -381,7 +392,7 @@ final class Menu {
             address = null;
             name = null;
             Table content = new Table();
-            Label header = label(playerPage ? "Your player" : "Multiplayer");
+            Label header = label(playerPage ? "Your player" : friendsPage && shown == Session.State.IDLE ? "Steam friends hosting" : "Multiplayer");
             header.setAlignment(1);
             content.add(header).colspan(3).width(210f).padBottom(2f);
             content.row();
@@ -390,10 +401,17 @@ final class Menu {
                 playerPage(content);
                 return content;
             }
+            if (friendsPage && shown == Session.State.IDLE) {
+                status = null;
+                friendsPage(content);
+                return content;
+            }
+            friendsPage = false;
             status = label(statusText());
             status.setAlignment(1);
+            status.setWrap(true);
             status.setColor(0.93f, 0.79f, 0.19f, 1f);
-            content.add(status).colspan(3).padBottom(6f);
+            content.add(status).colspan(3).width(210f).padBottom(6f);
             content.row();
 
             boolean idle = shown == Session.State.IDLE;
@@ -425,20 +443,27 @@ final class Menu {
                     })).colspan(3).fillX().padBottom(1f);
                     content.row();
                 }
-                if (main.canJoinByPackets()) {
-                    content.add(add(content, "Join a Steam friend", new Runnable() {
-                        @Override
-                        public void run() {
+                content.add(add(content, "Join a Steam friend", new Runnable() {
+                    @Override
+                    public void run() {
+                        if (StandInCarrier.wanted()) {
+                            // A test's stand-in for Steam has one host and no list.
                             choose(new Runnable() {
                                 @Override
                                 public void run() {
                                     session.join(null);
                                 }
                             });
+                            return;
                         }
-                    })).colspan(3).fillX().padBottom(1f).padTop(4f);
-                    content.row();
-                }
+                        keep();
+                        friendsPage = true;
+                        lookClock = 0f;
+                        main.steam.look();
+                        makeLayout();
+                    }
+                })).colspan(3).fillX().padBottom(1f).padTop(4f);
+                content.row();
                 address = new TextField(Settings.get(ADDRESS, ""), fieldStyle());
                 address.setMessageText("host's address");
                 content.add(address).colspan(2).fillX().expandX().height(16f).padRight(4f).padTop(4f);
@@ -494,6 +519,78 @@ final class Menu {
             })).align(16);
             content.add(foot).colspan(3).fillX().padTop(8f);
             return content;
+        }
+
+        /** What the friends page shows now, as one string: the page is drawn again when it changes. */
+        private String friendsNow() {
+            Steam steam = main.steam;
+            StringBuilder all = new StringBuilder(steam.ready() ? "up " : "down ").append(steam.looks() == 0 ? "looking" : "looked");
+            for (Steam.Hosting one : steam.friendsHosting()) all.append('|').append(one.lobby).append(one.sameVersion).append(one.full).append(one.name);
+            return all.toString();
+        }
+
+        /** Steam friends who are hosting a co-op run, each with a button to join them. */
+        private void friendsPage(Table content) {
+            final Steam steam = main.steam;
+            friendsShown = friendsNow();
+            if (!steam.ready()) {
+                content.add(label("Steam is not running.")).colspan(3).padTop(6f);
+                content.row();
+                content.add(label("Start Delver from Steam to join a friend.")).colspan(3).padTop(2f);
+                content.row();
+            } else if (steam.looks() == 0) {
+                content.add(label("Looking...")).colspan(3).padTop(6f);
+                content.row();
+            } else if (steam.friendsHosting().isEmpty()) {
+                content.add(label("No Steam friend is hosting right now.")).colspan(3).padTop(6f);
+                content.row();
+                content.add(label("A host can also invite you from Steam.")).colspan(3).padTop(2f);
+                content.row();
+            } else {
+                int listed = 0;
+                for (final Steam.Hosting one : steam.friendsHosting()) {
+                    if (++listed > 6) break;
+                    String who = one.name == null || one.name.isEmpty() ? "A friend" : one.name.length() > 22 ? one.name.substring(0, 21) + "..." : one.name;
+                    if (!one.sameVersion || one.full) {
+                        Label reason = label(who + (one.full ? ": party is full" : ": another version of the mod"));
+                        reason.setColor(0.6f, 0.6f, 0.6f, 1f);
+                        content.add(reason).colspan(3).padTop(2f);
+                    } else {
+                        TextButton join = add(content, "Join " + who, new Runnable() {
+                            @Override
+                            public void run() {
+                                choose(new Runnable() {
+                                    @Override
+                                    public void run() {
+                                        main.session.steamJoinRequested(one.lobby, one.owner);
+                                    }
+                                });
+                            }
+                        });
+                        join.setName("Join friend " + listed);
+                        content.add(join).colspan(3).fillX().padTop(2f);
+                    }
+                    content.row();
+                }
+            }
+            Table foot = new Table();
+            foot.add(add(content, "Back", new Runnable() {
+                @Override
+                public void run() {
+                    friendsPage = false;
+                    makeLayout();
+                }
+            })).align(8).expandX();
+            if (steam.ready()) {
+                foot.add(add(content, "Refresh", new Runnable() {
+                    @Override
+                    public void run() {
+                        lookClock = 0f;
+                        main.steam.look();
+                    }
+                })).align(16);
+            }
+            content.add(foot).colspan(3).fillX().padTop(8f);
         }
 
         /** The player's own choices: what they are called, how they look to the other player, names over heads. */

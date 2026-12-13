@@ -47,7 +47,7 @@ The main menu and the pause menu each have a Multiplayer button. It opens a menu
 keys do (host, join, leave) and holds your name, your figure and the name-tag switch.
 
 To find each other you need to be Steam friends, both with Steam running. The host chooses Host a co-op run
-(or presses F9); the joiner chooses Join a Steam friend (or presses F10): no addresses, no ports. The host can also invite a friend
+(or presses F9); the joiner chooses Join a Steam friend and picks the host from the list (or presses F10): no addresses, no ports. The host can also invite a friend
 from Steam itself: press Shift+Tab once hosting and use the friends list. Only Steam friends can join each other.
 
 Without Steam, or on a LAN: type the host's address (and :port if not 47800) into the Multiplayer menu and

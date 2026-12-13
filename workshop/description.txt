@@ -48,7 +48,7 @@ F9, F10 and F11 work from the main menu, or from inside a single-player game, wh
 
 [b]The Multiplayer menu:[/b] a Multiplayer button on the main menu and the pause menu. It does all the keys do (host, join, leave) and holds your name, figure and name-tag switch.
 
-[b]Finding each other:[/b] you need to be Steam friends, both with Steam running. The host chooses Host a co-op run (or presses F9). The joiner chooses Join a Steam friend (or presses F10): no addresses, no ports. The host can also invite a friend from Steam itself: press Shift+Tab once hosting and use the friends list; accepting the invite joins too. Only your Steam friends can join your run, and you only join a friend's.
+[b]Finding each other:[/b] you need to be Steam friends, both with Steam running. The host chooses Host a co-op run (or presses F9). The joiner chooses Join a Steam friend and picks the host from the list (or presses F10): no addresses, no ports. The host can also invite a friend from Steam itself: press Shift+Tab once hosting and use the friends list; accepting the invite joins too. Only your Steam friends can join your run, and you only join a friend's.
 
 [b]Without Steam, or on a LAN:[/b] the joiner types the host's address (and [i]:port[/i] if not 47800) into the Multiplayer menu and presses Join.
 

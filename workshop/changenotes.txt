@@ -1,7 +1,7 @@
 [b]0.3.3[/b]
 
 [list]
-[*]A Multiplayer menu: the main menu and the pause menu now have a Multiplayer button. Host, join a Steam friend or a typed address, leave, and set your name and figure there. No text files to edit.
+[*]A Multiplayer menu: the main menu and the pause menu now have a Multiplayer button. Host, pick a Steam friend who is hosting from a list (or type an address) to join, leave, and set your name and figure there. No text files to edit.
 [*]Choose how your partner sees you: nine of the game's own monsters, from the thief to the skeleton. Pick one in the menu (or press F7). Your partner sees the change at once.
 [*]Your partner's name now floats over their head. The menu can switch names off.
 [*]The F9, F10 and F11 keys still work.

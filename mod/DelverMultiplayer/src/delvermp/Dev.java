@@ -108,7 +108,7 @@ final class Dev {
 
     /** Options a test game may have with Steam on: none of them plays (see the class comment). */
     private static final java.util.Set<String> STEAM_SAFE = new java.util.HashSet<String>(java.util.Arrays.asList(
-            "host", "join", "newrun", "small", "at", "quit", "stop", "save", "shot", "steamprobe", "steamself", "p2pself", "lobby"));
+            "host", "join", "newrun", "small", "at", "size", "quit", "stop", "save", "shot", "steamprobe", "steamself", "p2pself", "lobby", "menu"));
     private boolean steamChecked;
 
     /** Whether this is a test game at all (DELVERMP_TEST set). */
@@ -329,7 +329,7 @@ final class Dev {
         if (host) {
             Main.log("test helper: pressing " + (has("newrun") ? "Shift+F9" : "F9") + " " + where);
             press(Input.Keys.F9, has("newrun"));
-        } else if (join) {
+        } else if (join && !has("menu")) {   // a joiner given menu steps joins through the menu
             tries++;
             Main.log("test helper: pressing F10 " + where);
             press(Input.Keys.F10, false);
