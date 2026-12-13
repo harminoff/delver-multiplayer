@@ -62,14 +62,19 @@ import java.util.TreeMap;
  * or flash, music, a shop, a teleport of the player) and trigger nothing else. Each game runs those for its
  * own player and they get no number.
  *
- * What the joiner does goes to the host: a Use press on a door, button or trigger is taken from the game's
- * input (Use) and the host's game does the use with a stand-in carrying the joiner's keys; a key the door
- * took is taken from the joiner, and whatever the game said ("locked") is shown to the joiner. Damage done
- * to a door or breakable in the joiner's game is sent to the host's: the joiner's copies carry an extra
- * BUFFER of health, so nothing breaks here first, and any drop below it is the joiner's hit. Walking into
- * things counts on the host: its touch triggers, movers, doors and spikes take their turn here (not in the
- * game's loop) with the level's spatial hash able to find the other player (JoinerHash, as Monsters
- * does), so a pressure plate, a collapsing floor or spikes react to the joiner as to the host.
+ * What a joiner does goes to the host: a Use press on a door, button or trigger is taken from the game's
+ * input (Use) and the host's game does the use with a stand-in carrying that joiner's keys; a key the door
+ * took is taken from that joiner, and whatever the game said ("locked") is shown to them alone. Damage done
+ * to a door or breakable in a joiner's game is sent to the host's: the joiner's copies carry an extra
+ * BUFFER of health, so nothing breaks there first, and any drop below it is that joiner's hit. What changes
+ * on the host goes to every joiner with the next state. Walking into things counts on the host: its touch
+ * triggers, movers, doors and spikes take their turn here (not in the game's loop) with the level's spatial
+ * hash able to find every joiner standing in the level (JoinerHash, with Monsters' stand-ins), so a pressure
+ * plate, a collapsing floor or spikes react to any joiner as to the host.
+ *
+ * Several joiners: the host numbers the level once, for everyone. A joiner who gets the level alone (late, or
+ * asking again) is sent the numbers as they are then (levelSentTo); one who cannot find something, or asks
+ * for it, is sent it alone. A joiner takes all of this from the host only.
  */
 final class Fixtures extends Feature {
     /** What has a number: everything the joiner's game holds back or shows from the host. */
@@ -120,11 +125,14 @@ final class Fixtures extends Feature {
     private final IntMap<byte[]> sent = new IntMap<byte[]>();
     private final IntSet present = new IntSet();
     private final ByteBuffer record = ByteBuffer.allocate(RECORD);
-    /** Stands in for the joiner when the host's game does a use for them (keys, position). */
+    /** Stands in for a joiner when the host's game does a use for them (keys, position). */
     private RemotePlayer user;
     private final Array<Entity> finished = new Array<Entity>();
-    private float lastOtherX = Float.NaN, lastOtherY;
-    /** For the logs: uses and hits done for the joiner. */
+    /** Host: where each joiner's stand-in was last frame (for the speed proximity spikes look for). */
+    private final IdentityHashMap<Peer, float[]> lastAt = new IdentityHashMap<Peer, float[]>();
+    /** Host, this frame: the stand-ins of the joiners standing in this level. */
+    private final Array<RemotePlayer> meeting = new Array<RemotePlayer>(false, 4);
+    /** For the logs: uses and hits done for the joiners (all of them together). */
     int usesDone, hitsDone;
 
     // Joiner
@@ -223,13 +231,13 @@ final class Fixtures extends Feature {
         quietened.clear();
         sendClock = 0f;
         allClock = ALL_EVERY;
-        lastOtherX = Float.NaN;
+        lastAt.clear();
         if (main.hosting()) {
             epoch = ++levelsShared;
             byte[] manifest = ids.numberAndDescribe(level, KIND, epoch);
             main.send(Link.FIX_MANIFEST, manifest);
             Main.log("fixtures: level " + epoch + " (" + level.levelName + ") has " + ids.size() + " numbered: " + census(ids)
-                    + "; not numbered: " + unnumbered(level));
+                    + "; not numbered: " + unnumbered(level) + (main.peers().size() > 1 ? "; list sent to all " + main.peers().size() + " joiners" : ""));
         } else {
             ids.clear();
             epoch = 0;
@@ -240,6 +248,65 @@ final class Fixtures extends Feature {
             holdAll(level);
         }
         if (test != null) test.levelShared(game);
+    }
+
+    /**
+     * Host: the level went to this player alone (they joined late, or their game asked for it again); the others
+     * keep theirs, and the numbers stay as they are. They get the list of the numbers as they are now, alone, and
+     * everyone gets the whole state at once (the whole state is sent to all once a second anyway).
+     */
+    @Override
+    void levelSentTo(Game game, Peer peer) {
+        if (!main.hosting() || level == null || game.level != level) return;
+        byte[] manifest = currentManifest();
+        main.sendTo(peer, Link.FIX_MANIFEST, manifest);
+        lastAt.remove(peer);
+        allClock = ALL_EVERY;
+        urgent = true;
+        Main.log("fixtures: level " + epoch + " (" + level.levelName + ") sent to " + peer + " alone; told them the " + ids.size()
+                + " numbers as they are");
+    }
+
+    /**
+     * Host: the manifest (as Ids writes it) of what the level holds now with the numbers it already has, in the
+     * order the level is packed: what persists and is active, of a numbered kind. Anything not yet numbered is
+     * left out: the next state numbers it and sends it to everyone whole.
+     */
+    private byte[] currentManifest() {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream(4096);
+        DataOutputStream out = new DataOutputStream(bytes);
+        int count = 0;
+        try {
+            Array<Entity>[] lists = Ids.lists(level);
+            for (int tag = 0; tag < lists.length; tag++) {
+                if (lists[tag] == null) continue;
+                for (Entity entity : lists[tag]) {
+                    if (!entity.persists || !entity.isActive || !KIND.is(entity)) continue;
+                    int number = ids.of(entity);
+                    if (number == 0) continue;
+                    byte[] name = entity.getClass().getName().getBytes(UTF8);
+                    out.writeInt(number);
+                    out.writeByte(tag);
+                    out.writeShort(name.length);
+                    out.write(name);
+                    out.writeFloat(entity.x);
+                    out.writeFloat(entity.y);
+                    out.writeFloat(entity.z);
+                    count++;
+                }
+            }
+        } catch (IOException impossible) {
+            throw new IllegalStateException(impossible);
+        }
+        ByteBuffer manifest = ByteBuffer.allocate(8 + bytes.size());
+        manifest.putInt(epoch).putInt(count).put(bytes.toByteArray());
+        return manifest.array();
+    }
+
+    /** A player went; the others play on. */
+    @Override
+    void left(Peer peer) {
+        lastAt.remove(peer);
     }
 
     @Override
@@ -254,6 +321,8 @@ final class Fixtures extends Feature {
         for (Map.Entry<Mover, Mover.MoverStartMode> entry : quietened.entrySet()) entry.getKey().moverMode = entry.getValue();
         buffered.clear();
         quietened.clear();
+        lastAt.clear();
+        meeting.clear();
         ids.clear();
         sent.clear();
         shown.clear();
@@ -285,42 +354,63 @@ final class Fixtures extends Feature {
 
     /**
      * The host's doors, movers, spikes and touch triggers take their turn here, before the game's loop,
-     * with the level's spatial hash able to find the other player; the game's loop then skips them.
+     * with the level's spatial hash able to find every joiner standing in this level; the game's loop then
+     * skips them. So a plate is held down, a floor gives way and spikes come up under any player.
      */
     private void meetJoiner(Game game) {
         Level level = game.level;
-        if (!(level.spatialhash instanceof JoinerHash) || main.downed.otherDown()) return;
+        if (!(level.spatialhash instanceof JoinerHash)) return;
         if (game.gameOver || (OverlayManager.instance != null && OverlayManager.instance.shouldPauseGame())) return;
         JoinerHash hash = (JoinerHash) level.spatialhash;
-        RemotePlayer other = main.monsters.other;
         float delta = Math.min(Gdx.graphics.getDeltaTime(), 0.083f) * 60f * game.GetGameTimeScale();
-        // Proximity spikes look for something moving; the stand-in's speed is how far the other player went.
-        float vx = 0f, vy = 0f;
-        if (!Float.isNaN(lastOtherX) && delta > 0f) {
-            vx = (other.x - lastOtherX) / delta;
-            vy = (other.y - lastOtherY) / delta;
-            if (Math.abs(vx) > 0.2f || Math.abs(vy) > 0.2f) vx = vy = 0f;   // a jump, not a walk
+        // Every joiner here and standing (one knocked down or out sets nothing off), each by their stand-in.
+        meeting.clear();
+        for (Peer peer : main.peers()) {
+            if (!peer.here() || main.downed.down(peer)) {
+                lastAt.remove(peer);
+                continue;
+            }
+            RemotePlayer stand = main.monsters.remote(peer);
+            if (stand == null) continue;
+            // Proximity spikes look for something moving; the stand-in's speed is how far that player went.
+            float vx = 0f, vy = 0f;
+            float[] last = lastAt.get(peer);
+            if (last == null) {
+                last = new float[2];
+                lastAt.put(peer, last);
+            } else if (delta > 0f) {
+                vx = (stand.x - last[0]) / delta;
+                vy = (stand.y - last[1]) / delta;
+                if (Math.abs(vx) > 0.2f || Math.abs(vy) > 0.2f) vx = vy = 0f;   // a jump, not a walk
+            }
+            last[0] = stand.x;
+            last[1] = stand.y;
+            stand.xa = vx;
+            stand.ya = vy;
+            meeting.add(stand);
         }
-        lastOtherX = other.x;
-        lastOtherY = other.y;
-        String turnWas = other.turnOf;
+        if (meeting.size == 0) return;
+        String[] turnWas = new String[meeting.size];
+        for (int i = 0; i < meeting.size; i++) turnWas[i] = meeting.get(i).turnOf;
         try {
-            other.xa = vx;
-            other.ya = vy;
             for (Array<Entity> list : new Array[] {level.entities, level.non_collidable_entities}) {
                 if (list == null) continue;
                 finished.clear();
                 for (int i = 0; i < list.size; i++) {
                     Entity entity = list.get(i);
                     if (!entity.isActive || entity.skipTick || !meetsJoiner(entity)) continue;
-                    if (entity instanceof Mover) bumped((Mover) entity, level, other);
+                    if (entity instanceof Mover) {
+                        for (RemotePlayer stand : meeting) bumped((Mover) entity, level, stand);
+                    }
                     entity.skipTick = true;
-                    other.turnOf = entity instanceof Spikes ? "spikes" : entity instanceof Mover ? "a moving block" : Ids.describe(entity);
-                    hash.extra = other;
+                    String what = entity instanceof Spikes ? "spikes" : entity instanceof Mover ? "a moving block" : Ids.describe(entity);
+                    for (RemotePlayer stand : meeting) stand.turnOf = what;
+                    hash.extras.clear();
+                    hash.extras.addAll(meeting);
                     try {
                         entity.tick(level, delta);
                     } finally {
-                        hash.extra = null;
+                        hash.extras.clear();
                     }
                     if (!entity.isActive) finished.add(entity);
                 }
@@ -332,14 +422,17 @@ final class Fixtures extends Feature {
                 finished.clear();
             }
         } finally {
-            hash.extra = null;
-            other.xa = 0f;
-            other.ya = 0f;
-            other.turnOf = turnWas;
+            hash.extras.clear();
+            for (int i = 0; i < meeting.size; i++) {
+                RemotePlayer stand = meeting.get(i);
+                stand.xa = 0f;
+                stand.ya = 0f;
+                stand.turnOf = turnWas[i];
+            }
         }
     }
 
-    /** A mover that starts when walked into starts when the other player stands on it or walks into it. */
+    /** A mover that starts when walked into starts when a joiner stands on it or walks into it. */
     private static void bumped(Mover mover, Level level, RemotePlayer other) {
         if (mover.moverMode != Mover.MoverStartMode.ON_PLAYER_TOUCH && mover.moverMode != Mover.MoverStartMode.ON_ANY_TOUCH) return;
         Array<Entity> under = level.getEntitiesColliding(other.x, other.y, other.z - 0.06f, other);
@@ -519,33 +612,40 @@ final class Fixtures extends Feature {
                 + whole.length + " bytes");
     }
 
-    private void resend(int number, String why) {
+    /** Host: one joiner could not find a numbered entity, or asked for it: it goes to them alone. */
+    private void resend(int number, String why, Peer to) {
         Entity entity = ids.get(number);
         int tag = entity == null || !entity.isActive ? -1 : Ids.listOf(level, entity);
         if (tag < 0) {
-            Main.log("fixtures: the joiner " + why + " " + number + ", which is gone here");
+            Main.log("fixtures: " + to + " " + why + " " + number + ", which is gone here");
             ByteBuffer body = ByteBuffer.allocate(9);
             body.putInt(epoch).putInt(number).put(REMOVED);
-            main.send(Link.FIX_GONE, body.array());
+            main.sendTo(to, Link.FIX_GONE, body.array());
             return;
         }
-        spawn(number, entity, tag, why);
+        byte[] whole = EntityBytes.write(entity);
+        if (whole == null) return;
+        ByteBuffer body = ByteBuffer.allocate(9 + whole.length);
+        body.putInt(epoch).putInt(number).put((byte) tag).put(whole);
+        main.sendTo(to, Link.FIX_SPAWN, body.array());
+        Main.log("fixtures: sent " + name(entity) + " " + number + " (" + why + ") to " + to + " at " + round(entity.x) + ", " + round(entity.y)
+                + ", " + whole.length + " bytes");
     }
 
-    /** Host: the joiner pressed Use on a numbered entity. The game's own use, with a stand-in for them. */
-    private void used(Game game, ByteBuffer body) {
+    /** Host: a joiner pressed Use on a numbered entity. The game's own use, with a stand-in for them. */
+    private void used(Game game, ByteBuffer body, Peer from) {
         int theirs = body.getInt(), number = body.getInt(), keys = body.getInt();
         float projx = body.getFloat(), projy = body.getFloat();
         if (theirs != epoch || game.level != level) return;
         Entity entity = ids.get(number);
         if (entity == null || !entity.isActive || !usable(entity)) {
-            Main.log("fixtures: the joiner used " + number + ", which is not here to use");
+            Main.log("fixtures: " + from + " used " + number + ", which is not here to use");
             return;
         }
         RemotePlayer stand = user();
-        stand.x = main.otherX();
-        stand.y = main.otherY();
-        stand.z = main.otherZ();
+        stand.x = from.x();
+        stand.y = from.y();
+        stand.z = from.z();
         stand.keys = keys;
         // Whatever the game says about it ("locked", "unlocked") is the joiner's to see, not this player's.
         Array<String> said = new Array<String>(Game.message);
@@ -569,8 +669,8 @@ final class Fixtures extends Feature {
         byte[] text = message.getBytes(UTF8);
         ByteBuffer reply = ByteBuffer.allocate(14 + text.length);
         reply.putInt(epoch).putInt(number).putInt(keysTaken).putShort((short) text.length).put(text);
-        main.send(Link.FIX_USED, reply.array());
-        Main.log("fixtures: used " + name(entity) + " " + number + " for the other player (" + before + " to " + after + ")"
+        main.sendTo(from, Link.FIX_USED, reply.array());
+        Main.log("fixtures: used " + name(entity) + " " + number + " for " + from + " (" + before + " to " + after + ")"
                 + (keysTaken > 0 ? ", taking " + keysTaken + " of their " + keys + " key(s)" : keys > 0 ? ", they carry " + keys + " key(s)" : "")
                 + (message.isEmpty() ? "" : "; the game said \"" + message.replace('\n', ' ') + "\""));
     }
@@ -596,21 +696,25 @@ final class Fixtures extends Feature {
         return true;
     }
 
-    /** Host: the joiner's game hit a door or breakable; the host's takes the hit. */
-    private void hit(Game game, ByteBuffer body) {
+    /** Host: a joiner's game hit a door or breakable; the host's takes the hit. */
+    private void hit(Game game, ByteBuffer body, Peer from) {
         int theirs = body.getInt(), number = body.getInt(), damage = body.getInt();
         float projx = body.getFloat(), projy = body.getFloat();
         if (theirs != epoch || game.level != level) return;
         Entity entity = ids.get(number);
         if (entity == null || !entity.isActive || (!(entity instanceof Breakable) && !(entity instanceof Door))) {
-            Main.log("fixtures: the joiner hit " + number + ", which is not here to hit");
+            Main.log("fixtures: " + from + " hit " + number + ", which is not here to hit");
             return;
         }
         int before = hp(entity);
-        entity.hit(projx, projy, damage, 0f, Weapon.DamageType.PHYSICAL, user());
+        RemotePlayer stand = user();
+        stand.x = from.x();
+        stand.y = from.y();
+        stand.z = from.z();
+        entity.hit(projx, projy, damage, 0f, Weapon.DamageType.PHYSICAL, stand);
         hitsDone++;
         urgent = true;
-        Main.log("fixtures: the other player hit " + name(entity) + " " + number + " for " + damage + ": health " + before + " to " + hp(entity));
+        Main.log("fixtures: " + from + " hit " + name(entity) + " " + number + " for " + damage + ": health " + before + " to " + hp(entity));
     }
 
     private RemotePlayer user() {
@@ -620,15 +724,22 @@ final class Fixtures extends Feature {
 
     // Messages
 
+    /**
+     * Host: a joiner's report, question, Use or hit, answered to that joiner alone (what it changes goes to
+     * everyone with the next state). Joiner: the host's word, taken from the host only.
+     */
     @Override
-    boolean received(byte type, ByteBuffer body, Game game) {
+    boolean received(byte type, ByteBuffer body, Game game, Peer from) {
         if (type < Link.FIX_MANIFEST || type > Link.FIX_USED) return false;
+        if (from == null) return true;
         try {
             if (main.hosting()) {
-                if (type == Link.FIX_REPORT) report(body);
-                else if (type == Link.FIX_ASK) asked(body);
-                else if (type == Link.FIX_USE) used(game, body);
-                else if (type == Link.FIX_HIT) hit(game, body);
+                if (type == Link.FIX_REPORT) report(body, from);
+                else if (type == Link.FIX_ASK) asked(body, from);
+                else if (type == Link.FIX_USE) used(game, body, from);
+                else if (type == Link.FIX_HIT) hit(game, body, from);
+            } else if (!from.isHost()) {
+                return true;
             } else if (type == Link.FIX_MANIFEST) {
                 manifest(game, body);
             } else if (type == Link.FIX_SPAWN) {
@@ -646,23 +757,23 @@ final class Fixtures extends Feature {
         return true;
     }
 
-    private void report(ByteBuffer body) {
+    private void report(ByteBuffer body, Peer from) {
         int theirs = body.getInt(), listed = body.getInt(), matched = body.getInt(), outOfOrder = body.getInt(), extra = body.getInt();
         int missing = body.getInt();
         StringBuilder which = new StringBuilder();
         for (int i = 0; i < missing; i++) {
             int number = body.getInt();
             which.append(i == 0 ? " " : ", ").append(number);
-            if (theirs == epoch) resend(number, "could not find");
+            if (theirs == epoch) resend(number, "could not find", from);
         }
-        Main.log("fixtures: the joiner matched " + matched + " of " + listed + " in level " + theirs
+        Main.log("fixtures: " + from + " matched " + matched + " of " + listed + " in level " + theirs
                 + (theirs == epoch ? "" : " (an old level; now " + epoch + ")") + "; " + outOfOrder + " out of order, "
                 + missing + " missing" + which + ", " + extra + " extra of its own taken away");
     }
 
-    private void asked(ByteBuffer body) {
+    private void asked(ByteBuffer body, Peer from) {
         int theirs = body.getInt(), number = body.getInt();
-        if (theirs == epoch) resend(number, "asked for");
+        if (theirs == epoch) resend(number, "asked for", from);
     }
 
     private boolean current(Game game, int theirs) {

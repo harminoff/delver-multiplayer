@@ -6,7 +6,7 @@ import com.interrupt.dungeoneer.game.Pathfinding;
 
 /**
  * The game's map of "which way to the player", for one named player. The game keeps a single map and
- * redraws it around whoever sits in its "player" seat at that moment; with two players each gets a map of
+ * redraws it around whoever sits in its "player" seat at that moment; with several players each gets a map of
  * their own, redrawn around them and nobody else.
  */
 final class Paths extends Pathfinding {
