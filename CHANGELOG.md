@@ -3,6 +3,40 @@
 The first `## ` heading is the version `tools\package-workshop.ps1` puts in the Workshop item's `version.txt`.
 For each upload, add a heading here and write the change notes for Steam in `workshop\changenotes.txt`.
 
+## 0.4.0 (not released yet)
+
+Up to four players in a run. Everyone needs this version: a game on 0.3.x and a game on 0.4 refuse each other
+(protocol 5).
+
+- One host and up to three players who join. Every player sees every other: figure, name tag, attacks,
+  knock-downs and what they have in flight. One player leaving changes nothing for the rest; the host leaving
+  still ends the session for all.
+- The waiting room has a row for each player, with Ready for each and a Remove button for each on the host's
+  page. Start needs everyone ready and brings everyone into the run together. The room and the run are full
+  at four.
+- Monsters go for the nearest player they could notice who is standing. Their hits, knockback, pushes and
+  status effects reach the right player's game, and so does a teleport trap.
+- Every joiner sees and fights the host's monsters. A kill and its experience go to the player who hurt the
+  monster last.
+- Doors, buttons, pressure plates, spikes and breakables work for every player, and the level's sounds and
+  lights reach every joiner.
+- Loot is first come among all players, decided by the host. Gold is split evenly among the players in the
+  level who are not out; the one who picked it up keeps what is left over. (Before, a joiner who was out
+  still got half of what the host found.)
+- Stairs, warps and the way out wait for every player who is not out, and the waiting line names who the
+  party is waiting for. A player still loading the level holds the stairs shut.
+- Any standing player can revive a knocked-down one. One reviver counts at a time, the first to start; a
+  second is told someone already is. The run ends when nobody is left standing.
+- An out player's view follows the nearest standing player, and they come back beside the party on the next
+  floor.
+- An item given to a player who left before their game had it goes back on the floor.
+- The menu's page shrinks to fit when it is taller than the window.
+- For testers: `tools/run-party.sh` starts a host and any number of joiners, each its own player.
+
+Tested with two, three and four games on one PC, by address. Nothing over Steam was run with more than one
+joiner: the lobby's "full" mark, who the host lets connect and invites with several players are changed by
+reading the code only.
+
 ## 0.3.5 (2026-12-13)
 
 - Menus no longer stop the world for both players. The host's pause menu (or map, level-up, options) froze the

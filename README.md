@@ -1,7 +1,7 @@
 # Delver Multiplayer
 
 A code mod for [Delver](https://store.steampowered.com/app/249630/Delver/) 1.08 that puts two players in the
-same dungeon. The host's game runs the world: its monsters, items, doors and traps are the ones both players
+same dungeon (up to four in the version being built, 0.4.0: see [More than two players](#more-than-two-players)). The host's game runs the world: its monsters, items, doors and traps are the ones both players
 see, fight, pick up and use. The first co-op rules (stairs, downed and revive, shared loot and experience)
 are in. Everything so far has been tested with two games on one PC, not yet by two people over a network.
 The rules it is being built towards are in [RULES.md](RULES.md). The current release is **0.3.5**, on the
@@ -100,6 +100,41 @@ Steam Workshop (see [Getting it](#getting-it-steam-workshop)); what changed in e
   the spot it walks to, else the way it last went) and sent with its position; which side is seen is each game's own. This works in
   a hosted game with nobody joined yet too, but not in single-player.
 
+## More than two players
+
+Version 0.4.0, built on 2026-12-13 and not released yet, takes a run from two players to up to four: one
+host and up to three who join. The rest of this file still describes play between two ("the other player",
+"the joiner"); read it as "each other player" and "each joiner". What is different with more than two:
+
+- The host stays in the middle. Each joiner is connected only to the host; what one joiner's game says about
+  its own player (where it is, what it shot, that it is down, that it is at the stairs) goes to the host,
+  which passes it on to the other joiners. Every player has a number: the host is 0, joiners get 1, 2, 3
+  from the host. The host tells every game who is in the session by name and figure only.
+- The number of players is one constant, `Session.MAX_PLAYERS` (4). Nothing else in the code assumes a
+  number. The wire protocol is 5: a 0.3.x game and a 0.4 game refuse each other.
+- The rules for more than two (who a monster goes for, stairs, revive, gold, joining and leaving) are in
+  [RULES.md](RULES.md).
+- In the code: `Peer` is one other player as this game knows them, `Main` keeps the list (`main.peers()`),
+  and a `Feature` is told who a message came from and when a player joins or leaves. The contract is written
+  at the top of `Feature.java`; which messages the host passes on is in `Link.relayed`.
+- Testing: `tools/run-party.sh [--fresh | --fresh-coop] "<host options>" "<join 1 options>" ["<join 2
+  options>" ...] [port]` starts a host and one joiner for each further option string, each with its own
+  identity, settings file and log (`test/join.log`, `test/join2.log`, `test/join3.log`). A new player can
+  only join at the camp, so a test that goes below it first runs a short party at the camp with
+  `--fresh-coop` to make every joiner a member of the run, then the real test without it. New options:
+  `spot=DX:DY`, `pace=D`, `face=A`, `party=N`, `deep`, `revive=T@S` (whom to revive, by number),
+  `hazardfor=N`, `hop=T:DX:DY`, `loot=party`; each is described at the top of its test class.
+- Tested on 2026-12-13 with two, three and four games on one PC, by address, no exceptions in any log and
+  the decoy saves unchanged: the two-game stairs and revive, fight, loot and fixtures tests as before; with
+  three and four games, everyone seeing everyone at the camp, a fifth game refused as full, one joiner
+  leaving and coming back, the waiting room with four rows, stairs that wait for and name the last player,
+  the host revived by the second joiner, a skeleton going for the third joiner and then the second when that one came nearer (its hits reaching each of them and nobody else, the second joiner's sword hits counting on the host), and the loot script (gold split four ways to the coin, every race
+  with one winner, nothing doubled or lost over two floors).
+- Seen only in the separate tests of each part, before they were put together: a second joiner's kill and its experience, an archer and an explosion on a second joiner, doors, buttons and plates used by a second and third joiner, two revivers at once, an out player's view, and the run ending with all three down.
+- Not tested: anything over Steam with more than one joiner (the lobby's "full" mark, who the host lets
+  connect, invites); warps and the way out with three or more; a gold split while someone is down or out;
+  two PCs, as before.
+
 ## What it does not do yet
 
 - A copy of something in flight is drawn where its own game last said it was, carried on along its speed:
@@ -137,7 +172,7 @@ Steam Workshop (see [Getting it](#getting-it-steam-workshop)); what changed in e
   But a hostile or broken partner can still make your game use a lot of memory or stop (a level that says
   it holds a huge list), and can cheat: their own character, and the items they drop into the host's
   level, are theirs to make up.
-- Two players only ("the other player" is assumed throughout the code), Windows only (the setup line runs
+- Two players in the released version (0.3.5); up to four in 0.4.0, and no more yet. Windows only (the setup line runs
   the Java that comes with Delver on Windows), and both players need the mod. Everyone plays the game's one
   character; its unused classes (rogue, archer, wizard) are not offered.
 - Monsters, their numbers and the loot are as in single player: nothing is tuned for two players yet.
