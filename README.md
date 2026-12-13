@@ -4,7 +4,9 @@ A code mod for [Delver](https://store.steampowered.com/app/249630/Delver/) 1.08 
 same dungeon. The host's game runs the world: its monsters, items, doors and traps are the ones both players
 see, fight, pick up and use. The first co-op rules (stairs, downed and revive, shared loot and experience)
 are in. Everything so far has been tested with two games on one PC, not yet by two people over a network.
-The rules it is being built towards are in [RULES.md](RULES.md).
+The rules it is being built towards are in [RULES.md](RULES.md). The current release is **0.3.5**, on the
+Steam Workshop (see [Getting it](#getting-it-steam-workshop)); what changed in each version is in
+[CHANGELOG.md](CHANGELOG.md).
 
 ## What it does
 
@@ -79,6 +81,13 @@ The rules it is being built towards are in [RULES.md](RULES.md).
   on, and so does the joiner's game, as it already does under the game's character screen. A player with a
   menu open stands still and can be hurt. When the other player leaves, a menu still open stops the game
   again, as alone.
+- Players meet in a waiting room before the run starts: the host sees who has come in and how they look,
+  the joiner ticks Ready, and Start begins the run in both games at once. A friend is found from the Steam
+  friends list, by an invite, or by address. A host who ticks Public lets anyone on Steam find the run under
+  Find a public game and join it.
+- What the other game sends (levels, items, monsters, characters) is loaded only as the kinds of things a
+  game holds, so a stranger's game cannot make yours build anything else; a message that can't be read is
+  dropped on its own.
 - Monsters show their backs. Delver draws every monster from the front, whichever way it goes; with two
   players one of them often sees a monster from behind. The mod ships back sheets for the game's own
   monster sheets (`mod\DelverMultiplayer\backs`; made ahead of time from the game's sprites with an image
