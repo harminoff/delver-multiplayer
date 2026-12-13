@@ -16,7 +16,8 @@ import com.interrupt.dungeoneer.gfx.drawables.DrawableText;
 import com.interrupt.dungeoneer.ui.FontBounds;
 
 /**
- * The other player's name over their head: the game's own in-world text (Text, drawn as DrawableText), small,
+ * A player's name over their head (each other player has one NameTag, in their Peer, each with its own Text, so
+ * the tags of several players never take each other's place or out of a level): the game's own in-world text (Text, drawn as DrawableText), small,
  * centred, in a colour of its own, fully lit like the stand-in, a little above the top of the figure's
  * standing frame. From further than NEAR tiles the letters are drawn larger, so that they stay readable. Like the stand-in it is never saved or sent (persists is off; Main.pack and the game's own
  * save leave it out, and it goes back the next frame), and it is taken out of the level wherever the
@@ -31,7 +32,7 @@ import com.interrupt.dungeoneer.ui.FontBounds;
  * level's adding, and is moved by hand each frame after the stand-in has been (it follows the stand-in's
  * eased position, so it does not jitter).
  *
- * Settings.NAME_TAGS "off" hides it.
+ * Settings.NAME_TAGS "off" hides every tag (each checks it every frame, so the setting takes at once).
  */
 final class NameTag {
     /** Text scale near by: letters about a tenth of a tile high. */
@@ -57,9 +58,9 @@ final class NameTag {
     /**
      * Every frame of a shared level, after the stand-in has been placed and Downed has said whether it shows.
      *
-     * @param standIn the other player's stand-in, or null when they are not shown
+     * @param standIn the player's stand-in, or null when they are not shown
      * @param figure  the figure the stand-in shows (for the height of its head)
-     * @param who     the other player's name
+     * @param who     the player's name
      */
     void frame(Game game, Sprite standIn, Figure figure, String who, boolean down) {
         if (standIn == null || standIn.hidden || who == null || who.isEmpty() || !Settings.on(Settings.NAME_TAGS, true)) {
@@ -86,7 +87,7 @@ final class NameTag {
             tag.text = printable(who);
             if (!tag.text.equals(logged)) {
                 logged = tag.text;
-                Main.log("name tag: \"" + tag.text + "\" over the other player");
+                Main.log("name tag: \"" + tag.text + "\" over a player");
             }
         }
         // A save takes it out of the level (it does not persist); it goes back the next frame.

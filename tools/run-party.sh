@@ -12,7 +12,7 @@
 # multiplayer-settings-joinK.txt. Output: test/host.log, test/join.log, test/join2.log, test/join3.log, ...
 #
 #   --fresh          wipe all of the test copy's saves first, so every game starts a new one at the camp
-#   --fresh-coop     wipe only the co-op saves (save/20, save/21, their game_N.dat, save/coop-old-*)
+#   --fresh-coop     wipe only the co-op saves (save/20 to save/29, their game_N.dat, save/coop-old-*)
 #   --gap S          seconds between one joiner starting and the next (default 4; 0 starts them together)
 #   --kill K:T       kill joiner K's process T seconds after it starts (not a clean leave)
 #   --again K:T "<options>"   T seconds after joiner K has gone (quit, stop or killed), start it again, with the
@@ -37,7 +37,7 @@ while [ $# -gt 0 ]; do
             find "$test/game/save" -mindepth 1 -maxdepth 1 ! -name options.txt -exec rm -rf {} +
             shift ;;
         --fresh-coop)
-            rm -rf "$test/game/save/20" "$test/game/save/21" "$test/game/save/game_20.dat" "$test/game/save/game_21.dat" "$test/game/save"/coop-old-*
+            rm -rf "$test/game/save"/2[0-9] "$test/game/save"/game_2[0-9].dat "$test/game/save"/coop-old-*
             rm -f "$test/game/delvermp-test-marks.txt"
             shift ;;
         --gap) gap="$2"; shift 2 ;;
