@@ -37,6 +37,9 @@ import com.interrupt.dungeoneer.input.Actions;
  *   fightfor=S  stop S seconds after starting (40 unless given)
  *   away=T      at T, go (put, not walked) to a free tile more than 17 tiles from the other player, where the
  *               game runs nothing near them for this player
+ *   bait=ITEM   (host) from 2 seconds after both players are in a dungeon level, once there is a monster, lay the item called ITEM (a potion, say)
+ *               on the floor 0.6 tiles behind the living monster nearest the other player (as the other player sees it), to show what the
+ *               joiner's game does to the host's items caught in its explosions
  *
  * And while testing, every change in this player's experience, level or kill count is logged.
  */
@@ -51,6 +54,8 @@ final class FightTest {
     private final String potion = Dev.value("potion");
     private final float awayAt = seconds("away");
     private boolean gone;
+    private final String bait = Dev.value("bait");
+    private boolean baited;
 
     private Level level;
     private boolean armed;
@@ -102,6 +107,7 @@ final class FightTest {
         }
         float delta = Gdx.graphics.getDeltaTime();
         clock += delta;
+        if (bait != null && !baited && mirror.main.hosting() && clock >= 2f) baited = layBait(game, clock > 30f);
         if (!gone && awayAt >= 0f && clock >= awayAt) {
             gone = true;
             goAway(game);
@@ -224,6 +230,34 @@ final class FightTest {
             }
         }
         Main.log("fight test: nowhere out of reach of the other player to go");
+    }
+
+    /** Host: the bait item, lying 0.6 tiles behind the living monster nearest the other player. */
+    private boolean layBait(Game game, boolean last) {
+        float[] other = mirror.main.standInAt();
+        Monster nearest = null;
+        float best = Float.MAX_VALUE;
+        for (Entity entity : game.level.entities) {
+            if (!(entity instanceof Monster) || !entity.isActive || !((Monster) entity).isAlive() || other == null) continue;
+            float d = (float) Math.hypot(entity.x - other[0], entity.y - other[1]);
+            if (d < best) {
+                best = d;
+                nearest = (Monster) entity;
+            }
+        }
+        Item item = Game.GetItemManager().FindItem(bait, Item.ItemCondition.normal);
+        if (nearest == null || item == null) {
+            if (item == null || last) Main.log("fight test: no " + (item == null ? "item called " + bait : "monster") + " for the bait");
+            return item == null || last;
+        }
+        // Behind the monster, as seen from the other player: in reach of what explodes at the monster, out of anyone's way.
+        float dx = nearest.x - other[0], dy = nearest.y - other[1], length = Math.max(0.01f, (float) Math.hypot(dx, dy));
+        item.x = nearest.x + dx / length * 0.6f;
+        item.y = nearest.y + dy / length * 0.6f;
+        item.z = nearest.z;
+        game.level.SpawnEntity(item);
+        Main.log("fight test: laid " + bait + " at " + Mirror.round(item.x) + ", " + Mirror.round(item.y) + " beside " + nearest.name);
+        return true;
     }
 
     private void arm(Player me, String why) {

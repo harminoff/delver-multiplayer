@@ -1,10 +1,9 @@
-[b]0.3.3[/b]
+[b]0.3.4[/b]
 
 [list]
-[*]A Multiplayer menu: the main menu and the pause menu now have a Multiplayer button. Host, pick a Steam friend who is hosting from a list (or type an address) to join, leave, and set your name and figure there. No text files to edit.
-[*]Choose how your partner sees you: nine of the game's own monsters, from the thief to the skeleton. Pick one in the menu (or press F7). Your partner sees the change at once.
-[*]Your partner's name now floats over their head. The menu can switch names off.
-[*]The F9, F10 and F11 keys still work.
+[*]You now see what flies: monsters' arrows and spells, your partner's arrows, spells and thrown items, and bombs and thrown potions, with the explosions they end in.
+[*]The joiner's arrows that miss are no longer lost: they land in the shared dungeon for either of you to pick up.
+[*]Fixed: for the joiner, a potion lying in a blast could go off again and again, hurting the monsters beside it.
 [/list]
 
-Works with 0.3.0, 0.3.1 and 0.3.2: you can play together while one of you is still on an older one. A partner on an older one is drawn as the thief, and sees you as the thief.
+Works with 0.3.0 to 0.3.3: you can play together while one of you is still on an older one. A partner on an older one doesn't see things in flight.

@@ -105,6 +105,8 @@ public final class Main implements Runnable {
     final Loot loot = new Loot();
     /** The level's doors, buttons, movers and breakables, the host's in both games, and their numbers. */
     final Fixtures fixtures = new Fixtures();
+    /** Things in flight (arrows, spells, bombs), each game's shown in the other. */
+    final Flight flight = new Flight();
     /** Monsters seen from behind, in the co-op game (whether or not anyone has joined yet). */
     final Backs backs = new Backs(this);
     /** Each piece of shared play; see Feature. New ones go on this list, one a line. */
@@ -112,6 +114,7 @@ public final class Main implements Runnable {
         monsters,
         mirror,
         new CoopTest(),
+        flight,   // after Mirror (its level count) and before Loot (a landed arrow is a drop before Loot sweeps strays)
         loot,
         fixtures,
         stairs,

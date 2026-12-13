@@ -1,0 +1,609 @@
+package delvermp;
+
+import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.graphics.Color;
+import com.badlogic.gdx.utils.Array;
+import com.badlogic.gdx.utils.IntArray;
+import com.badlogic.gdx.utils.IntMap;
+import com.interrupt.dungeoneer.entities.Bomb;
+import com.interrupt.dungeoneer.entities.DynamicLight;
+import com.interrupt.dungeoneer.entities.Entity;
+import com.interrupt.dungeoneer.entities.Explosion;
+import com.interrupt.dungeoneer.entities.Item;
+import com.interrupt.dungeoneer.entities.Monster;
+import com.interrupt.dungeoneer.entities.Particle;
+import com.interrupt.dungeoneer.entities.items.FusedBomb;
+import com.interrupt.dungeoneer.entities.items.Weapon;
+import com.interrupt.dungeoneer.entities.projectiles.BeamProjectile;
+import com.interrupt.dungeoneer.entities.projectiles.MagicMissileProjectile;
+import com.interrupt.dungeoneer.entities.projectiles.Missile;
+import com.interrupt.dungeoneer.entities.projectiles.Projectile;
+import com.interrupt.dungeoneer.game.Game;
+import com.interrupt.dungeoneer.game.Level;
+import com.interrupt.dungeoneer.partitioning.SpatialHash;
+
+import java.io.ByteArrayOutputStream;
+import java.io.DataOutputStream;
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.Iterator;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * Things in flight, shown in both games: arrows, spells, a monster's missiles, lit bombs, and (from the
+ * joiner) thrown items, with the explosions they end in.
+ *
+ * Each game sends what its own side has in flight; the other game shows a copy. Nothing about the hits
+ * changes: the game a thing was thrown or cast in still works out what it hits, as before (the host's
+ * monsters' missiles reach the joiner through Monsters, the joiner's arrows and spells reach the host's
+ * monsters through Fight). The copies are only there to be seen.
+ *
+ * A copy is the thing itself, sent whole (EntityBytes) when it first flies. It never runs in the game that
+ * shows it (Entity.skipTick), never persists (so no save holds it, no level carries it, and Loot never
+ * takes it for an item lying there) and lies in the level's list of things nothing collides with. It is
+ * moved from what the sending game says twenty times a second, carried on along its last speed in
+ * between. When the thing ends in the sending game, the copy ends too: a spell bursts and a bomb goes off
+ * the game's own way, but with an empty spatial hash in place for that moment, so the burst finds nobody
+ * to hurt or push, and any explosion it leaves to go off later has no damage, push or effect. An arrow that
+ * stops (in a wall, on the floor) just goes: it is an item lying in the level then, which Loot shares.
+ *
+ * Explosions that no flight ended in (a potion that broke on impact, a trap) are seen by the light every
+ * explosion leaves (Explosion.explode's, the only one with a halo three times the size) and sent as a
+ * place and a colour; the other game makes a harmless explosion there.
+ *
+ * The joiner's arrows that land were lost before: this game made them, so Loot took them away. Now an
+ * arrow (or anything else of the joiner's that flew) that comes to rest is handed to Loot as one of this
+ * player's drops, and goes to the host's level like one.
+ *
+ * Message types FLY_SPAWN to FLY_BOOM (see Link). Each carries the host's count of levels shared as Mirror
+ * has it, so nothing meant for one level shows in another. A game that does not know these types takes no
+ * notice of them: a partner on 0.3.3 or before simply shows nothing in flight, as before.
+ */
+final class Flight extends Feature {
+    private static final float SEND_EVERY = 0.05f;
+    /** A copy that has heard nothing from the other game for this long is taken away. */
+    private static final float SILENT_FOR = 3f;
+    /** An explosion light this near where a thing of this game's ended is that thing's: the copy's ending shows it. */
+    private static final float ENDED_NEAR = 1.5f;
+    /** Speeds (the game's units) above which a thing is in flight: anything, and something that has already come to rest once. */
+    private static final float MOVING = 0.002f, THROWN_AGAIN = 0.05f;
+    /** How a thing ended in the game that sent it. */
+    static final byte HIT = 1, STOPPED = 2;
+    /** One entry of a state message: number, x, y, z, xa, ya, za. */
+    private static final int ENTRY = 4 + 24;
+
+    /** Every copy this game shows, and everything a copy's ending made, so no feature and no scan takes it for this game's own. */
+    private static final Set<Entity> copies = identitySet();
+
+    static boolean isCopy(Entity entity) {
+        return copies.contains(entity);
+    }
+
+    private Level level;
+
+    // Sending: this game's things in flight, by the number the other game knows them by.
+    private final Map<Entity, Integer> mine = new IdentityHashMap<Entity, Integer>();
+    private int next;
+    private float sendClock;
+    private final Set<Entity> present = identitySet();
+    /** This game's things that have come to rest: a settling arrow's last creeping is not a new flight. */
+    private final Set<Entity> rested = identitySet();
+    /** Explosion lights already accounted for (sent, a copy's, or there when the level was shared). */
+    private final Set<Entity> lights = identitySet();
+    /** Where things of this game's ended this frame, so the explosion they made is not sent a second time. */
+    private final Array<float[]> endedAt = new Array<float[]>();
+    /**
+     * Where a copy's ending or an explosion from the other game was shown here, and for how much longer it
+     * counts: an explosion such an ending leaves to go off on a later frame (a bomb's) is the other game's
+     * too, and not sent back.
+     */
+    private final Array<float[]> shownEnds = new Array<float[]>();
+    private float pruneClock;
+
+    // Showing: the other game's things in flight.
+    private final IntMap<Copy> shown = new IntMap<Copy>();
+    private final SpatialHash nobody = new SpatialHash(JoinerHash.CELL);
+
+    /** For the logs and the tests. */
+    int spawnsSent, gonesSent, boomsSent, shownCount, endedCount, boomsShown, landedAsDrops;
+
+    private static final class Copy {
+        final Entity entity;
+        final String name;
+        /** Where the other game last said it was, and its speed then (the game's units: a 60th of a second). */
+        float x, y, z, xa, ya, za;
+        /** Seconds since the other game last said where it is, and since it first showed. */
+        float since, age;
+        int updates;
+        float worst;
+        boolean animate;
+
+        Copy(Entity entity) {
+            this.entity = entity;
+            name = describe(entity);
+            x = entity.x;
+            y = entity.y;
+            z = entity.z;
+            xa = entity.xa;
+            ya = entity.ya;
+            za = entity.za;
+            animate = entity instanceof MagicMissileProjectile || entity instanceof BeamProjectile;
+        }
+    }
+
+    @Override
+    void levelShared(Game game) {
+        if (level != null) Main.log("flight: " + totals());
+        dropCopies();
+        level = game.level;
+        mine.clear();
+        rested.clear();
+        lights.clear();
+        shownEnds.clear();
+        // Explosion lights already in the level are old news.
+        Array<Entity> loose = level.non_collidable_entities;
+        for (int i = 0; loose != null && i < loose.size; i++) {
+            if (explosionLight(loose.get(i))) lights.add(loose.get(i));
+        }
+    }
+
+    @Override
+    void stopped() {
+        if (level != null) Main.log("flight: " + totals());
+        dropCopies();
+        mine.clear();
+        rested.clear();
+        lights.clear();
+        level = null;
+    }
+
+    @Override
+    void frame(Game game, boolean together) {
+        if (level == null || game.level != level) return;
+        float delta = Gdx.graphics.getDeltaTime();
+        for (int i = shownEnds.size - 1; i >= 0; i--) {
+            if ((shownEnds.get(i)[2] -= delta) <= 0f) shownEnds.removeIndex(i);
+        }
+        if (together && main.mirror.ready()) send(game, delta);
+        show(game, delta);
+    }
+
+    // Sending
+
+    private void send(Game game, float delta) {
+        int epoch = main.mirror.epoch();
+        present.clear();
+        endedAt.clear();
+        Array<Entity>[] lists = Ids.lists(level);
+        for (int tag = 0; tag < 2; tag++) {
+            Array<Entity> list = lists[tag];
+            if (list == null) continue;
+            for (int i = 0; i < list.size; i++) {
+                Entity entity = list.get(i);
+                if (!flying(entity)) continue;
+                present.add(entity);
+                if (!mine.containsKey(entity)) spawn(epoch, entity);
+            }
+        }
+
+        // Ended, or come to rest.
+        for (Iterator<Map.Entry<Entity, Integer>> it = mine.entrySet().iterator(); it.hasNext(); ) {
+            Map.Entry<Entity, Integer> entry = it.next();
+            Entity entity = entry.getKey();
+            if (present.contains(entity)) continue;
+            int number = entry.getValue();
+            it.remove();
+            boolean there = entity.isActive && Ids.listOf(level, entity) >= 0;
+            byte how = there ? STOPPED : HIT;
+            ByteBuffer body = ByteBuffer.allocate(21);
+            body.putInt(epoch).putInt(number).putFloat(entity.x).putFloat(entity.y).putFloat(entity.z).put(how);
+            main.send(Link.FLY_GONE, body.array());
+            gonesSent++;
+            if (how == HIT) endedAt.add(new float[] {entity.x, entity.y});
+            else rested.add(entity);
+            if (Dev.on()) {
+                Main.log("flight: " + describe(entity) + " " + number + " " + (how == HIT ? "ended" : "came to rest") + " at "
+                        + Mirror.round(entity.x) + ", " + Mirror.round(entity.y));
+            }
+            // The joiner's own things that land are this player's drops: the host takes them into its level.
+            if (!main.hosting() && there && entity instanceof Item && !main.loot.isDrop(entity)) {
+                if (main.loot.adopt((Item) entity)) landedAsDrops++;
+                else if (Dev.on()) Main.log("flight: " + describe(entity) + " " + number + " is not a drop: " + main.loot.whyNotAdopted((Item) entity));
+            }
+        }
+
+        explosions(epoch);
+
+        sendClock += delta;
+        if (sendClock < SEND_EVERY || mine.isEmpty()) return;
+        sendClock = 0f;
+        ByteBuffer body = ByteBuffer.allocate(8 + mine.size() * ENTRY);
+        body.putInt(epoch).putInt(mine.size());
+        for (Map.Entry<Entity, Integer> entry : mine.entrySet()) {
+            Entity entity = entry.getKey();
+            body.putInt(entry.getValue()).putFloat(entity.x).putFloat(entity.y).putFloat(entity.z)
+                    .putFloat(entity.xa).putFloat(entity.ya).putFloat(entity.za);
+        }
+        main.send(Link.FLY_STATE, body.array());
+    }
+
+    /**
+     * Whether this is one of this game's things in flight. Not a copy, and not anything that does not
+     * persist (particles, lights, the other player's stand-in). The host's thrown items are not: Loot
+     * already shows those flying (an item moving is still one of its items). The joiner's are, since Loot
+     * sends them to the host only once they lie still.
+     */
+    private boolean flying(Entity entity) {
+        if (!entity.isActive || !entity.persists || copies.contains(entity)) return false;
+        // In the joiner's game an item with Loot's number is the host's, held where the host says, even if
+        // something here nudged it; one of this player's drops that Loot has sent is on its way to the host.
+        if (!main.hosting() && (main.loot.ids.of(entity) != 0 || main.loot.isSentDrop(entity)
+                || entity instanceof Bomb && main.loot.hostItemWentOffNear(entity.x, entity.y))) return false;
+        if (entity instanceof Projectile || entity instanceof Bomb) return true;
+        if (entity instanceof FusedBomb && ((FusedBomb) entity).isLit) return true;
+        float speed = Math.abs(entity.xa) + Math.abs(entity.ya) + Math.abs(entity.za);
+        boolean moving = speed > (rested.contains(entity) ? THROWN_AGAIN : MOVING);
+        if (entity instanceof Missile) return moving;
+        return !main.hosting() && moving && entity instanceof Item;
+    }
+
+    private void spawn(int epoch, Entity entity) {
+        int number = ++next;
+        mine.put(entity, number);
+        byte[] whole = EntityBytes.write(entity);
+        if (whole == null) return;
+        ByteBuffer body = ByteBuffer.allocate(8 + whole.length);
+        body.putInt(epoch).putInt(number).put(whole);
+        main.send(Link.FLY_SPAWN, body.array());
+        spawnsSent++;
+        if (Dev.on()) {
+            Main.log("flight: sent " + describe(entity) + " " + number + whose(entity) + " at " + Mirror.round(entity.x) + ", "
+                    + Mirror.round(entity.y) + ", " + whole.length + " bytes");
+        }
+    }
+
+    /** New explosion lights in this game's level: an explosion went off here on the last frame. */
+    private void explosions(int epoch) {
+        Array<Entity> loose = level.non_collidable_entities;
+        if (loose == null) return;
+        for (int i = 0; i < loose.size; i++) {
+            Entity entity = loose.get(i);
+            if (!explosionLight(entity) || !lights.add(entity)) continue;
+            if (copies.contains(entity) || nearEnded(entity)) continue;
+            // In the joiner's game, one of the host's potions going off by itself: the host's has not.
+            if (!main.hosting() && main.loot.hostItemWentOffNear(entity.x, entity.y)) continue;
+            DynamicLight light = (DynamicLight) entity;
+            // The light starts at the explosion's colour times its light boost (1.6), 0.2 above it.
+            ByteBuffer body = ByteBuffer.allocate(28);
+            body.putInt(epoch).putFloat(light.x).putFloat(light.y).putFloat(light.z - 0.2f)
+                    .putFloat(light.lightColor.x / 1.6f).putFloat(light.lightColor.y / 1.6f).putFloat(light.lightColor.z / 1.6f);
+            main.send(Link.FLY_BOOM, body.array());
+            boomsSent++;
+            if (Dev.on()) Main.log("flight: an explosion here at " + Mirror.round(light.x) + ", " + Mirror.round(light.y) + "; sent");
+        }
+        pruneClock += Gdx.graphics.getDeltaTime();
+        if (pruneClock < 1f) return;
+        pruneClock = 0f;
+        for (Iterator<Entity> it = lights.iterator(); it.hasNext(); ) {
+            if (!loose.contains(it.next(), true)) it.remove();
+        }
+        for (Iterator<Entity> it = rested.iterator(); it.hasNext(); ) {
+            Entity entity = it.next();
+            if (!entity.isActive || Ids.listOf(level, entity) < 0) it.remove();
+        }
+        // What copies' endings left, once it is out of the level.
+        for (Iterator<Entity> it = copies.iterator(); it.hasNext(); ) {
+            Entity made = it.next();
+            if (!made.isActive || Ids.listOf(level, made) < 0) {
+                boolean showing = false;
+                for (IntMap.Entry<Copy> entry : shown.entries()) showing |= entry.value.entity == made;
+                if (!showing) it.remove();
+            }
+        }
+    }
+
+    private boolean nearEnded(Entity light) {
+        for (float[] at : endedAt) {
+            if (Math.abs(at[0] - light.x) < ENDED_NEAR && Math.abs(at[1] - light.y) < ENDED_NEAR) return true;
+        }
+        for (float[] at : shownEnds) {
+            if (Math.abs(at[0] - light.x) < ENDED_NEAR && Math.abs(at[1] - light.y) < ENDED_NEAR) return true;
+        }
+        return false;
+    }
+
+    /** The light Explosion.explode leaves: the only one the game gives a halo three times the size. */
+    private static boolean explosionLight(Entity entity) {
+        return entity instanceof DynamicLight && ((DynamicLight) entity).haloSizeMod == 3f && entity.isActive;
+    }
+
+    // Messages
+
+    @Override
+    boolean received(byte type, ByteBuffer body, Game game) {
+        if (type < Link.FLY_SPAWN || type > Link.FLY_BOOM) return false;
+        try {
+            int theirs = body.getInt();
+            if (level == null || game.level != level || !main.mirror.ready() || theirs != main.mirror.epoch()) return true;
+            if (type == Link.FLY_SPAWN) spawned(body);
+            else if (type == Link.FLY_STATE) state(body);
+            else if (type == Link.FLY_GONE) gone(body);
+            else boom(body);
+        } catch (RuntimeException bad) {
+            Main.log("flight: a message of type " + type + " could not be read: " + bad);
+        }
+        return true;
+    }
+
+    private void spawned(ByteBuffer body) {
+        int number = body.getInt();
+        byte[] whole = new byte[body.remaining()];
+        body.get(whole);
+        Entity entity = EntityBytes.read(whole);
+        if (entity == null) return;
+        Copy old = shown.remove(number);
+        if (old != null) take(old.entity);
+        // Only to be seen: never saved or sent, never run, nothing collides with it, nobody picks it up.
+        entity.persists = false;
+        entity.isSolid = false;
+        entity.skipTick = true;
+        if (entity instanceof Item) ((Item) entity).isPickup = false;
+        copies.add(entity);
+        EntityBytes.place(level, entity, 1);
+        shown.put(number, new Copy(entity));
+        shownCount++;
+        if (Dev.on()) {
+            Main.log("flight: showing " + describe(entity) + " " + number + " from the other game at " + Mirror.round(entity.x) + ", "
+                    + Mirror.round(entity.y));
+        }
+    }
+
+    private void state(ByteBuffer body) {
+        int count = body.getInt();
+        if (body.remaining() < count * ENTRY) return;
+        for (int i = 0; i < count; i++) {
+            int number = body.getInt();
+            float x = body.getFloat(), y = body.getFloat(), z = body.getFloat();
+            float xa = body.getFloat(), ya = body.getFloat(), za = body.getFloat();
+            Copy copy = shown.get(number);
+            if (copy == null) continue;
+            copy.worst = Math.max(copy.worst, (float) Math.hypot(copy.entity.x - x, copy.entity.y - y));
+            copy.x = x;
+            copy.y = y;
+            copy.z = z;
+            copy.xa = xa;
+            copy.ya = ya;
+            copy.za = za;
+            copy.since = 0f;
+            copy.updates++;
+        }
+    }
+
+    private void gone(ByteBuffer body) {
+        int number = body.getInt();
+        float x = body.getFloat(), y = body.getFloat(), z = body.getFloat();
+        byte how = body.get();
+        Copy copy = shown.remove(number);
+        if (copy == null) return;
+        Entity entity = copy.entity;
+        entity.x = x;
+        entity.y = y;
+        entity.z = z;
+        if (how == HIT) end(entity);
+        take(entity);
+        endedCount++;
+        if (Dev.on()) {
+            Main.log("flight: " + copy.name + " " + number + " " + (how == HIT ? "ended" : "came to rest") + " in the other game at "
+                    + Mirror.round(x) + ", " + Mirror.round(y) + "; shown " + Mirror.round(copy.age) + " s, " + copy.updates
+                    + " updates, worst " + Mirror.round(copy.worst) + " tiles behind");
+        }
+    }
+
+    private void boom(ByteBuffer body) {
+        final float x = body.getFloat(), y = body.getFloat(), z = body.getFloat();
+        final float r = body.getFloat(), g = body.getFloat(), b = body.getFloat();
+        harmlessly(x, y, new Runnable() {
+            @Override
+            public void run() {
+                Explosion explosion = new Explosion();
+                explosion.x = x;
+                explosion.y = y;
+                explosion.z = z;
+                explosion.color = new Color(clamp(r), clamp(g), clamp(b), 1f);
+                explosion.impulseAmount = 0f;
+                explosion.damage = 0f;
+                explosion.explode(level, 1f);
+            }
+        });
+        boomsShown++;
+        if (Dev.on()) Main.log("flight: an explosion in the other game at " + Mirror.round(x) + ", " + Mirror.round(y) + "; shown here");
+    }
+
+    /** A copy's ending, the game's own way, with nobody to hurt. */
+    private void end(final Entity entity) {
+        harmlessly(entity.x, entity.y, new Runnable() {
+            @Override
+            public void run() {
+                if (entity instanceof MagicMissileProjectile) {
+                    MagicMissileProjectile missile = (MagicMissileProjectile) entity;
+                    missile.splashDamage = false;
+                    missile.splashForce = 0f;
+                    if (missile.explosion != null) quiet(missile.explosion);
+                    missile.hitEffect();
+                } else if (entity instanceof Projectile) {
+                    ((Projectile) entity).hitEffect();
+                } else if (entity instanceof Bomb) {
+                    Bomb bomb = (Bomb) entity;
+                    bomb.explosionDamage = 0f;
+                    bomb.explosionImpulse = 0f;
+                    bomb.explosionDamageType = Weapon.DamageType.PHYSICAL;
+                    bomb.applyStatusEffect = null;
+                    bomb.explode(level);
+                } else if (entity instanceof FusedBomb) {
+                    FusedBomb bomb = (FusedBomb) entity;
+                    bomb.explosionDamage = 0f;
+                    bomb.explosionImpulse = 0f;
+                    bomb.explosionDamageType = Weapon.DamageType.PHYSICAL;
+                    // Its explosion goes off at once, here, where nobody is found; what it would scatter is not made.
+                    clear(bomb, "spawns");
+                    bomb.explode(level);
+                }
+            }
+        });
+    }
+
+    /**
+     * Runs a copy's ending or an explosion with an empty spatial hash, so it finds nobody to hurt or push;
+     * what it leaves in the level (particles, its light, an explosion to go off later) is marked a copy,
+     * never persists, and has no damage, push or effect.
+     */
+    private void harmlessly(float x, float y, Runnable effect) {
+        shownEnds.add(new float[] {x, y, 1f});
+        int solid = level.entities.size, loose = level.non_collidable_entities.size;
+        SpatialHash hash = level.spatialhash;
+        nobody.Flush();
+        level.spatialhash = nobody;
+        try {
+            effect.run();
+        } catch (RuntimeException failed) {
+            Main.log("flight: an ending could not be shown: " + failed);
+        } finally {
+            level.spatialhash = hash;
+        }
+        mark(level.entities, solid);
+        mark(level.non_collidable_entities, loose);
+    }
+
+    private void mark(Array<Entity> list, int from) {
+        for (int i = from; i < list.size; i++) {
+            Entity made = list.get(i);
+            // Particles never persist, and the game reuses them: they are nobody's.
+            if (made instanceof Particle) continue;
+            made.persists = false;
+            copies.add(made);
+            if (explosionLight(made)) lights.add(made);
+            if (made instanceof Explosion) quiet((Explosion) made);
+            if (made instanceof Bomb) {
+                Bomb bomb = (Bomb) made;
+                bomb.explosionDamage = 0f;
+                bomb.explosionImpulse = 0f;
+                bomb.explosionDamageType = Weapon.DamageType.PHYSICAL;
+                bomb.applyStatusEffect = null;
+            }
+        }
+    }
+
+    /** Empties one of the game's fields that is not public (FusedBomb.spawns). */
+    private static void clear(Object owner, String name) {
+        try {
+            java.lang.reflect.Field field = owner.getClass().getDeclaredField(name);
+            field.setAccessible(true);
+            field.set(owner, null);
+        } catch (Exception missing) {
+            Main.log("flight: could not empty " + owner.getClass().getSimpleName() + "." + name + ": " + missing);
+        }
+    }
+
+    private static void quiet(Explosion explosion) {
+        explosion.damage = 0f;
+        explosion.impulseAmount = 0f;
+        explosion.damageType = Weapon.DamageType.PHYSICAL;
+        explosion.applyStatusEffect = null;
+        explosion.spawns = null;
+        explosion.owner = null;
+    }
+
+    // Showing, every frame
+
+    private void show(Game game, float delta) {
+        if (shown.size == 0) return;
+        float ticks = Math.min(delta, 0.083f) * 60f * game.GetGameTimeScale();
+        IntArray stale = null;
+        for (IntMap.Entry<Copy> entry : shown.entries()) {
+            Copy copy = entry.value;
+            Entity entity = copy.entity;
+            copy.since += delta;
+            copy.age += delta;
+            if (copy.since > SILENT_FOR || !entity.isActive) {
+                if (stale == null) stale = new IntArray();
+                stale.add(entry.key);
+                continue;
+            }
+            // The other game runs it; this one only draws it, where it should be by now.
+            entity.skipTick = true;
+            float ahead = Math.min(copy.since, 0.25f) * 60f * game.GetGameTimeScale();
+            entity.x = copy.x + copy.xa * ahead;
+            entity.y = copy.y + copy.ya * ahead;
+            entity.z = copy.z + copy.za * ahead;
+            entity.xa = copy.xa;
+            entity.ya = copy.ya;
+            entity.za = copy.za;
+            if (copy.animate) {
+                try {
+                    int loose = level.non_collidable_entities.size;
+                    ((Projectile) entity).onTick(ticks);
+                    mark(level.non_collidable_entities, loose);
+                } catch (RuntimeException failed) {
+                    copy.animate = false;
+                }
+            }
+            // A save takes non-persisting things out of the level; it goes back.
+            if (!level.non_collidable_entities.contains(entity, true)) level.non_collidable_entities.add(entity);
+            entity.updateDrawable();
+        }
+        if (stale == null) return;
+        for (int i = 0; i < stale.size; i++) {
+            Copy copy = shown.remove(stale.get(i));
+            take(copy.entity);
+            Main.log("flight: took away " + copy.name + " " + stale.get(i) + ", which the other game stopped saying anything about");
+        }
+    }
+
+    private void take(Entity entity) {
+        copies.remove(entity);
+        if (level != null) EntityBytes.remove(level, entity);
+    }
+
+    private void dropCopies() {
+        for (IntMap.Entry<Copy> entry : shown.entries()) take(entry.value.entity);
+        shown.clear();
+        // What copies' endings left (particles, lights) belongs to the old level, which is gone with them.
+        copies.clear();
+    }
+
+    // For the logs
+
+    private String totals() {
+        return "this game sent " + spawnsSent + " thing(s) in flight, " + gonesSent + " ending(s), " + boomsSent + " explosion(s)"
+                + (landedAsDrops > 0 ? ", " + landedAsDrops + " landed and went to the host as drops" : "") + "; showed " + shownCount
+                + " from the other game, " + endedCount + " ended, " + boomsShown + " explosion(s)";
+    }
+
+    private String whose(Entity entity) {
+        if (entity.owner instanceof Monster) return " (" + ((Monster) entity.owner).name + "'s)";
+        if (entity.owner == Game.instance.player) return " (this player's)";
+        return "";
+    }
+
+    static String describe(Entity entity) {
+        if (entity instanceof Missile) return "arrow";
+        if (entity instanceof MagicMissileProjectile) return "magic missile";
+        if (entity instanceof BeamProjectile) return "beam";
+        if (entity instanceof Projectile) return "projectile";
+        if (entity instanceof Bomb) return "bomb";
+        if (entity instanceof FusedBomb) return "lit bomb";
+        if (entity instanceof Item && ((Item) entity).name != null) return "thrown " + ((Item) entity).name;
+        return entity.getClass().getSimpleName();
+    }
+
+    private static float clamp(float value) {
+        return Math.max(0f, Math.min(1f, value));
+    }
+
+    private static Set<Entity> identitySet() {
+        return Collections.newSetFromMap(new IdentityHashMap<Entity, Boolean>());
+    }
+}

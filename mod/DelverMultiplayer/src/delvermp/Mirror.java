@@ -580,6 +580,11 @@ final class Mirror extends Feature {
         }
     }
 
+    /** Whether this game knows the shared level's numbers: always on the host, on the joiner once the host's list has come. */
+    boolean ready() {
+        return level != null && (main.hosting() || ready);
+    }
+
     // For the test helper
 
     Level level() {

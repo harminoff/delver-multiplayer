@@ -48,6 +48,14 @@ abstract class Link {
     static final byte LOOT_MANIFEST = 96, LOOT_REPORT = 97, LOOT_SPAWN = 98, LOOT_DESPAWN = 99, LOOT_STATE = 100, LOOT_ASK = 101,
             LOOT_TAKE = 102, LOOT_GIVE = 103, LOOT_REFUSE = 104, LOOT_DROP = 105, LOOT_PLACED = 106, LOOT_RETURNED = 107,
             LOOT_GOLD = 108, LOOT_TEST = 111;
+    /**
+     * 64 to 79: things in flight (Flight), each game of its own side's: arrows, spells, monsters' missiles, lit
+     * bombs, the joiner's thrown items. SPAWN, the thing whole as it first flies; STATE, where each is and its
+     * speed, twenty times a second; GONE, it ended (a hit, a burst) or came to rest; BOOM, an explosion that no
+     * flight ended in, as a place and a colour. Each starts with the host's count of levels shared (Mirror's).
+     * A game that does not know these (0.3.3 and before) takes no notice and shows nothing in flight.
+     */
+    static final byte FLY_SPAWN = 64, FLY_STATE = 65, FLY_GONE = 66, FLY_BOOM = 67;
     /** 80 to 95: Fixtures, the level's doors, buttons, movers, spikes and breakables (the host's in both games). */
     static final byte FIX_MANIFEST = 80, FIX_REPORT = 81, FIX_SPAWN = 82, FIX_GONE = 83, FIX_STATE = 84, FIX_ASK = 85,
             FIX_USE = 86, FIX_HIT = 87, FIX_USED = 88;
