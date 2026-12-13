@@ -21,6 +21,10 @@ import com.interrupt.dungeoneer.tiles.Tile;
 
 import java.lang.reflect.Field;
 import java.nio.ByteBuffer;
+import java.util.ArrayList;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
 
 /**
  * Knocked down, revived, or out until the next floor, after Gunfire Reborn's revive.
@@ -52,15 +56,15 @@ import java.nio.ByteBuffer;
  * The camera is the game's: GlRenderer puts it at the player's eyes plus the dying animation's offset and
  * turn, then applies the player's pitch and heading. Knocked down, the offset is the fall to the floor. Out,
  * the animation's last frames hold an offset that is set here every frame to put the eyes a little behind
- * and above the other player, as far back as the level is open, looking the way they look (the mouse turns
+ * and above the player followed, as far back as the level is open, looking the way they look (the mouse turns
  * the view around them). The body stays where the time ran out, made not solid (Entity.isSolid) so nothing
  * steps on it, bumps into it or finds it, and with Player.inEditor set (the game's switch that stops the
  * player picking up or touching what it walks into). It is kept in the level, on the floor where it was,
  * because that is where every part of the game and the mod expects a player to be: the host's level sent to
  * a joiner carries the host's position, the joiner's position goes to the host twenty times a second, and a
- * save holds it. The host's monsters already go for the other player while this one is down (Monsters asks
- * meDown), the joiner's position counts for nothing on the host while they are down (Monsters and Fixtures
- * ask otherDown), and the dead body takes no damage.
+ * save holds it. The host's monsters already go for another player while this one is down (Monsters asks
+ * meDown), a joiner's position counts for nothing on the host while they are down (Monsters and Fixtures
+ * ask down(peer)), and the dead body takes no damage.
  *
  * isSolid and inEditor are saved with a player, so they are put back before anything saves one: on getting
  * up, in Characters.write for a character sent while down, and when the host's game takes the party to
@@ -69,11 +73,20 @@ import java.nio.ByteBuffer;
  * start) and rises when the player is up.
  *
  * Each game owns its own player: it counts down, says when that player goes down, runs out or gets up, and
- * says how long is left. The host decides when nobody is left standing, and tells the joiner.
+ * says how long is left (Link.DOWNED, which the host passes on, so every game knows every player's state). The
+ * host decides when nobody is left standing, and tells everyone (ALL_DOWN).
+ *
+ * More than two players. Any standing player can revive any knocked-down one: the reviver sends REVIVING and
+ * REVIVE to that player alone (Main.sendTo). Only one reviver counts at a time, the first whose word arrives;
+ * the knocked-down player's game decides, and says who it is in its DOWNED (the reviver's slot, at the end).
+ * Another player holding Use over them meanwhile is told someone already is, and counts nothing until that
+ * revive stops. Holding Use with several knocked-down players in reach revives the nearest, and keeps to them
+ * while they stay in reach. An out player's view follows the nearest standing player in the level, and moves
+ * on to the next nearest when that one goes down or leaves. The run ends when every player is down or out.
  */
 final class Downed extends Feature {
     static final float REVIVE_SECONDS = 3f;
-    /** How near the other player a reviver must stand, in tiles (about where the game lets you use things). */
+    /** How near a knocked-down player a reviver must stand, in tiles (about where the game lets you use things). */
     static final float REVIVE_REACH = 1.25f;
     /** Time to be revived in: the first knock-down of a run, then this much less each time, never under the last. */
     static final float FIRST_ALLOWED = 16f, LESS_EACH = 2f, LEAST_ALLOWED = 4f;
@@ -86,10 +99,13 @@ final class Downed extends Feature {
     /** A revive in progress stops the countdown for this long after each word of it from the other game. */
     private static final float PAUSE_HOLD = 0.4f;
     private static final float STATUS_EVERY = 0.1f, REMIND_EVERY = 15f;
-    /** Out: the view sits this far behind the other player (at most) and this far above their eyes. */
+    /** Out: the view sits this far behind the player followed (at most) and this far above their eyes. */
     private static final float WATCH_BACK = 1.4f, WATCH_LIFT = 0.2f;
     /** Turning with the keys while knocked down, radians a second. */
     private static final float CRAWL_TURN = 2f;
+
+    /** In a DOWNED message, the reviver's slot when nobody is reviving. */
+    private static final int NOBODY = 255;
 
     // This player
     private byte state = UP;
@@ -97,28 +113,52 @@ final class Downed extends Feature {
     /** Knock-downs of this character in this run, and which character that is (its Player.randomSeed). */
     private int timesDown;
     private float countFor = Float.NaN;
-    /** The level this player ran out of time in. */
+    /** The level this player ran out of time in, and (joiner) the host's number for it. */
     private Level outIn;
-    /** The revive the other game last reported (seconds held), and how long ago it said so. */
+    private int outInId;
+    /** The revive the reviver last reported (seconds held), and how long ago they said so. */
     private float beingRevived, sinceRevivedWord = 99f;
+    /** Who is reviving this player: the first to start, the only one that counts; null when nobody is. */
+    private Peer reviver;
+    /** Another player was told no (someone already revives this player): logged once each. */
+    private final Map<Peer, Boolean> turnedAway = new IdentityHashMap<Peer, Boolean>();
     private boolean paused;
-    /** Back for a new floor: stand beside the other player once the level is shared. */
+    /** Back for a new floor: stand beside the party once the level is shared. */
     private boolean returning;
 
-    // The other player
-    private byte otherState = UP;
-    private float otherLeft, otherAllowed;
-    private int otherTimes;
-    private boolean otherPaused;
+    /** What this game knows of one other player, from their game's DOWNED. */
+    private static final class Other {
+        byte state = UP;
+        float left, allowed;
+        int times;
+        /** A revive has stopped their countdown, and by whom (a slot; NOBODY when no one). */
+        boolean paused;
+        int reviverSlot = NOBODY;
+        int lastWhole = -1;
+        /** Out on the floor the party left, so up on this one: an "out" their game said before it had the new level is old news. */
+        boolean comingBack;
+    }
+
+    /** Every other player's state, by Peer; one not here yet is up. */
+    private final Map<Peer, Other> others = new IdentityHashMap<Peer, Other>();
+    /** The shared level as last seen here (host: the level; joiner: the host's number for it). */
+    private Level lastLevel;
+    private int lastLevelId;
 
     /** The run is ending (nobody was left standing); nothing more is caught in that game. */
     private boolean ending;
     private Game endedGame;
-    /** Seconds the Use key has been held over the knocked-down other player; 0 when not reviving. */
+    /** Seconds the Use key has been held over a knocked-down player (target); 0 when not reviving. */
     private float reviving;
+    /** The knocked-down player this one is reviving, or would revive with Use (in reach); null when none. */
+    private Peer target;
+    /** Holding Use over a player someone else is already reviving: who that someone is (else null). */
+    private Peer blockedBy;
     private boolean inReach;
     private float stateClock, progressClock, statusClock, remindClock;
-    private int lastWhole = -1, otherLastWhole = -1;
+    private int lastWhole = -1;
+    /** Out: the player whose view this one follows; null when nobody standing is in the level. */
+    private Peer following;
 
     /** Crawling, for the log: where it began, and for how long. */
     private boolean crawling;
@@ -138,21 +178,20 @@ final class Downed extends Feature {
     /** For the stand-in of a knocked-down player: darker. */
     private final Color downTint = new Color(0.6f, 0.2f, 0.2f, 1f);
 
-    // What other features and the tests may ask. meDown and otherDown mean "leave this player alone".
+    // What other features and the tests may ask. meDown and down(peer) mean "leave this player alone".
 
     /** Whether this game's player is knocked down or out. */
     boolean meDown() {
         return state != UP;
     }
 
-    /** Whether the other player is knocked down or out, as far as this game knows. */
-    @Deprecated   // stand-in until the feature is converted: down(peer)
-    boolean otherDown() {
-        return otherState != UP;
-    }
-
+    /** Whether anyone (this player or another) is knocked down or out. */
     boolean anyDown() {
-        return meDown() || otherDown();
+        if (meDown()) return true;
+        for (Peer peer : main.peers()) {
+            if (down(peer)) return true;
+        }
+        return false;
     }
 
     boolean meKnocked() {
@@ -163,47 +202,95 @@ final class Downed extends Feature {
         return state == OUT;
     }
 
-    @Deprecated   // stand-in until the feature is converted: knocked(peer)
-    boolean otherKnocked() {
-        return otherState == KNOCKED;
-    }
-
-    @Deprecated   // stand-in until the feature is converted: out(peer)
-    boolean otherOut() {
-        return otherState == OUT;
-    }
-
-    /** Whether a player is knocked down and can still be revived (the stairs stay shut). */
+    /** Whether anyone is knocked down and can still be revived (the stairs stay shut). */
     boolean anyKnocked() {
-        return meKnocked() || otherKnocked();
+        if (meKnocked()) return true;
+        for (Peer peer : main.peers()) {
+            if (knocked(peer)) return true;
+        }
+        return false;
     }
 
-    // The same of one other player (protocol 5). Until this feature is converted, only the first other player
-    // (main.firstPeer()) is known here; every other player reads as up.
+    // The same of one other player, as their game last said (a player this game has heard nothing from is up).
 
     /** Whether this player is knocked down or out ("leave them alone"), as far as this game knows. */
     boolean down(Peer peer) {
-        return peer != null && peer == main.firstPeer() && otherDown();
+        return stateOf(peer) != UP;
     }
 
     /** Whether this player is knocked down (can still be revived). */
     boolean knocked(Peer peer) {
-        return peer != null && peer == main.firstPeer() && otherKnocked();
+        return stateOf(peer) == KNOCKED;
     }
 
     /** Whether this player is out until the next floor. */
     boolean out(Peer peer) {
-        return peer != null && peer == main.firstPeer() && otherOut();
+        return stateOf(peer) == OUT;
     }
 
     /** Seconds this player has left to be revived in (knocked down); 0 when not known. */
     float secondsLeft(Peer peer) {
-        return peer != null && peer == main.firstPeer() ? otherLeft : 0f;
+        Other other = peer == null ? null : others.get(peer);
+        return other == null || other.state != KNOCKED ? 0f : other.left;
     }
 
-    /** Seconds the Use key has been held over the knocked-down other player; 0 when not reviving. */
+    /** Who is reviving this (knocked-down) player, as their game says; null when nobody is, or not known. */
+    Peer revivedBy(Peer peer) {
+        Other other = peer == null ? null : others.get(peer);
+        if (other == null || other.state != KNOCKED || !other.paused || other.reviverSlot == NOBODY) return null;
+        return other.reviverSlot == main.mySlot() ? null : main.peer(other.reviverSlot);
+    }
+
+    /** Whether that player's game says this game's player is the one reviving them. */
+    boolean revivedByMe(Peer peer) {
+        Other other = peer == null ? null : others.get(peer);
+        return other != null && other.state == KNOCKED && other.paused && other.reviverSlot == main.mySlot();
+    }
+
+    /** Who is reviving this game's player now (the one revive that counts), or null. */
+    Peer myReviver() {
+        return paused ? reviver : null;
+    }
+
+    /** Out: the player whose view this one follows, or null. */
+    Peer following() {
+        return state == OUT ? following : null;
+    }
+
+    private byte stateOf(Peer peer) {
+        Other other = peer == null ? null : others.get(peer);
+        return other == null ? UP : other.state;
+    }
+
+    private Other of(Peer peer) {
+        Other other = others.get(peer);
+        if (other == null) {
+            other = new Other();
+            others.put(peer, other);
+        }
+        return other;
+    }
+
+    // Stand-ins until every feature is converted: "the other player" is the first other player (main.firstPeer()).
+
+    @Deprecated   // stand-in until the feature is converted: down(peer)
+    boolean otherDown() {
+        return down(main.firstPeer());
+    }
+
+    @Deprecated   // stand-in until the feature is converted: knocked(peer)
+    boolean otherKnocked() {
+        return knocked(main.firstPeer());
+    }
+
+    /** Seconds the Use key has been held over a knocked-down player (revivingWhom()); 0 when not reviving. */
     float reviving() {
         return reviving;
+    }
+
+    /** The knocked-down player this one is reviving, or would revive with a Use press now; null when none. */
+    Peer revivingWhom() {
+        return target;
     }
 
     /** Seconds this player has left to be revived in (knocked down), and had in all. */
@@ -215,19 +302,14 @@ final class Downed extends Feature {
         return allowed;
     }
 
-    @Deprecated   // stand-in until the feature is converted: secondsLeft(peer)
-    float otherSecondsLeft() {
-        return otherLeft;
-    }
-
     int timesDown() {
         return timesDown;
     }
 
     /**
-     * Whether a Use press now is a revive's: this player stands in reach of their knocked-down partner. (As of
-     * the last frame: this feature runs after the ones that ask.) They leave the press alone, so that it
-     * picks nothing up and opens nothing.
+     * Whether a Use press now is a revive's: this player stands in reach of a knocked-down player. (As of the
+     * last frame: this feature runs after the ones that ask.) They leave the press alone, so that it picks
+     * nothing up and opens nothing.
      */
     boolean reviveInReach() {
         return inReach;
@@ -235,7 +317,7 @@ final class Downed extends Feature {
 
     /** Whether this feature has something on screen all the time now (other features keep theirs back). */
     boolean showing() {
-        return state == KNOCKED || reviving > 0f || (state == UP && otherState == KNOCKED);
+        return state == KNOCKED || reviving > 0f || (state == UP && anyKnocked());
     }
 
     /** Out: where the watching eyes are (x, y, height), or null. */
@@ -262,7 +344,8 @@ final class Downed extends Feature {
             if (game == endedGame) return;
             // The game started the run again after everyone was down: a new run.
             ending = false;
-            state = otherState = UP;
+            state = UP;
+            others.clear();
         }
         Player player = game.player;
         count(player);
@@ -270,9 +353,9 @@ final class Downed extends Feature {
         if (state == UP && player.hp <= 0 && !player.isDead) knockDown(game);
         if (state == KNOCKED) countDown(game, delta);
         if (state == KNOCKED) crawl(game, delta);
-        else if (state == OUT) watch(game, together, delta);
-        revive(game, together, delta);
-        showStandIn();
+        else if (state == OUT) watch(game, delta);
+        revive(game, delta);
+        showStandIns();
         status(delta);
 
         stateClock += delta;
@@ -281,51 +364,73 @@ final class Downed extends Feature {
     }
 
     @Override
-    boolean received(byte type, ByteBuffer body, Game game) {
+    boolean received(byte type, ByteBuffer body, Game game, Peer from) {
         if (type == Link.DOWNED) {
-            byte was = otherState;
-            otherState = body.remaining() > 0 ? body.get() : UP;
+            Other other = of(from);
+            byte was = other.state;
+            byte said = body.remaining() > 0 ? body.get() : UP;
+            if (other.comingBack && said == OUT) return true;   // said on the floor before (see levelShared)
+            if (other.comingBack && said == UP) was = OUT;   // their game says they are back: say so here
+            other.comingBack = false;
+            other.state = said;
             if (body.remaining() >= 10) {
-                otherLeft = body.getFloat();
-                otherAllowed = body.getFloat();
-                otherTimes = body.get();
-                otherPaused = body.get() != 0;
+                other.left = body.getFloat();
+                other.allowed = body.getFloat();
+                other.times = body.get();
+                other.paused = body.get() != 0;
             }
-            if (otherState == KNOCKED && was != KNOCKED) {
-                otherLastWhole = -1;
-                Main.log("the other player is knocked down (their knock-down " + otherTimes + " this run): " + round(otherAllowed) + " s to revive them");
+            // From protocol 5: who is reviving them (a slot), so a second reviver can be told someone already is.
+            other.reviverSlot = body.remaining() > 0 ? body.get() & 0xff : NOBODY;
+            if (other.state == KNOCKED && was != KNOCKED) {
+                other.lastWhole = -1;
+                Main.log(them(from) + " is knocked down (their knock-down " + other.times + " this run): " + round(other.allowed) + " s to revive them");
                 Audio.playSound("sfx_death.mp3", 0.3f);
             }
-            if (otherState == KNOCKED) {
-                int whole = (int) Math.ceil(otherLeft);
-                if (whole != otherLastWhole) {
-                    otherLastWhole = whole;
-                    Main.log("the other player is down: " + whole + " s left" + (otherPaused ? " (stopped: a revive is in progress)" : ""));
+            if (other.state == KNOCKED) {
+                int whole = (int) Math.ceil(other.left);
+                if (whole != other.lastWhole) {
+                    other.lastWhole = whole;
+                    Main.log(them(from) + " is down: " + whole + " s left" + (other.paused ? " (stopped: a revive is in progress"
+                            + (other.reviverSlot == NOBODY || main.peers().size() < 2 ? "" : ", by " + slotName(other.reviverSlot)) + ")" : ""));
                 }
             }
-            if (otherState == OUT && was != OUT) {
+            if (other.state == OUT && was != OUT) {
                 remindClock = 0f;
-                main.tell("Your partner ran out of time: they will be back at the next floor");
+                main.tell(Partner(from) + " ran out of time: they will be back at the next floor");
             }
-            if (otherState == UP && was != UP) main.tell(was == OUT ? "Your partner is back" : "Your partner is back up");
+            if (other.state == UP && was != UP) main.tell(was == OUT ? Partner(from) + " is back" : Partner(from) + " is back up");
             if (main.hosting()) checkNobodyStanding(game);
             return true;
         }
         if (type == Link.REVIVING) {
             float progress = body.remaining() >= 4 ? body.getFloat() : 0f;
             if (state != KNOCKED) return true;
-            if (progress > 0f && beingRevived == 0f) Main.log("being revived");
+            if (reviver != null && reviver != from && revivedNow()) {
+                // Someone else started first: theirs is the revive that counts (and the reviver's game is told so by
+                // this game's DOWNED, which names them).
+                if (progress > 0f && turnedAway.put(from, Boolean.TRUE) == null) {
+                    Main.log(them(from) + " is trying to revive this player too; " + them(reviver) + " already is, so theirs counts");
+                }
+                return true;
+            }
+            if (progress > 0f && (beingRevived == 0f || reviver != from)) {
+                Main.log("being revived" + (main.peers().size() > 1 ? " by " + from : ""));
+            }
             if (progress == 0f && beingRevived > 0f) Main.log("the revive stopped at " + round(beingRevived) + " s: it starts over");
+            reviver = progress > 0f ? from : reviver;
             beingRevived = progress;
             sinceRevivedWord = 0f;
             return true;
         }
         if (type == Link.REVIVE) {
-            if (state == KNOCKED && !ending) getUp(game, "You were revived");
+            // Only from the one reviving (or, when no revive is known, from whoever sent it, as with two players).
+            boolean theirs = reviver == null || reviver == from || !revivedNow();
+            if (state == KNOCKED && !ending && theirs) getUp(game, main.peers().size() > 1 ? "You were revived by " + from.name() : "You were revived");
             else sendState();
             return true;
         }
         if (type == Link.ALL_DOWN) {
+            if (!from.isHost()) return true;   // the host's word only
             if (!ending) end(game, "Nobody is left standing: the run is over");
             return true;
         }
@@ -335,28 +440,80 @@ final class Downed extends Feature {
     @Override
     void levelShared(Game game) {
         Player player = game.player;
-        // Out: back when the party is on another floor. The joiner is given a level only for that (a joiner
-        // who leaves is up again before rejoining); the host's level may also be sent again for a joiner.
-        if (state == OUT && (!main.hosting() || game.level != outIn)) {
+        boolean newFloor = main.hosting() ? game.level != lastLevel : main.sharedLevelId() != lastLevelId;
+        lastLevel = game.level;
+        lastLevelId = main.sharedLevelId();
+        // Out: back when the party is on another floor. The host's level may also be sent again, to everyone or
+        // to one joiner (who left it on their own, or joined late), without anyone changing floor.
+        if (state == OUT && (main.hosting() ? game.level != outIn : main.sharedLevelId() != outInId)) {
             getUp(game, "You are back with the party");
             standBeside(game);
         } else if (returning && state == UP) {
             standBeside(game);
         }
         returning = false;
-        // The other player was out on the floor this one left: they come back on this one.
-        if (otherState == OUT && main.hosting() && game.level != outIn) otherState = UP;
+        // The players who were out on the floor the party left come back on this one.
+        if (newFloor) {
+            for (Other other : others.values()) {
+                if (other.state != OUT) continue;
+                other.state = UP;
+                other.comingBack = true;
+            }
+        }
+        following = null;
         if (player != null) sendState();
     }
 
     @Override
+    void levelSentTo(Game game, Peer peer) {
+        // Host: a player given the level alone (late, or asked again) hears this player's state at once.
+        if (game.player != null) sendState();
+    }
+
+    @Override
+    void joined(Peer peer) {
+        Game game = Main.playing();
+        if (game != null && game.player != null) sendState();
+    }
+
+    @Override
+    void left(Peer peer) {
+        others.remove(peer);
+        turnedAway.remove(peer);
+        Game game = Game.instance;
+        if (target == peer) {
+            if (reviving > 0f) Main.log("stopped reviving: " + them(peer) + " is gone");
+            reviving = 0f;
+            target = null;
+            inReach = false;
+            if (game != null && game.input != null) giveBackHands(game.input);
+        }
+        if (blockedBy == peer) blockedBy = null;
+        if (reviver == peer) {
+            if (beingRevived > 0f) Main.log("the revive stopped: " + them(peer) + " is gone");
+            reviver = null;
+            beingRevived = 0f;
+        }
+        if (following == peer) {
+            Main.log("no longer watching " + peer + ": they are gone");
+            following = null;
+        }
+    }
+
+    @Override
     void stopped() {
-        otherState = UP;
-        otherPaused = false;
+        others.clear();
+        turnedAway.clear();
         inReach = false;
         if (reviving > 0f) Main.log("stopped reviving: the other player is gone");
         reviving = 0f;
+        target = null;
+        blockedBy = null;
+        reviver = null;
+        following = null;
         returning = false;
+        lastLevel = null;
+        lastLevelId = 0;
         Game game = Game.instance;
         if (game != null && game.input != null) giveBackHands(game.input);
         // Nobody is left to revive this player or to follow, and a player who leaves keeps their character
@@ -366,14 +523,17 @@ final class Downed extends Feature {
         }
     }
 
-    /** Host, out: the party is going to another floor through what the other player stands at. This player goes too, up again. */
-    void goWithParty(Game game) {
+    /**
+     * Host, out: the party is going to another floor through what a standing player stands at. This player goes
+     * too, up again, from there (x, y, z: where the party leaves from).
+     */
+    void goWithParty(Game game, float x, float y, float z) {
         if (state != OUT) return;
         Player player = game.player;
         // Where the party leaves from (a warp keeps it as the way back).
-        player.x = main.otherX();
-        player.y = main.otherY();
-        player.z = main.otherZ();
+        player.x = x;
+        player.y = y;
+        player.z = z;
         getUp(game, "The party goes on: you are back with it");
         returning = true;
     }
@@ -398,8 +558,14 @@ final class Downed extends Feature {
         lastWhole = -1;
         beingRevived = 0f;
         sinceRevivedWord = 99f;
+        reviver = null;
+        turnedAway.clear();
         paused = false;
+        if (reviving > 0f && target != null) sendProgress(target, 0f);
         reviving = 0f;
+        target = null;
+        blockedBy = null;
+        inReach = false;
         crawling = false;
         giveBackHands(game.input);
         player.isDead = true;
@@ -436,13 +602,23 @@ final class Downed extends Feature {
         }
     }
 
+    /** Whether a revive of this player is going on now (the reviver's last word is fresh). */
+    private boolean revivedNow() {
+        return beingRevived > 0f && sinceRevivedWord < PAUSE_HOLD;
+    }
+
     private void countDown(Game game, float delta) {
         sinceRevivedWord += delta;
-        boolean nowPaused = beingRevived > 0f && sinceRevivedWord < PAUSE_HOLD;
+        boolean nowPaused = revivedNow();
         if (nowPaused != paused) {
             paused = nowPaused;
-            Main.log(paused ? "the countdown stops at " + round(left) + " s: a revive is in progress" : "the countdown runs again from " + round(left) + " s");
-            if (!paused) beingRevived = 0f;
+            Main.log(paused ? "the countdown stops at " + round(left) + " s: a revive is in progress" + (main.peers().size() > 1 && reviver != null ? " (" + reviver + ")" : "")
+                    : "the countdown runs again from " + round(left) + " s");
+            if (!paused) {
+                beingRevived = 0f;
+                reviver = null;
+                turnedAway.clear();
+            }
             sendState();
         }
         if (!paused) left -= delta;
@@ -459,7 +635,11 @@ final class Downed extends Feature {
         state = OUT;
         left = 0f;
         outIn = game.level;
+        outInId = main.sharedLevelId();
         beingRevived = 0f;
+        reviver = null;
+        turnedAway.clear();
+        following = null;
         paused = false;
         if (crawling) stopCrawling(player);
         player.isSolid = false;
@@ -483,6 +663,9 @@ final class Downed extends Feature {
         state = UP;
         left = 0f;
         beingRevived = 0f;
+        reviver = null;
+        turnedAway.clear();
+        following = null;
         paused = false;
         player.isDead = false;
         player.dyingAnimation = null;
@@ -498,7 +681,7 @@ final class Downed extends Feature {
         Main.log("up again" + (was == OUT ? " (was out)" : "") + ": health " + player.hp + " of " + player.maxHp + " at " + round(player.x) + ", " + round(player.y));
     }
 
-    /** Back for a new floor: one free tile beside where the other player is (or, for the host, will be put). */
+    /** Back for a new floor: one free tile beside where the level put this player (beside the party). */
     private void standBeside(Game game) {
         Level level = game.level;
         Player player = game.player;
@@ -515,10 +698,10 @@ final class Downed extends Feature {
             player.z = tile.floorHeight + 0.5f;
             player.xa = 0f;
             player.ya = 0f;
-            Main.log("back beside the other player, at " + player.x + ", " + player.y + " in " + level.levelName + ": health " + player.hp + " of " + player.maxHp);
+            Main.log("back beside " + (main.peers().size() > 1 ? "the party" : "the other player") + ", at " + player.x + ", " + player.y + " in " + level.levelName + ": health " + player.hp + " of " + player.maxHp);
             return;
         }
-        Main.log("back where the other player is, at " + player.x + ", " + player.y + " (nowhere free beside them): health " + player.hp + " of " + player.maxHp);
+        Main.log("back where " + (main.peers().size() > 1 ? "the party is" : "the other player is") + ", at " + player.x + ", " + player.y + " (nowhere free beside them): health " + player.hp + " of " + player.maxHp);
     }
 
     /** Ends the run as the game ends it for a death: the next tick finds no health, and it dies. */
@@ -526,6 +709,9 @@ final class Downed extends Feature {
         ending = true;
         endedGame = game;
         reviving = 0f;
+        target = null;
+        blockedBy = null;
+        inReach = false;
         giveBackHands(game.input);
         Player player = game.player;
         player.isSolid = true;
@@ -539,9 +725,20 @@ final class Downed extends Feature {
         Main.log("the run ends: " + why);
     }
 
+    /** Host: when every player is knocked down or out, the run ends for everyone. */
     private void checkNobodyStanding(Game game) {
-        if (ending || state == UP || otherState == UP) return;
-        Main.log("nobody is left standing: this player is " + name(state) + ", the other " + name(otherState));
+        List<Peer> peers = main.peers();
+        if (ending || state == UP || peers.isEmpty()) return;
+        for (Peer peer : peers) {
+            if (!down(peer)) return;
+        }
+        StringBuilder rest = new StringBuilder();
+        if (peers.size() == 1) {
+            rest.append("the other ").append(name(stateOf(peers.get(0))));
+        } else {
+            for (Peer peer : peers) rest.append(rest.length() == 0 ? "" : ", ").append(peer).append(' ').append(name(stateOf(peer)));
+        }
+        Main.log("nobody is left standing: this player is " + name(state) + ", " + rest);
         main.send(Link.ALL_DOWN, new byte[0]);
         end(game, "Nobody is left standing: the run is over");
     }
@@ -603,26 +800,57 @@ final class Downed extends Feature {
 
     // Watching
 
-    /** Out: the view follows the other player, a little behind and above them, as far back as the level is open. */
-    private void watch(Game game, boolean together, float delta) {
+    /**
+     * Out: whom to follow. The one followed so far while they are in the level and standing; else the standing
+     * player nearest to where the view is now (to the body, when there is no view yet); null when nobody is.
+     */
+    private Peer whomToFollow(Player player) {
+        if (following != null && main.peers().contains(following) && following.here() && !down(following)) return following;
+        float fromX = watchFresh ? player.x : followX, fromY = watchFresh ? player.y : followY;
+        Peer best = null;
+        double nearest = Double.MAX_VALUE;
+        for (Peer peer : main.peers()) {
+            if (!peer.here() || down(peer)) continue;
+            double away = Math.hypot(peer.x() - fromX, peer.y() - fromY);
+            if (away < nearest) {
+                nearest = away;
+                best = peer;
+            }
+        }
+        return best;
+    }
+
+    /** Out: the view follows the nearest standing player, a little behind and above them, as far back as the level is open. */
+    private void watch(Game game, float delta) {
         Player player = game.player;
         player.isSolid = false;
         player.xa = 0f;
         player.ya = 0f;
         keepDown(player);
         float eyes = player.z + player.getStepUpValue() + player.eyeHeight;
-        if (!together) {
-            // Nobody to follow (the other player is between levels): the view stays where it is.
+        Peer whom = whomToFollow(player);
+        if (whom != following) {
+            if (whom != null) {
+                Main.log("out: watching " + (main.peers().size() > 1 ? whom.toString() : "the other player")
+                        + (following != null ? " now (" + following + " is " + (main.peers().contains(following) ? name(stateOf(following)) : "gone") + ")" : ""));
+                if (following != null) main.tell("Watching " + whom.name() + " now");
+            } else {
+                Main.log("out: nobody standing is in this level to watch; the view stays where it is");
+            }
+            following = whom;
+        }
+        if (whom == null) {
+            // Nobody to follow (everyone standing is between levels): the view stays where it is.
             watchFresh = true;
             return;
         }
-        // The mouse turns the view around the other player (Player.rotateCamera works while down).
+        // The mouse turns the view around the player followed (Player.rotateCamera works while down).
         orbit = angle(orbit + angle(player.rot - setRot));
-        float wanted = main.otherRot() + orbit;
+        float wanted = whom.rot() + orbit;
 
         Level level = game.level;
-        float ox = main.otherX(), oy = main.otherY();
-        float height = main.otherZ() + player.eyeHeight + WATCH_LIFT;
+        float ox = whom.x(), oy = whom.y(), oz = whom.z();
+        float height = oz + player.eyeHeight + WATCH_LIFT;
         Tile theirs = level.getTileOrNull((int) Math.floor(ox), (int) Math.floor(oy));
         if (theirs != null) height = Math.max(theirs.floorHeight + 0.2f, Math.min(height, theirs.ceilHeight - 0.08f));
         // Behind them if the level is open there, else the nearest way round them that is (the same as last
@@ -674,7 +902,7 @@ final class Downed extends Feature {
         float rot = apart > 0.1f ? (float) Math.atan2(toX, toY) : around;
         player.rot = rot;
         setRot = rot;
-        float pitch = (float) -Math.atan2(followZ - (main.otherZ() - 0.1f), Math.max(0.3f, apart));
+        float pitch = (float) -Math.atan2(followZ - (oz - 0.1f), Math.max(0.3f, apart));
         player.yrot = Math.max(-1.2f, Math.min(0.3f, pitch));
         // The camera is at the body's eyes plus this (x, height, y), as GlRenderer adds it.
         watchAt.set(followX - player.x, followZ - eyes, followY - player.y);
@@ -708,42 +936,84 @@ final class Downed extends Feature {
 
     // Reviving
 
-    /** Holding Use over the knocked-down other player for three seconds gets them up; nothing else meanwhile. */
-    private void revive(Game game, boolean together, float delta) {
+    /**
+     * The knocked-down player a Use held now would revive: the one being revived while still in reach, else the
+     * nearest in reach; null when none (or this player cannot revive anyone now).
+     */
+    private Peer reviveTarget(Player player) {
+        if (state != UP || player.isDead) return null;
+        if (target != null && inReviveReach(player, target)) return target;
+        Peer best = null;
+        double nearest = Double.MAX_VALUE;
+        for (Peer peer : main.peers()) {
+            if (!inReviveReach(player, peer)) continue;
+            double away = Math.hypot(player.x - peer.x(), player.y - peer.y());
+            if (away < nearest) {
+                nearest = away;
+                best = peer;
+            }
+        }
+        return best;
+    }
+
+    private boolean inReviveReach(Player player, Peer peer) {
+        return main.peers().contains(peer) && peer.here() && knocked(peer) && Math.hypot(player.x - peer.x(), player.y - peer.y()) <= REVIVE_REACH;
+    }
+
+    /**
+     * Holding Use over a knocked-down player for three seconds gets them up; nothing else meanwhile. Only the first
+     * to start counts: while that player's game says someone else is reviving them, holding Use here does nothing
+     * but say so.
+     */
+    private void revive(Game game, float delta) {
         Player player = game.player;
-        inReach = together && otherState == KNOCKED && state == UP && !player.isDead
-                && Math.hypot(player.x - main.otherX(), player.y - main.otherY()) <= REVIVE_REACH;
+        Peer whom = reviveTarget(player);
+        if (whom != target && reviving > 0f && target != null) {
+            Main.log("stopped reviving " + them(target) + " after " + round(reviving) + " s (" + them(target) + " is " + name(stateOf(target)) + ")");
+            sendProgress(target, 0f);
+            reviving = 0f;
+        }
+        target = whom;
+        inReach = whom != null;
         // A Use press beside them is the revive's: the game uses nothing else with it.
         if (inReach && Use.pressed(game)) Use.consume(game);
         // Not with a menu open: menus no longer stop the game while connected (Menus), but the keys are theirs.
         boolean holding = inReach && useHeld(game) && Menus.free();
-        if (!holding) {
+        // Someone else is already reviving them (their game says so): this player's revive does not count.
+        Peer other = holding ? revivedBy(whom) : null;
+        if (other != blockedBy) {
+            if (other != null) Main.log((main.peers().size() > 1 ? other.toString() : "someone") + " is already reviving " + them(whom) + ": this player's revive does not count");
+            blockedBy = other;
+        }
+        if (!holding || other != null) {
             if (reviving > 0f) {
-                Main.log("stopped reviving after " + round(reviving) + " s" + (otherState != KNOCKED ? " (the other player is " + name(otherState) + ")" : ""));
-                sendProgress(0f);
+                Main.log("stopped reviving after " + round(reviving) + " s" + (whom == null ? "" : other != null ? " (" + other + " is reviving " + them(whom) + ")" : ""));
+                if (whom != null) sendProgress(whom, 0f);
             }
             reviving = 0f;
             giveBackHands(game.input);
             return;
         }
         holdBackHands(game);
-        if (reviving == 0f) Main.log("reviving the other player (" + round(otherLeft) + " s left)");
+        if (reviving == 0f) Main.log("reviving " + them(whom) + " (" + round(secondsLeft(whom)) + " s left)");
         reviving += delta;
         progressClock += delta;
-        if (progressClock >= PROGRESS_EVERY || reviving == delta) sendProgress(reviving);
+        if (progressClock >= PROGRESS_EVERY || reviving == delta) sendProgress(whom, reviving);
         if (reviving < REVIVE_SECONDS) return;
-        Main.log("revived the other player after " + round(reviving) + " s");
+        Main.log("revived " + them(whom) + " after " + round(reviving) + " s");
         reviving = 0f;
         giveBackHands(game.input);
-        main.send(Link.REVIVE, new byte[0]);
+        main.sendTo(whom, Link.REVIVE, new byte[0]);
         // Up as far as this game is concerned; their game confirms it (or says they had just run out).
-        otherState = UP;
-        main.tell("You revived your partner");
+        of(whom).state = UP;
+        target = null;
+        inReach = false;
+        main.tell("You revived " + partner(whom));
     }
 
-    private void sendProgress(float progress) {
+    private void sendProgress(Peer whom, float progress) {
         progressClock = 0f;
-        main.send(Link.REVIVING, ByteBuffer.allocate(4).putFloat(progress).array());
+        main.sendTo(whom, Link.REVIVING, ByteBuffer.allocate(4).putFloat(progress).array());
     }
 
     /** Whether the Use key (or button) is held down, as the game reads it. */
@@ -831,18 +1101,22 @@ final class Downed extends Feature {
 
     // What is shown
 
-    private void showStandIn() {
-        Sprite standIn = main.standIn();
-        if (standIn == null) return;
-        if (otherState == OUT) {
-            standIn.hidden = true;
-        } else if (otherState == KNOCKED) {
-            // Lying on the floor (Main's Figure shows the game's own frame for it), and darker.
-            standIn.hidden = false;
-            standIn.color = downTint;
-        } else if (standIn.color == downTint || standIn.hidden) {
-            standIn.hidden = false;
-            standIn.color = Color.WHITE;
+    /** Every other player's stand-in as their state has it: lying and darker when knocked down, not shown when out. */
+    private void showStandIns() {
+        for (Peer peer : main.peers()) {
+            Sprite standIn = peer.standIn();
+            if (standIn == null) continue;
+            byte theirs = stateOf(peer);
+            if (theirs == OUT) {
+                standIn.hidden = true;
+            } else if (theirs == KNOCKED) {
+                // Lying on the floor (Main's Figure shows the game's own frame for it), and darker.
+                standIn.hidden = false;
+                standIn.color = downTint;
+            } else if (standIn.color == downTint || standIn.hidden) {
+                standIn.hidden = false;
+                standIn.color = Color.WHITE;
+            }
         }
     }
 
@@ -851,25 +1125,89 @@ final class Downed extends Feature {
         statusClock += delta;
         remindClock += delta;
         String text = null;
+        boolean many = main.peers().size() > 1;
         if (state == KNOCKED) {
             int seconds = (int) Math.ceil(Math.max(0f, left));
-            text = paused ? "Being revived: " + percent(beingRevived) + "%\n" + seconds + " s left (stopped)"
-                    : "You are down: " + seconds + " s left\nCrawl with the move keys; your partner can revive you";
-        } else if (reviving > 0f) {
-            text = "Reviving your partner: " + percent(reviving) + "%";
-        } else if (state == UP && otherState == KNOCKED) {
-            text = "Your partner is down: " + (int) Math.ceil(Math.max(0f, otherLeft)) + " s left\nStand over them and hold " + useKey() + " for "
-                    + (int) REVIVE_SECONDS + " seconds";
-        } else if (remindClock >= REMIND_EVERY && (state == OUT || (state == UP && otherState == OUT))) {
+            text = paused ? "Being revived" + (many && reviver != null ? " by " + reviver.name() : "") + ": " + percent(beingRevived) + "%\n" + seconds + " s left (stopped)"
+                    : "You are down: " + seconds + " s left\nCrawl with the move keys; " + (many ? "the others" : "your partner") + " can revive you";
+        } else if (reviving > 0f && target != null) {
+            text = "Reviving " + partner(target) + ": " + percent(reviving) + "%";
+        } else if (blockedBy != null && target != null) {
+            text = blockedBy.name() + " is already reviving " + partner(target);
+        } else if (state == UP && anyKnocked()) {
+            // The one to go to: in reach first, else the nearest knocked down; said with who is reviving them.
+            Peer down = target != null ? target : nearestKnocked();
+            Peer by = revivedBy(down);
+            if (down != null && by != null) {
+                text = Partner(down) + " is down: " + by.name() + " is reviving them";
+            } else if (down != null) {
+                int more = 0;
+                for (Peer peer : main.peers()) if (peer != down && knocked(peer)) more++;
+                text = Partner(down) + " is down: " + (int) Math.ceil(Math.max(0f, secondsLeft(down))) + " s left" + (more > 0 ? " (and " + more + " more)" : "")
+                        + "\nStand over them and hold " + useKey() + " for " + (int) REVIVE_SECONDS + " seconds";
+            }
+        } else if (remindClock >= REMIND_EVERY && (state == OUT || (state == UP && anyOut()))) {
             remindClock = 0f;
-            Game.ShowMessage(state == OUT ? "You are out: you will be back at the next floor"
-                    : "Your partner is out: they will be back at the next floor", 3f);
+            Game.ShowMessage(state == OUT ? "You are out: you will be back at the next floor" : outLine(), 3f);
             return;
         }
         if (text != null && statusClock >= STATUS_EVERY) {
             statusClock = 0f;
             Game.ShowMessage(text, 0.5f);
         }
+    }
+
+    /** The knocked-down player nearest to this one in the level, else any knocked down; null when none. */
+    private Peer nearestKnocked() {
+        Player player = Game.instance == null ? null : Game.instance.player;
+        Peer best = null;
+        double nearest = Double.MAX_VALUE;
+        for (Peer peer : main.peers()) {
+            if (!knocked(peer)) continue;
+            double away = player == null || !peer.here() ? Double.MAX_VALUE / 2 : Math.hypot(player.x - peer.x(), player.y - peer.y());
+            if (best == null || away < nearest) {
+                nearest = away;
+                best = peer;
+            }
+        }
+        return best;
+    }
+
+    private boolean anyOut() {
+        for (Peer peer : main.peers()) {
+            if (out(peer)) return true;
+        }
+        return false;
+    }
+
+    /** "Your partner is out: ...", or with more players, who is. */
+    private String outLine() {
+        List<Peer> gone = new ArrayList<Peer>();
+        for (Peer peer : main.peers()) {
+            if (out(peer)) gone.add(peer);
+        }
+        if (main.peers().size() < 2) return "Your partner is out: they will be back at the next floor";
+        return PartyStairs.nameList(gone) + (gone.size() > 1 ? " are" : " is") + " out: back at the next floor";
+    }
+
+    /** For the log: "the other player" with two players, else who ("player 2 (Ben)"). */
+    private String them(Peer peer) {
+        return main.peers().size() > 1 ? String.valueOf(peer) : "the other player";
+    }
+
+    /** On screen: "your partner" with two players, else their name. */
+    private String partner(Peer peer) {
+        return main.peers().size() > 1 ? peer.name() : "your partner";
+    }
+
+    private String Partner(Peer peer) {
+        return main.peers().size() > 1 ? peer.name() : "Your partner";
+    }
+
+    private String slotName(int slot) {
+        if (slot == main.mySlot()) return "this player";
+        Peer peer = main.peer(slot);
+        return peer == null ? "player " + slot : peer.toString();
     }
 
     private static String useKey() {
@@ -884,8 +1222,10 @@ final class Downed extends Feature {
 
     private void sendState() {
         stateClock = 0f;
-        ByteBuffer body = ByteBuffer.allocate(11);
+        ByteBuffer body = ByteBuffer.allocate(12);
         body.put(state).putFloat(Math.max(0f, left)).putFloat(allowed).put((byte) Math.min(127, timesDown)).put((byte) (paused ? 1 : 0));
+        // Who is reviving this player (from protocol 5; after the old fields, which a reader that stops there keeps).
+        body.put((byte) (paused && reviver != null ? reviver.slot() : NOBODY));
         main.send(Link.DOWNED, body.array());
     }
 

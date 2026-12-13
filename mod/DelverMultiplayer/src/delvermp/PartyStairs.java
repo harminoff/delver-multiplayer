@@ -17,6 +17,11 @@ import com.interrupt.managers.StringManager;
 
 import java.lang.reflect.Field;
 import java.nio.ByteBuffer;
+import java.util.ArrayList;
+import java.util.IdentityHashMap;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Map;
 
 /**
  * The floor changes only when every living player is at the same stairs.
@@ -52,6 +57,13 @@ import java.nio.ByteBuffer;
  * the warp to the game's ending level, which Main sends to the joiner as any other level. The escape begins
  * in both games when either player picks up the orb: the game ties its harder monsters, its music and which
  * triggers and people a level keeps to that flag.
+ *
+ * More than two players. Every game says its READY to the host, which passes it on, so every game knows where
+ * every player waits. The host takes the party through when every player who is not out is in the level and at
+ * the same stairs (or warp), and nobody is knocked down; a player who leaves the session, or runs out of time,
+ * no longer counts, so a party waiting only for them goes. The waiting line names who the party waits for.
+ * The orb counts in anyone's pack, and the escape begins in every game when anyone picks it up. Only the host's
+ * game knows when a player stands where a fired warp is set off: it tells that player alone (AT).
  */
 final class PartyStairs extends Feature {
     /** How far from the stairs a player may stand and still be at them, in tiles. */
@@ -65,9 +77,19 @@ final class PartyStairs extends Feature {
 
     /** What this player is at, waiting for the party; null when not waiting. */
     private Entity mine;
-    /** What the other player is at, as their game last said. */
-    private byte theirKind;
-    private float theirX, theirY;
+
+    /** What one other player's game last said with its READY. */
+    private static final class Waiting {
+        byte kind;
+        float x, y;
+        /** The orb in their pack, and whether the escape has begun in their game. */
+        boolean orb, escape;
+    }
+
+    /** Every other player's READY, by Peer (none yet: waiting at nothing). */
+    private final Map<Peer, Waiting> waiting = new IdentityHashMap<Peer, Waiting>();
+    /** Host, out: the standing player the party goes with (whose stairs it takes). */
+    private Peer goingWith;
 
     /** Host: the party is going through this, since "goingClock" seconds. */
     private Entity goingThrough;
@@ -90,13 +112,10 @@ final class PartyStairs extends Feature {
     private Level setOffLevel;
     /** The warps that have fired (and were held back) in the level in hand. */
     private final java.util.IdentityHashMap<TriggeredWarp, Boolean> firedHere = new java.util.IdentityHashMap<TriggeredWarp, Boolean>();
-    /** Host: the warp the other player is at by this game's reckoning (it fired, and they stand where it is set off). */
-    private TriggeredWarp theirHeld;
-    private boolean togetherNow;
+    /** Host: the warp each other player is at by this game's reckoning (it fired, and they stand where it is set off). */
+    private final Map<Peer, TriggeredWarp> theirHeld = new IdentityHashMap<Peer, TriggeredWarp>();
     /** Joiner: seconds since the host said the party goes (nobody is "at" anything until the level changes); under 0 when not. */
     private float toldToGo = -1f;
-    /** What the other player's game last said of the orb: in their pack, and whether the escape has begun there. */
-    private boolean theirOrb, theirEscape;
     private byte saidOrb = -1;
     static final byte HAS_ORB = 1, ESCAPING = 2, WAY_OUT_HERE = 4;
     /**
@@ -113,17 +132,25 @@ final class PartyStairs extends Feature {
         return mine;
     }
 
-    @Deprecated   // stand-in until the feature is converted: kind(peer)
-    byte theirKind() {
-        return theirKind;
+    /** What that player is waiting at (NONE, DOWN, UP, WARP), as their game last said. */
+    byte kind(Peer peer) {
+        Waiting said = peer == null ? null : waiting.get(peer);
+        return said == null ? NONE : said.kind;
     }
 
-    /**
-     * Per player (protocol 5): what that player is waiting at (NONE, DOWN, UP, WARP), as their game last said.
-     * Until this feature is converted only the first other player (main.firstPeer()) is heard; every other reads NONE.
-     */
-    byte kind(Peer peer) {
-        return peer != null && peer == main.firstPeer() ? theirKind : NONE;
+    /** Whether that player's game says the orb is in their pack. */
+    boolean carriesOrb(Peer peer) {
+        Waiting said = peer == null ? null : waiting.get(peer);
+        return said != null && said.orb;
+    }
+
+    private Waiting of(Peer peer) {
+        Waiting said = waiting.get(peer);
+        if (said == null) {
+            said = new Waiting();
+            waiting.put(peer, said);
+        }
+        return said;
     }
 
     /** Puts this player at the stairs (or warp), as a Use press on them does. */
@@ -156,12 +183,16 @@ final class PartyStairs extends Feature {
             }
         }
 
-        togetherNow = together;
         if (toldToGo >= 0f && (toldToGo += Gdx.graphics.getDeltaTime()) > GO_TIMEOUT) toldToGo = -1f;
-        if (theirHeld != null && (!host || !together || main.downed.otherDown() || !theirHeld.isActive || !inLevel(level, theirHeld)
-                || !near(main.otherX(), main.otherY(), theirHeld, player))) {
-            Main.log("the other player left the " + name(theirHeld));
-            theirHeld = null;
+        for (Iterator<Map.Entry<Peer, TriggeredWarp>> it = theirHeld.entrySet().iterator(); it.hasNext(); ) {
+            Map.Entry<Peer, TriggeredWarp> held = it.next();
+            Peer peer = held.getKey();
+            TriggeredWarp warp = held.getValue();
+            if (!host || !main.peers().contains(peer) || !peer.here() || main.downed.down(peer) || !warp.isActive || !inLevel(level, warp)
+                    || !near(peer.x(), peer.y(), warp, player)) {
+                Main.log(them(peer) + " left the " + name(warp));
+                it.remove();
+            }
         }
         holdWarps(game);
         catchUse(game);
@@ -181,32 +212,70 @@ final class PartyStairs extends Feature {
         // A player knocked down can still be revived, so nobody goes; a player who is out does not count, and
         // comes along.
         Downed downed = main.downed;
-        if (host && goingThrough == null && together && !downed.anyKnocked() && !(downed.meOut() && downed.otherOut())) {
-            if (mine != null && (same(mine) || downed.otherOut())) {
-                go(game, mine);
+        if (host && goingThrough == null) {
+            Entity through = partyAt(game, downed);
+            if (through != null && !downed.meOut()) {
+                go(game, through);
                 return;
             }
-            Entity theirs = !downed.meOut() ? null : theirHeld != null ? theirHeld : theirs(game);
-            if (theirs != null) {
-                Main.log("this player is out and the other player is at the " + name(theirs) + ": the party goes, and this player with it");
-                downed.goWithParty(game);
-                go(game, theirs);
+            if (through != null) {
+                Main.log("this player is out and " + (main.peers().size() > 1 ? "everyone standing" : "the other player") + " is at the " + name(through)
+                        + ": the party goes, and this player with it");
+                // Where that player stands, or (when their game has said it is at the stairs before saying where it
+                // stands) at the stairs themselves.
+                float x = goingWith.x(), y = goingWith.y(), z = goingWith.z();
+                if (Math.hypot(x - through.x, y - through.y) > REACH) {
+                    x = through.x;
+                    y = through.y;
+                    com.interrupt.dungeoneer.tiles.Tile tile = game.level.getTileOrNull((int) Math.floor(x), (int) Math.floor(y));
+                    if (tile != null) z = tile.getFloorHeight(x, y) + 0.5f;
+                }
+                downed.goWithParty(game, x, y, z);
+                go(game, through);
                 return;
             }
         }
-        status(together, downed);
+        status(downed);
     }
 
     /**
-     * Host, out: the stairs (or warp) the other player is at, if going through them takes the party somewhere
-     * (the way out only with the orb in someone's pack).
+     * Host: what the party goes through now, or null. Every player who is not out must be in this level and at the
+     * same stairs (or warp), and nobody knocked down. This player's own (mine) when they count; when they are out,
+     * what the first standing player is at (goingWith), if going through it takes the party somewhere.
      */
-    private Entity theirs(Game game) {
-        if (theirKind == NONE) return null;
+    private Entity partyAt(Game game, Downed downed) {
+        goingWith = null;
+        if (downed.anyKnocked()) return null;
+        boolean meCounts = !downed.meOut();
+        if (meCounts && mine == null) return null;
+        Entity at = meCounts ? mine : null;
+        for (Peer peer : main.peers()) {
+            if (downed.out(peer)) continue;
+            if (!peer.here()) return null;
+            if (at == null) {
+                at = theirs(game, peer);
+                if (at == null) return null;
+                goingWith = peer;
+            } else if (!same(at, peer)) {
+                return null;
+            }
+        }
+        return at;
+    }
+
+    /**
+     * Host: the stairs (or warp) this player is at, if going through them takes the party somewhere (the way out
+     * only with the orb in someone's pack).
+     */
+    private Entity theirs(Game game, Peer peer) {
+        TriggeredWarp held = theirHeld.get(peer);
+        if (held != null) return held;
+        Waiting said = waiting.get(peer);
+        if (said == null || said.kind == NONE) return null;
         for (Array<Entity> entities : lists(game.level)) {
             for (int i = 0; i < entities.size; i++) {
                 Entity entity = entities.get(i);
-                if (!entity.isActive || kind(entity) != theirKind || Math.hypot(theirX - entity.x, theirY - entity.y) > SAME) continue;
+                if (!entity.isActive || kind(entity) != said.kind || Math.hypot(said.x - entity.x, said.y - entity.y) > SAME) continue;
                 // The way out, as the game holds it, only with the orb in someone's pack.
                 return wayOut(game, entity) && !orbInParty(game.player) ? null : entity;
             }
@@ -215,25 +284,28 @@ final class PartyStairs extends Feature {
     }
 
     @Override
-    boolean received(byte type, ByteBuffer body, Game game) {
+    boolean received(byte type, ByteBuffer body, Game game, Peer from) {
         if (type == Link.READY) {
             if (body.remaining() < 9) return true;
-            theirKind = body.get();
-            theirX = body.getFloat();
-            theirY = body.getFloat();
+            Waiting said = of(from);
+            said.kind = body.get();
+            said.x = body.getFloat();
+            said.y = body.getFloat();
             // A game on 0.3.3 or before says nothing of the orb.
-            byte orb = body.remaining() > 0 ? body.get() : 0;
-            boolean had = theirOrb;
-            theirOrb = (orb & HAS_ORB) != 0;
-            theirEscape = (orb & ESCAPING) != 0;
-            if (!main.hosting() && body.position() > 9) hostSaysWayOut = (orb & WAY_OUT_HERE) != 0;
-            if (theirOrb != had) Main.log(theirOrb ? "the other player carries the orb" : "the other player no longer carries the orb");
-            if (theirEscape && game.player != null && !game.player.isHoldingOrb) escapeBegins(game);
+            boolean saysOrb = body.remaining() > 0;
+            byte orb = saysOrb ? body.get() : 0;
+            boolean had = said.orb;
+            said.orb = (orb & HAS_ORB) != 0;
+            said.escape = (orb & ESCAPING) != 0;
+            // Where the stairs up lead is the host's word only.
+            if (!main.hosting() && from.isHost() && saysOrb) hostSaysWayOut = (orb & WAY_OUT_HERE) != 0;
+            if (said.orb != had) Main.log(said.orb ? them(from) + " carries the orb" : them(from) + " no longer carries the orb");
+            if (said.escape && game.player != null && !game.player.isHoldingOrb) escapeBegins(game, from);
             return true;
         }
         if (type == Link.AT) {
             // The host's game: a warp fired with this player where it is set off.
-            if (main.hosting() || body.remaining() < 8 || main.downed.meDown() || toldToGo >= 0f) return true;
+            if (main.hosting() || !from.isHost() || body.remaining() < 8 || main.downed.meDown() || toldToGo >= 0f) return true;
             float x = body.getFloat(), y = body.getFloat();
             for (Array<Entity> entities : lists(game.level)) {
                 for (int i = 0; i < entities.size; i++) {
@@ -248,9 +320,10 @@ final class PartyStairs extends Feature {
             return true;
         }
         if (type == Link.GO) {
+            if (main.hosting() || !from.isHost()) return true;   // the host's word only
             byte kind = body.remaining() > 0 ? body.get() : NONE;
             mine = null;
-            theirKind = NONE;
+            waiting.clear();
             toldToGo = 0f;
             String what = kind == UP && wayOutHere(game) ? WAY_OUT : label(kind);
             main.tell((main.downed.anyDown() ? "Everyone standing is at the " : "Everyone is at the ") + what + ": the party goes");
@@ -258,8 +331,8 @@ final class PartyStairs extends Feature {
         }
         if (type == Link.RESEND) {
             if (main.hosting()) {
-                Main.log("the other player's game left this level on its own; sending it again");
-                main.resendLevel();
+                Main.log(them(from) + "'s game left this level on its own; sending it again");
+                main.resendLevel(from);
             }
             return true;
         }
@@ -280,22 +353,41 @@ final class PartyStairs extends Feature {
         knownLevel = game.level;
         askedAgain = false;
         goingThrough = null;
-        theirKind = NONE;
+        // Each game says again where it waits once it has the level; what was said before was of the last one.
+        for (Waiting said : waiting.values()) said.kind = NONE;
         lastStatus = "";
         say();
         describe(game.level);
     }
 
     @Override
+    void levelSentTo(Game game, Peer peer) {
+        // Host: this player has just been given the level alone: they wait at nothing yet, and hear this game's
+        // READY (with whether the stairs up are the way out) at once.
+        Waiting said = waiting.get(peer);
+        if (said != null) said.kind = NONE;
+        theirHeld.remove(peer);
+        say();
+    }
+
+    @Override
+    void left(Peer peer) {
+        // Gone: the party no longer waits for them (the next frame may take it through).
+        Waiting said = waiting.remove(peer);
+        TriggeredWarp held = theirHeld.remove(peer);
+        if ((said != null && said.kind != NONE) || held != null) Main.log(peer + " left the session while at the stairs");
+        if (goingWith == peer) goingWith = null;
+    }
+
+    @Override
     void stopped() {
         mine = null;
-        theirKind = NONE;
-        theirOrb = false;
-        theirEscape = false;
+        waiting.clear();
+        goingWith = null;
         hostSaysWayOut = null;
         saidOrb = -1;
         goingThrough = null;
-        theirHeld = null;
+        theirHeld.clear();
         firedHere.clear();
         knownLevel = null;
         askedAgain = false;
@@ -309,14 +401,16 @@ final class PartyStairs extends Feature {
         goingThrough = through;
         goingClock = 0f;
         mine = null;
-        theirKind = NONE;
-        theirHeld = null;
+        Peer carrier = orbCarrier();
+        waiting.clear();
+        theirHeld.clear();
+        goingWith = null;
         main.send(Link.GO, new byte[] {kind});
         main.tell((main.downed.anyDown() ? "Everyone standing is at the " : "Everyone is at the ") + name(through) + ": the party goes");
-        if (through instanceof Stairs && wayOut(game, through) && !holdsOrb(game.player) && theirOrb) {
-            // The game's own check looks only in this player's pack; the orb is in the other player's. What the
+        if (through instanceof Stairs && wayOut(game, through) && !holdsOrb(game.player) && carrier != null) {
+            // The game's own check looks only in this player's pack; the orb is in another player's. What the
             // game does for a player carrying it out: the warp to the ending.
-            Main.log("the party goes out of the dungeon with the orb, which the other player carries");
+            Main.log("the party goes out of the dungeon with the orb, which " + them(carrier) + " carries");
             GameApplication.ShowGameOverScreen(true);
         } else if (through instanceof Stairs) {
             // Game.changeLevel: the level change screen, or for the way out, the game's own checks.
@@ -339,7 +433,7 @@ final class PartyStairs extends Feature {
             setOffLevel = game.level;
             setOffBy.clear();
             firedHere.clear();
-            theirHeld = null;
+            theirHeld.clear();
         }
         for (Array<Entity> entities : lists(game.level)) {
             for (int i = 0; i < entities.size; i++) {
@@ -361,12 +455,14 @@ final class PartyStairs extends Feature {
             firedHere.put(warp, Boolean.TRUE);
         }
         boolean hasFired = firedHere.containsKey(warp);
-        // The other player, who is where a warp that has fired is set off (the host's game is the one that knows).
-        if (hasFired && main.hosting() && togetherNow && theirHeld != warp && !main.downed.otherDown()
-                && near(main.otherX(), main.otherY(), warp, player)) {
-            theirHeld = warp;
-            Main.log("the other player is at the " + name(warp) + " (it fired, and they stand where it is set off)");
-            main.send(Link.AT, ByteBuffer.allocate(8).putFloat(warp.x).putFloat(warp.y).array());
+        // Another player, who is where a warp that has fired is set off (the host's game is the one that knows).
+        if (hasFired && main.hosting()) {
+            for (Peer peer : main.peers()) {
+                if (!peer.here() || theirHeld.get(peer) == warp || main.downed.down(peer) || !near(peer.x(), peer.y(), warp, player)) continue;
+                theirHeld.put(peer, warp);
+                Main.log(them(peer) + " is at the " + name(warp) + " (it fired, and they stand where it is set off)");
+                main.sendTo(peer, Link.AT, ByteBuffer.allocate(8).putFloat(warp.x).putFloat(warp.y).array());
+            }
         }
         if (mine == warp || toldToGo >= 0f) return;
         if (touching(player.x, player.y, player, warp)) ready(warp, "walked into it");
@@ -471,9 +567,17 @@ final class PartyStairs extends Feature {
         return false;
     }
 
-    /** Whether the orb is in either player's pack. */
+    /** Whether the orb is in anyone's pack. */
     boolean orbInParty(Player player) {
-        return holdsOrb(player) || (main.connected() && theirOrb);
+        return holdsOrb(player) || (main.connected() && orbCarrier() != null);
+    }
+
+    /** Another player whose game says the orb is in their pack, or null. */
+    private Peer orbCarrier() {
+        for (Peer peer : main.peers()) {
+            if (carriesOrb(peer)) return peer;
+        }
+        return null;
     }
 
     /** What this game says of the orb with its READY (and the host's, whether the stairs up here are the way out). */
@@ -491,15 +595,15 @@ final class PartyStairs extends Feature {
     }
 
     /**
-     * The other player picked up the orb: the escape begins in this game too, as the orb's pickup begins it in
+     * Another player picked up the orb: the escape begins in this game too, as the orb's pickup begins it in
      * theirs (QuestItem.doQuestThing: the flag, kept for good, and the action music).
      */
-    private void escapeBegins(Game game) {
+    private void escapeBegins(Game game, Peer who) {
         game.player.isHoldingOrb = true;
         Level level = game.level;
         if (level != null) Audio.playMusic(level.actionMusic, level.loopMusic);
-        main.tell("The other player has the orb: get out of the dungeon together");
-        Main.log("the escape begins in this game too: the other player picked up the orb");
+        main.tell((main.peers().size() > 1 ? who.name() : "The other player") + " has the orb: get out of the dungeon together");
+        Main.log("the escape begins in this game too: " + them(who) + " picked up the orb");
         say();
     }
 
@@ -516,9 +620,11 @@ final class PartyStairs extends Feature {
         }
     }
 
-    /** Whether the other player is at the same stairs (or warp) as this one. */
-    private boolean same(Entity at) {
-        return theirHeld == at || (theirKind == kind(at) && Math.hypot(theirX - at.x, theirY - at.y) <= SAME);
+    /** Whether this player is at these stairs (or warp), as their game says (or, for a fired warp, the host's game). */
+    private boolean same(Entity at, Peer peer) {
+        if (theirHeld.get(peer) == at) return true;
+        Waiting said = waiting.get(peer);
+        return said != null && said.kind != NONE && said.kind == kind(at) && Math.hypot(said.x - at.x, said.y - at.y) <= SAME;
     }
 
     private void say() {
@@ -531,16 +637,35 @@ final class PartyStairs extends Feature {
     }
 
     /** Tells this player who the party is waiting for. */
-    private void status(boolean together, Downed downed) {
+    private void status(Downed downed) {
         String text = "";
+        List<Peer> peers = main.peers();
         if (mine != null) {
-            if (!together) text = "Waiting at the " + name(mine) + " for the other player to arrive";
-            else if (downed.otherKnocked()) text = "The stairs stay shut while the other player is down: revive them first";
-            else if (downed.otherOut()) text = "Everyone standing is at the " + name(mine);
-            else if (same(mine)) text = "Everyone is at the " + name(mine);
-            else text = "Waiting at the " + name(mine) + " for the other player";
-        } else if (together && (theirKind != NONE || theirHeld != null) && !downed.meDown()) {
-            text = downed.otherDown() ? "" : "The other player is waiting at the " + label(theirKind != NONE ? theirKind : WARP);
+            List<Peer> arriving = new ArrayList<Peer>(), knocked = new ArrayList<Peer>(), notThere = new ArrayList<Peer>();
+            boolean anyOut = false;
+            for (Peer peer : peers) {
+                if (downed.out(peer)) anyOut = true;
+                else if (!peer.here()) arriving.add(peer);
+                else if (downed.knocked(peer)) knocked.add(peer);
+                else if (!same(mine, peer)) notThere.add(peer);
+            }
+            if (!arriving.isEmpty()) text = "Waiting at the " + name(mine) + " for " + names(arriving) + " to arrive";
+            else if (!knocked.isEmpty()) text = "The stairs stay shut while " + names(knocked) + (knocked.size() > 1 ? " are" : " is") + " down: revive them first";
+            else if (!notThere.isEmpty()) text = "Waiting at the " + name(mine) + " for " + names(notThere);
+            else if (anyOut) text = "Everyone standing is at the " + name(mine);
+            else text = "Everyone is at the " + name(mine);
+        } else if (!downed.meDown()) {
+            List<Peer> there = new ArrayList<Peer>();
+            byte kind = NONE;
+            for (Peer peer : peers) {
+                byte theirs = kind(peer) != NONE ? kind(peer) : theirHeld.containsKey(peer) ? WARP : NONE;
+                if (theirs == NONE || !peer.here() || downed.down(peer)) continue;
+                there.add(peer);
+                if (kind == NONE) kind = theirs;
+            }
+            if (!there.isEmpty()) {
+                text = (peers.size() > 1 ? names(there) : "The other player") + (there.size() > 1 ? " are" : " is") + " waiting at the " + label(kind);
+            }
         }
         showClock += Gdx.graphics.getDeltaTime();
         if (!text.equals(lastStatus)) {
@@ -553,6 +678,26 @@ final class PartyStairs extends Feature {
             showClock = 0f;
             Game.ShowMessage(text, SHOW_EVERY + 0.5f);
         }
+    }
+
+    /** Players' names in a row: "Ben", "Ben and Cy", "Ben, Cy and Di". */
+    static String nameList(List<Peer> who) {
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < who.size(); i++) {
+            if (i > 0) out.append(i == who.size() - 1 ? " and " : ", ");
+            out.append(who.get(i).name());
+        }
+        return out.toString();
+    }
+
+    /** Who, for a line on screen: "the other player" when there is only one other player, else their names. */
+    private String names(List<Peer> who) {
+        return main.peers().size() > 1 ? nameList(who) : "the other player";
+    }
+
+    /** For the log: "the other player" with two players, else who ("player 2 (Ben)"). */
+    private String them(Peer peer) {
+        return main.peers().size() > 1 ? String.valueOf(peer) : "the other player";
     }
 
     /** For the log: the ways out of a level the rule knows about. */
