@@ -22,6 +22,7 @@ import java.util.UUID;
 final class Identity {
     static final String DEFAULT_FILE = "multiplayer-id.txt";
     private static String id, name;
+    private static boolean saidBadName;
 
     private Identity() {
     }
@@ -44,6 +45,27 @@ final class Identity {
         if (steam() == null) return "";
         load();
         return id;
+    }
+
+    /** Whether the name is Steam's, which the player changes in Steam and not here. */
+    static boolean fromSteam() {
+        return steam() != null;
+    }
+
+    /** A new name to show to others, kept in the identity file. Nothing changes when Steam names the player. */
+    static synchronized void rename(String wanted) {
+        if (fromSteam()) return;
+        load();
+        String clean = cleanName(wanted);
+        if (clean.isEmpty() || clean.equals(name)) return;
+        name = clean;
+        File file = new File(fileName());
+        try {
+            Files.write(file.toPath(), (id + "\n" + name + "\n").getBytes("UTF-8"));
+            Main.log("this player is now called \"" + name + "\" (" + file.getName() + ")");
+        } catch (Throwable unwritable) {
+            Main.log("could not keep the new name in " + file + " (it lasts until the game closes): " + unwritable);
+        }
     }
 
     static boolean isSteam(String candidate) {
@@ -98,10 +120,14 @@ final class Identity {
         Main.log("multiplayer identity " + id + " (\"" + name + "\") from " + file.getName());
     }
 
-    private static String fileName() {
+    /** The identity file's name (Settings names its own after it). */
+    static String fileName() {
         String named = System.getenv("DELVERMP_ID_FILE");
         if (named != null && named.trim().matches("[A-Za-z0-9_.\\-]{1,64}") && !named.trim().startsWith(".")) return named.trim();
-        if (named != null && !named.trim().isEmpty()) Main.log("DELVERMP_ID_FILE must be a plain file name; using " + DEFAULT_FILE);
+        if (named != null && !named.trim().isEmpty() && !saidBadName) {
+            saidBadName = true;
+            Main.log("DELVERMP_ID_FILE must be a plain file name; using " + DEFAULT_FILE);
+        }
         return DEFAULT_FILE;
     }
 }

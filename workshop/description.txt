@@ -17,6 +17,7 @@ Two-player co-op for Delver: you and a friend in the same dungeon, in the same r
 [*][b]Knocked down, not dead:[/b] at zero health you go down with 16 seconds on the clock (2 less each further time, never under 4). You can crawl. Your partner stands over you and holds Use for 3 seconds, and you're back with a quarter of your health; the clock stops while they do.
 [*][b]Out of time:[/b] you watch your partner until they take the stairs, then you're back beside them on the next floor. When nobody is left standing, the run is over.
 [*][b]A partner who moves, and monsters with backs:[/b] your partner walks, winds up and swings, and shows their back when they look away; a monster going for them shows you its back.
+[*][b]Choose how you look:[/b] press F7 to be seen as one of nine of the game's own monsters, from the thief to the skeleton. Your partner's name floats over their head.
 [*][b]A co-op save of its own,[/b] on the host's PC. Each of you starts the run with a new character, at the camp (the tutorial is skipped); the joiner's character is kept in the host's save, and comes back when they rejoin. You can't hurt each other.
 [/list]
 
@@ -41,12 +42,15 @@ That line is for Steam's usual folder. If Delver is in another Steam library (sa
 [tr][td][b]Shift+F9[/b][/td][td]Host a new co-op run. The saved one is moved aside (to save\coop-old-<date>), not deleted.[/td][/tr]
 [tr][td][b]F10[/b][/td][td]Join the host's co-op run.[/td][/tr]
 [tr][td][b]F11[/b][/td][td]Leave (joiner), or end the session and save the run (host). Both go back to the main menu.[/td][/tr]
+[tr][td][b]F7[/b][/td][td]Choose how your partner sees you: the next of nine of the game's monsters. Works on the main menu and in any game; your partner sees the change at once.[/td][/tr]
 [/table]
-They work from the main menu, or from inside a single-player game, which is saved and left first, as Quit does.
+F9, F10 and F11 work from the main menu, or from inside a single-player game, which is saved and left first, as Quit does.
 
-[b]Finding each other:[/b] you need to be Steam friends, both with Steam running. The host presses F9. The joiner presses F10 and joins the friend who is hosting: no addresses, no ports. The host can also invite a friend from Steam itself: press Shift+Tab once hosting and use the friends list; accepting the invite joins too. Only your Steam friends can join your run, and you only join a friend's.
+[b]The Multiplayer menu:[/b] a Multiplayer button on the main menu and the pause menu. It does all the keys do (host, join, leave) and holds your name, figure and name-tag switch.
 
-[b]Without Steam, or on a LAN:[/b] the joiner writes the host's address (and [i]:port[/i] if not 47800) on the first line of [i]multiplayer-join.txt[/i] in Delver's folder, beside delver.jar. An address there is used in place of Steam.
+[b]Finding each other:[/b] you need to be Steam friends, both with Steam running. The host chooses Host a co-op run (or presses F9). The joiner chooses Join a Steam friend and picks the host from the list (or presses F10): no addresses, no ports. The host can also invite a friend from Steam itself: press Shift+Tab once hosting and use the friends list; accepting the invite joins too. Only your Steam friends can join your run, and you only join a friend's.
+
+[b]Without Steam, or on a LAN:[/b] the joiner types the host's address (and [i]:port[/i] if not 47800) into the Multiplayer menu and presses Join.
 
 [b]A new player can join[/b] until the party goes below the camp; someone who was in the run can rejoin at any time and appears beside the host.
 
@@ -59,7 +63,7 @@ Code mods are not sandboxed: with the code mod loader in, every mod you switch o
 [*]Joining through Steam has been tested on one PC only so far; a first try between two PCs may fail. If it does, send us [i]multiplayer-log.txt[/i] and [i]modloader-log.txt[/i] from Delver's folder.
 [*]Arrows, thrown items and bombs in flight aren't shared until they land (lit bombs not at all). The joiner doesn't see monsters' missiles or their status effects, and doesn't feel knockback.
 [*]A teleport trap moves only the host. Sounds of gates and buttons play only for the host.
-[*]The other player is drawn as a thief, with no name.
+[*]A partner on an older version of the mod (0.3.2 or before) is drawn as a thief.
 [*]Monsters' back views come with the mod for the game's own art. With a texture mod they are worked out from its art instead, so some look rough. There are no side views.
 [*]The way out of the dungeon isn't held for the party the way stairs are.
 [*]If the host's game crashes, an item the joiner picked up since the last level change can exist twice.

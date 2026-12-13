@@ -1,0 +1,666 @@
+package delvermp;
+
+import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.Screen;
+import com.badlogic.gdx.graphics.Color;
+import com.badlogic.gdx.graphics.Pixmap;
+import com.badlogic.gdx.graphics.Texture;
+import com.badlogic.gdx.graphics.g2d.TextureRegion;
+import com.badlogic.gdx.scenes.scene2d.Actor;
+import com.badlogic.gdx.scenes.scene2d.EventListener;
+import com.badlogic.gdx.scenes.scene2d.InputEvent;
+import com.badlogic.gdx.scenes.scene2d.InputListener;
+import com.badlogic.gdx.scenes.scene2d.Stage;
+import com.badlogic.gdx.scenes.scene2d.Touchable;
+import com.badlogic.gdx.scenes.scene2d.ui.CheckBox;
+import com.badlogic.gdx.scenes.scene2d.ui.Image;
+import com.badlogic.gdx.scenes.scene2d.ui.Label;
+import com.badlogic.gdx.scenes.scene2d.ui.Skin;
+import com.badlogic.gdx.scenes.scene2d.ui.Table;
+import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
+import com.badlogic.gdx.scenes.scene2d.ui.TextField;
+import com.badlogic.gdx.scenes.scene2d.utils.ClickListener;
+import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
+import com.badlogic.gdx.scenes.scene2d.utils.TextureRegionDrawable;
+import com.badlogic.gdx.utils.Array;
+import com.interrupt.dungeoneer.GameApplication;
+import com.interrupt.dungeoneer.overlays.Overlay;
+import com.interrupt.dungeoneer.overlays.OverlayManager;
+import com.interrupt.dungeoneer.overlays.PauseOverlay;
+import com.interrupt.dungeoneer.overlays.WindowOverlay;
+import com.interrupt.dungeoneer.screens.MainMenuScreen;
+import com.interrupt.dungeoneer.screens.OverlayWrapperScreen;
+import com.interrupt.dungeoneer.ui.UiSkin;
+
+import java.lang.reflect.Field;
+
+/**
+ * The multiplayer menu: a "Multiplayer" button on the game's main menu and on its pause menu, and the window
+ * it opens, made of the game's own menu parts (its WindowOverlay, its skin, its buttons). Everything the keys
+ * do can be done here: host the co-op run or a new one, join a Steam friend or an address, leave. The window
+ * also holds what used to be set in text files: the address to join, the name shown to the other player (when
+ * Steam gives none), the figure the other player sees and whether names are shown over heads.
+ *
+ * No game class is changed: the buttons are added to tables the game has already built, each time it builds
+ * them. The main menu's row of buttons is a private field of the game's, read by name; if it cannot be read
+ * the button is put on the menu's stage instead, in a corner.
+ *
+ * Hosting and joining start from the main menu or a game being played, never from inside another screen, so
+ * a choice made in the window closes it first and is carried out a frame or two later (Session.canAct).
+ * What the mod has to say meanwhile ("Connecting", a refusal) shows on a line at the foot of the main menu,
+ * where the keys used to say nothing at all.
+ */
+final class Menu {
+    private static final float SAID_FOR = 8f;
+    /** The setting that keeps the address last typed to join. */
+    private static final String ADDRESS = "address";
+
+    private final Main main;
+    private Screen menuScreen;
+    private TextButton menuButton;
+    private Label menuLine;
+    private Overlay pauseSeen;
+    private TextButton pauseButton;
+    private Runnable wanted;
+    private float wantedFor;
+    private String said = "";
+    private float saidClock = SAID_FOR;
+    private Window open;
+    private TextField.TextFieldStyle fieldStyle;
+    private MenuTest test;
+    private boolean testAsked;
+
+    Menu(Main main) {
+        this.main = main;
+    }
+
+    /** Something the mod told the player: kept for the main menu's line and the window's. */
+    void say(String text) {
+        said = text == null ? "" : text;
+        saidClock = 0f;
+    }
+
+    void frame() {
+        float delta = Gdx.graphics.getDeltaTime();
+        saidClock += delta;
+        if (!testAsked) {
+            testAsked = true;
+            test = MenuTest.ifWanted(this);
+        }
+        if (test != null) test.frame();
+        GameApplication app = GameApplication.instance;
+        Screen screen = app == null ? null : app.getScreen();
+        try {
+            if (screen instanceof MainMenuScreen) onMainMenu((MainMenuScreen) screen);
+            Overlay current = OverlayManager.instance == null ? null : OverlayManager.instance.current();
+            if (current instanceof PauseOverlay) onPauseMenu((PauseOverlay) current);
+        } catch (Throwable problem) {
+            if (menuScreen != screen) Main.log("menu: could not add to the game's menu: " + problem);
+            menuScreen = screen;
+        }
+        if (wanted != null) {
+            wantedFor += delta;
+            if (Session.canAct() && !(screen instanceof OverlayWrapperScreen)) {
+                Runnable now = wanted;
+                wanted = null;
+                now.run();
+            } else if (wantedFor > 5f) {
+                wanted = null;
+                main.tell("Not now: wait until the game or the menu is up");
+            }
+        }
+    }
+
+    // The game's own menus
+
+    private void onMainMenu(MainMenuScreen screen) throws Exception {
+        if (screen != menuScreen || menuButton == null || menuButton.getStage() == null) {
+            Field field = MainMenuScreen.class.getDeclaredField("buttonTable");
+            field.setAccessible(true);
+            Table row = (Table) field.get(screen);
+            if (row == null || row.getChildren().size == 0 || row.getStage() == null) return;   // not built yet
+            menuScreen = screen;
+            menuButton = button("Multiplayer", new Runnable() {
+                @Override
+                public void run() {
+                    GameApplication.SetScreen(new OverlayWrapperScreen(new Window(false)));
+                }
+            });
+            row.add(menuButton).align(16).height(20f);
+            row.pack();
+            menuLine = new Label("", UiSkin.getSkin().get(Label.LabelStyle.class));
+            menuLine.setAlignment(1);
+            menuLine.setWrap(true);   // a long line (why a join failed) takes two rows, not the screen's edge
+            Table foot = new Table();
+            foot.setFillParent(true);
+            foot.bottom().padBottom(4f);
+            foot.setTouchable(Touchable.disabled);
+            foot.add(menuLine).width(row.getStage().getWidth() * 0.9f);
+            row.getStage().addActor(foot);
+            Main.log("menu: the Multiplayer button is on the main menu");
+        }
+        if (menuLine != null) menuLine.setText(line());
+    }
+
+    private void onPauseMenu(PauseOverlay pause) {
+        if (pause == pauseSeen && pauseButton != null && pauseButton.getStage() != null) return;
+        if (pause.stageTable == null || pause.stageTable.getChildren().size == 0) return;
+        Actor frame = pause.stageTable.getChildren().first();
+        if (!(frame instanceof Table) || ((Table) frame).getChildren().size == 0) return;
+        Actor content = ((Table) frame).getChildren().first();
+        if (!(content instanceof Table)) return;
+        pauseSeen = pause;
+        final PauseOverlay closing = pause;
+        pauseButton = button("Multiplayer", new Runnable() {
+            @Override
+            public void run() {
+                OverlayManager.instance.remove(closing);
+                OverlayManager.instance.push(new Window(true));
+            }
+        });
+        Table table = (Table) content;
+        table.row();
+        table.add(pauseButton).padTop(1f).fillX();
+        try {
+            Field order = WindowOverlay.class.getDeclaredField("buttonOrder");
+            order.setAccessible(true);
+            @SuppressWarnings("unchecked")
+            Array<Actor> buttons = (Array<Actor>) order.get(pause);
+            buttons.add(pauseButton);
+        } catch (Throwable noGamepad) {
+            // the button still works with the mouse
+        }
+        Main.log("menu: the Multiplayer button is on the pause menu");
+    }
+
+    // What to show
+
+    /** One line on where multiplayer stands, or the last thing said while nothing is going on. */
+    String line() {
+        Session.State state = main.session.state();
+        switch (state) {
+            case STARTING_HOST: return "Starting the co-op run...";
+            case STARTING_JOIN: return "Joining...";
+            case CONNECTING:
+            case ASKING: return "Connecting...";
+            case HOSTING: return main.connected() ? "Hosting: " + other() + " is with you" : "Hosting: waiting for a player";
+            case JOINED: return "In " + other() + "'s co-op run";
+            default: return saidClock < SAID_FOR ? said : "";
+        }
+    }
+
+    private String other() {
+        String name = main.session.otherName();
+        return name == null || name.isEmpty() ? "the other player" : name;
+    }
+
+    // Carrying a choice out
+
+    private void later(Runnable action) {
+        wanted = action;
+        wantedFor = 0f;
+    }
+
+    private TextButton button(String text, final Runnable action) {
+        TextButton made = new TextButton(" " + text + " ", UiSkin.getSkin().get(TextButton.TextButtonStyle.class));
+        made.addListener(new ClickListener() {
+            @Override
+            public void clicked(InputEvent event, float x, float y) {
+                action.run();
+            }
+        });
+        return made;
+    }
+
+    /** The game's skin has no text field of its own: one made from its font and its button art. */
+    private TextField.TextFieldStyle fieldStyle() {
+        if (fieldStyle != null) return fieldStyle;
+        Skin skin = UiSkin.getSkin();
+        Pixmap dot = new Pixmap(1, 1, Pixmap.Format.RGBA8888);
+        dot.setColor(Color.WHITE);
+        dot.fill();
+        TextureRegionDrawable white = new TextureRegionDrawable(new TextureRegion(new Texture(dot)));
+        dot.dispose();
+        TextField.TextFieldStyle style = new TextField.TextFieldStyle();
+        style.font = skin.getFont("default-font");
+        style.fontColor = Color.WHITE;
+        Drawable cursor = white.tint(Color.WHITE);
+        cursor.setMinWidth(1f);
+        style.cursor = cursor;
+        style.selection = white.tint(new Color(0.3f, 0.4f, 0.7f, 1f));
+        style.background = skin.getDrawable("down");
+        fieldStyle = style;
+        return style;
+    }
+
+    // For tests (Dev: menu=...)
+
+    /** Presses the Multiplayer button of whichever of the game's menus is showing. */
+    boolean pressOpen() {
+        Overlay current = OverlayManager.instance == null ? null : OverlayManager.instance.current();
+        TextButton target = current instanceof PauseOverlay ? pauseButton : menuButton;
+        return target != null && target.getStage() != null && click(target);
+    }
+
+    /** Presses the window's button with this text, or ticks its box with it. */
+    boolean press(String text) {
+        Actor found = open == null ? null : open.find(text);
+        return found != null && click(found);
+    }
+
+    boolean type(String field, String text) {
+        return open != null && open.type(field, text);
+    }
+
+    boolean showing() {
+        return open != null;
+    }
+
+    private static boolean click(Actor actor) {
+        boolean any = false;
+        for (EventListener listener : actor.getListeners()) {
+            if (listener instanceof ClickListener) {
+                ((ClickListener) listener).clicked(new InputEvent(), 0f, 0f);
+                any = true;
+            }
+        }
+        return any;
+    }
+
+    // The window
+
+    final class Window extends WindowOverlay {
+        private final boolean inGame;
+        private Session.State shown;
+        private boolean shownConnected;
+        private Label status;
+        private TextField address, name;
+        private final Array<Actor> pressable = new Array<Actor>();
+        /** The second page: the player's own name and looks. The third: Steam friends who are hosting. */
+        private boolean playerPage, friendsPage;
+        private String friendsShown = "";
+        private float lookClock;
+
+        Window(boolean inGame) {
+            this.inGame = inGame;
+            // On the main menu there is no game behind the window to dim (the game's own Options does the same).
+            this.dimScreen = inGame;
+        }
+
+        @Override
+        public void onShow() {
+            super.onShow();
+            final Overlay me = this;
+            ui.addListener(new InputListener() {
+                @Override
+                public boolean keyDown(InputEvent event, int keycode) {
+                    if (keycode == 131 || keycode == 4) close();
+                    return false;
+                }
+            });
+            open = this;
+            Main.log("menu: the window is showing" + (inGame ? " (in a game)" : ""));
+        }
+
+        @Override
+        public void onHide() {
+            super.onHide();
+            keep();
+            if (open == this) open = null;
+        }
+
+        @Override
+        public void tick(float delta) {
+            super.tick(delta);
+            Session.State state = main.session.state();
+            if (stageTable != null && (state != shown || main.connected() != shownConnected)) {
+                keep();
+                makeLayout();
+            }
+            if (status != null) status.setText(statusText());
+            if (friendsPage && stageTable != null) {
+                lookClock += delta;
+                if (lookClock > 4f) {
+                    lookClock = 0f;
+                    main.steam.look();
+                }
+                if (!friendsShown.equals(friendsNow())) makeLayout();
+            }
+        }
+
+        private String statusText() {
+            String now = line();
+            return now.isEmpty() ? "Multiplayer is off" : now;
+        }
+
+        private void close() {
+            OverlayManager.instance.remove(this);
+        }
+
+        /** Closes every menu that is up, then carries the choice out from the main menu or the game. */
+        private void choose(final Runnable action) {
+            keep();
+            if (inGame) OverlayManager.instance.clear();
+            else close();
+            later(action);
+        }
+
+        /** Keeps what the fields hold. */
+        private void keep() {
+            if (address != null && !address.getText().trim().equals(Settings.get(ADDRESS, ""))) {
+                Settings.set(ADDRESS, address.getText().trim());
+                Settings.save();
+            }
+            if (name != null && !Identity.fromSteam()) Identity.rename(name.getText());
+        }
+
+        Actor find(String text) {
+            for (Actor actor : pressable) {
+                String label = actor instanceof TextButton ? ((TextButton) actor).getText().toString() : actor instanceof CheckBox ? ((CheckBox) actor).getText().toString() : "";
+                if (label.trim().equalsIgnoreCase(text.trim()) || (actor.getName() != null && actor.getName().equalsIgnoreCase(text.trim()))) return actor;
+            }
+            return null;
+        }
+
+        boolean type(String field, String text) {
+            TextField target = "address".equalsIgnoreCase(field) ? address : "name".equalsIgnoreCase(field) ? name : null;
+            if (target == null) return false;
+            target.setText("");
+            ui.setKeyboardFocus(target);
+            for (int i = 0; i < text.length(); i++) ui.keyTyped(text.charAt(i));
+            return target.getText().equals(text);
+        }
+
+        private TextButton add(Table table, String text, Runnable action) {
+            TextButton made = button(text, action);
+            pressable.add(made);
+            buttonOrder.add(made);
+            return made;
+        }
+
+        private Label label(String text) {
+            return new Label(text, UiSkin.getSkin().get(Label.LabelStyle.class));
+        }
+
+        @Override
+        public Table makeContent() {
+            final Session session = main.session;
+            shown = session.state();
+            shownConnected = main.connected();
+            pressable.clear();
+            buttonOrder.clear();
+            address = null;
+            name = null;
+            Table content = new Table();
+            Label header = label(playerPage ? "Your player" : friendsPage && shown == Session.State.IDLE ? "Steam friends hosting" : "Multiplayer");
+            header.setAlignment(1);
+            content.add(header).colspan(3).width(210f).padBottom(2f);
+            content.row();
+            if (playerPage) {
+                status = null;
+                playerPage(content);
+                return content;
+            }
+            if (friendsPage && shown == Session.State.IDLE) {
+                status = null;
+                friendsPage(content);
+                return content;
+            }
+            friendsPage = false;
+            status = label(statusText());
+            status.setAlignment(1);
+            status.setWrap(true);
+            status.setColor(0.93f, 0.79f, 0.19f, 1f);
+            content.add(status).colspan(3).width(210f).padBottom(6f);
+            content.row();
+
+            boolean idle = shown == Session.State.IDLE;
+            if (idle) {
+                boolean saved = CoopSave.runSaved();
+                content.add(add(content, saved ? "Continue the co-op run" : "Host a co-op run", new Runnable() {
+                    @Override
+                    public void run() {
+                        choose(new Runnable() {
+                            @Override
+                            public void run() {
+                                session.hostKey(false);
+                            }
+                        });
+                    }
+                })).colspan(3).fillX().padBottom(1f);
+                content.row();
+                if (saved) {
+                    content.add(add(content, "Host a new run", new Runnable() {
+                        @Override
+                        public void run() {
+                            choose(new Runnable() {
+                                @Override
+                                public void run() {
+                                    session.hostKey(true);
+                                }
+                            });
+                        }
+                    })).colspan(3).fillX().padBottom(1f);
+                    content.row();
+                }
+                content.add(add(content, "Join a Steam friend", new Runnable() {
+                    @Override
+                    public void run() {
+                        if (StandInCarrier.wanted()) {
+                            // A test's stand-in for Steam has one host and no list.
+                            choose(new Runnable() {
+                                @Override
+                                public void run() {
+                                    session.join(null);
+                                }
+                            });
+                            return;
+                        }
+                        keep();
+                        friendsPage = true;
+                        lookClock = 0f;
+                        main.steam.look();
+                        makeLayout();
+                    }
+                })).colspan(3).fillX().padBottom(1f).padTop(4f);
+                content.row();
+                address = new TextField(Settings.get(ADDRESS, ""), fieldStyle());
+                address.setMessageText("host's address");
+                content.add(address).colspan(2).fillX().expandX().height(16f).padRight(4f).padTop(4f);
+                TextButton join = add(content, "Join", new Runnable() {
+                    @Override
+                    public void run() {
+                        final String where = address.getText().trim();
+                        if (where.isEmpty()) {
+                            say("Type the host's address first");
+                            return;
+                        }
+                        choose(new Runnable() {
+                            @Override
+                            public void run() {
+                                session.join(where);
+                            }
+                        });
+                    }
+                });
+                join.setName("Join address");
+                content.add(join).padTop(4f);
+                content.row();
+            } else {
+                final boolean hosting = shown == Session.State.HOSTING || shown == Session.State.STARTING_HOST;
+                content.add(add(content, hosting ? "End the session" : "Leave", new Runnable() {
+                    @Override
+                    public void run() {
+                        choose(new Runnable() {
+                            @Override
+                            public void run() {
+                                session.stopKey();
+                            }
+                        });
+                    }
+                })).colspan(3).fillX().padBottom(1f);
+                content.row();
+            }
+
+            Table foot = new Table();
+            foot.add(add(content, "Back", new Runnable() {
+                @Override
+                public void run() {
+                    close();
+                }
+            })).align(8).expandX();
+            foot.add(add(content, "Your player", new Runnable() {
+                @Override
+                public void run() {
+                    keep();
+                    playerPage = true;
+                    makeLayout();
+                }
+            })).align(16);
+            content.add(foot).colspan(3).fillX().padTop(8f);
+            return content;
+        }
+
+        /** What the friends page shows now, as one string: the page is drawn again when it changes. */
+        private String friendsNow() {
+            Steam steam = main.steam;
+            StringBuilder all = new StringBuilder(steam.ready() ? "up " : "down ").append(steam.looks() == 0 ? "looking" : "looked");
+            for (Steam.Hosting one : steam.friendsHosting()) all.append('|').append(one.lobby).append(one.sameVersion).append(one.full).append(one.name);
+            return all.toString();
+        }
+
+        /** Steam friends who are hosting a co-op run, each with a button to join them. */
+        private void friendsPage(Table content) {
+            final Steam steam = main.steam;
+            friendsShown = friendsNow();
+            if (!steam.ready()) {
+                content.add(label("Steam is not running.")).colspan(3).padTop(6f);
+                content.row();
+                content.add(label("Start Delver from Steam to join a friend.")).colspan(3).padTop(2f);
+                content.row();
+            } else if (steam.looks() == 0) {
+                content.add(label("Looking...")).colspan(3).padTop(6f);
+                content.row();
+            } else if (steam.friendsHosting().isEmpty()) {
+                content.add(label("No Steam friend is hosting right now.")).colspan(3).padTop(6f);
+                content.row();
+                content.add(label("A host can also invite you from Steam.")).colspan(3).padTop(2f);
+                content.row();
+            } else {
+                int listed = 0;
+                for (final Steam.Hosting one : steam.friendsHosting()) {
+                    if (++listed > 6) break;
+                    String who = one.name == null || one.name.isEmpty() ? "A friend" : one.name.length() > 22 ? one.name.substring(0, 21) + "..." : one.name;
+                    if (!one.sameVersion || one.full) {
+                        Label reason = label(who + (one.full ? ": party is full" : ": another version of the mod"));
+                        reason.setColor(0.6f, 0.6f, 0.6f, 1f);
+                        content.add(reason).colspan(3).padTop(2f);
+                    } else {
+                        TextButton join = add(content, "Join " + who, new Runnable() {
+                            @Override
+                            public void run() {
+                                choose(new Runnable() {
+                                    @Override
+                                    public void run() {
+                                        main.session.steamJoinRequested(one.lobby, one.owner);
+                                    }
+                                });
+                            }
+                        });
+                        join.setName("Join friend " + listed);
+                        content.add(join).colspan(3).fillX().padTop(2f);
+                    }
+                    content.row();
+                }
+            }
+            Table foot = new Table();
+            foot.add(add(content, "Back", new Runnable() {
+                @Override
+                public void run() {
+                    friendsPage = false;
+                    makeLayout();
+                }
+            })).align(8).expandX();
+            if (steam.ready()) {
+                foot.add(add(content, "Refresh", new Runnable() {
+                    @Override
+                    public void run() {
+                        lookClock = 0f;
+                        main.steam.look();
+                    }
+                })).align(16);
+            }
+            content.add(foot).colspan(3).fillX().padTop(8f);
+        }
+
+        /** The player's own choices: what they are called, how they look to the other player, names over heads. */
+        private void playerPage(Table content) {
+            content.add(label("Name")).align(8).padRight(6f).padTop(6f);
+            if (Identity.fromSteam()) {
+                content.add(label(Identity.name())).colspan(2).align(8).expandX().padTop(6f);
+            } else {
+                name = new TextField(Identity.name(), fieldStyle());
+                name.setMaxLength(32);
+                content.add(name).colspan(2).fillX().expandX().height(16f).padTop(6f);
+            }
+            content.row();
+            options(content);
+            content.add(add(content, "Back", new Runnable() {
+                @Override
+                public void run() {
+                    keep();
+                    playerPage = false;
+                    makeLayout();
+                }
+            })).colspan(3).align(8).padTop(8f);
+        }
+
+        /** How this player looks to the other, and names over heads. */
+        private void options(Table content) {
+            final String mine = Main.myFigure();
+            content.add(label("Figure")).align(8).padRight(6f).padTop(4f);
+            Table chooser = new Table();
+            TextButton before = add(content, "Prev", new Runnable() {
+                @Override
+                public void run() {
+                    figure(Figure.previous(mine));
+                }
+            });
+            before.setName("Previous figure");
+            TextButton after = add(content, "Next", new Runnable() {
+                @Override
+                public void run() {
+                    figure(Figure.next(mine));
+                }
+            });
+            after.setName("Next figure");
+            chooser.add(before);
+            TextureRegion picture = Figure.picture(mine);
+            if (picture != null) chooser.add(new Image(new TextureRegionDrawable(picture))).size(28f).padLeft(4f);
+            chooser.add(label(Figure.label(mine))).expandX().align(8).padLeft(4f);
+            chooser.add(after);
+            content.add(chooser).colspan(2).fillX().padTop(4f);
+            content.row();
+            final CheckBox tags = new CheckBox(" Names over heads", UiSkin.getSkin());
+            tags.setChecked(Settings.on(Settings.NAME_TAGS, true));
+            tags.addListener(new ClickListener() {
+                @Override
+                public void clicked(InputEvent event, float x, float y) {
+                    Settings.set(Settings.NAME_TAGS, tags.isChecked());
+                    Main.log("menu: name tags " + (tags.isChecked() ? "on" : "off"));
+                }
+            });
+            tags.setName("Names over heads");
+            pressable.add(tags);
+            buttonOrder.add(tags);
+            content.add(tags).colspan(3).align(8).padTop(4f);
+            content.row();
+        }
+
+        private void figure(String chosen) {
+            keep();
+            main.chooseFigure(chosen);
+            makeLayout();
+        }
+    }
+}
