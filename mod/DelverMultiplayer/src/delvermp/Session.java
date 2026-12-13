@@ -199,13 +199,6 @@ final class Session {
         return state;
     }
 
-    /** What the other player is called, as far as this game has been told; else null. */
-    @Deprecated   // stand-in until the feature is converted: peer.name() (main.peers())
-    String otherName() {
-        Peer first = main.firstPeer();
-        return state == State.HOSTING ? (first == null ? null : first.name()) : joined() ? hostName : null;
-    }
-
     /** The other players' names, "Ava, Ben and Cy", or null when nobody else is in the session. */
     String othersNames() {
         java.util.List<Peer> peers = main.peers();

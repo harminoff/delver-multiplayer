@@ -273,16 +273,6 @@ final class Downed extends Feature {
 
     // Stand-ins until every feature is converted: "the other player" is the first other player (main.firstPeer()).
 
-    @Deprecated   // stand-in until the feature is converted: down(peer)
-    boolean otherDown() {
-        return down(main.firstPeer());
-    }
-
-    @Deprecated   // stand-in until the feature is converted: knocked(peer)
-    boolean otherKnocked() {
-        return knocked(main.firstPeer());
-    }
-
     /** Seconds the Use key has been held over a knocked-down player (revivingWhom()); 0 when not reviving. */
     float reviving() {
         return reviving;

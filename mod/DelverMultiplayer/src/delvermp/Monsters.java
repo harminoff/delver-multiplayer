@@ -239,13 +239,6 @@ final class Monsters extends Feature {
         return target == null ? null : target.peer;
     }
 
-    /** Whether the monster's last turn was taken here, against the first other player. */
-    @Deprecated   // stand-in until Backs is converted: targetOf(monster)
-    boolean tookTurnHere(Monster monster) {
-        Peer target = targetOf(monster);
-        return target != null && target == main.firstPeer();
-    }
-
     /**
      * Host: the stand-in monsters see for this player (in the seat for their turns, in the hash), made the first
      * time it is asked for; null on a joiner, or for a player not in the session.

@@ -1252,65 +1252,6 @@ public final class Main implements Runnable {
 
     // Stand-ins until every feature is converted: "the other player" is the first other player (firstPeer).
 
-    /** Where the other player last said they were. Only meaningful while "together". */
-    @Deprecated   // stand-in until the feature is converted: peer.x()
-    float otherX() {
-        Peer peer = firstPeer();
-        return peer == null ? 0f : peer.x;
-    }
-
-    @Deprecated   // stand-in until the feature is converted: peer.y()
-    float otherY() {
-        Peer peer = firstPeer();
-        return peer == null ? 0f : peer.y;
-    }
-
-    @Deprecated   // stand-in until the feature is converted: peer.z()
-    float otherZ() {
-        Peer peer = firstPeer();
-        return peer == null ? 0f : peer.z;
-    }
-
-    @Deprecated   // stand-in until the feature is converted: peer.rot()
-    float otherRot() {
-        Peer peer = firstPeer();
-        return peer == null ? 0f : peer.rot;
-    }
-
-    /** The sprite that shows the other player in this game's level, or null when they are not shown. */
-    @Deprecated   // stand-in until the feature is converted: peer.standIn()
-    Sprite standIn() {
-        Peer peer = firstPeer();
-        return peer == null ? null : peer.standIn;
-    }
-
-    /** For the dev helper: where the stand-in is drawn, or null when the other player is not shown. */
-    @Deprecated   // stand-in until the feature is converted: peer.standInAt()
-    float[] standInAt() {
-        Peer peer = firstPeer();
-        return peer == null ? null : peer.standInAt();
-    }
-
-    /** For tests: the other player's name tag, or null when it is not shown. */
-    @Deprecated   // stand-in until the feature is converted: peer.nameTag()
-    com.interrupt.dungeoneer.entities.Text nameTag() {
-        Peer peer = firstPeer();
-        return peer == null ? null : peer.nameTag();
-    }
-
-    /** For tests: the figure the other player's stand-in shows. */
-    @Deprecated   // stand-in until the feature is converted: peer.figureShown()
-    String otherFigure() {
-        Peer peer = firstPeer();
-        return peer == null ? Figure.DEFAULT : peer.figureShown();
-    }
-
-    /** For Backs: whether the other player is knocked down. */
-    @Deprecated   // stand-in until the feature is converted: downed.knocked(peer)
-    boolean otherDown() {
-        return downed.otherKnocked();
-    }
-
     void tell(String text) {
         log(text);
         menu.say(text);

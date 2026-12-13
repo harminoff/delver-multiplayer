@@ -527,12 +527,6 @@ final class Backs {
         else switched.remove(drawable);
     }
 
-    /** Whether this game shows the first other player's back now. */
-    @Deprecated   // stand-in for files not yet converted: showsBack(peer)
-    boolean showsPartnerBack() {
-        return showsBack(main.firstPeer());
-    }
-
     /** Whether this game shows this player's back now (they look away from this game's camera). */
     boolean showsBack(Peer peer) {
         if (peer == null) return false;
