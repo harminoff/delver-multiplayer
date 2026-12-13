@@ -111,6 +111,8 @@ public final class Main implements Runnable {
     final Backs backs = new Backs(this);
     /** Menus that stop the game alone don't while connected. */
     final Menus menus = new Menus();
+    /** The sounds, messages and lights of the host's buttons, triggers, movers and traps, in the joiner's game. */
+    final Echoes echoes = new Echoes();
     /** Each piece of shared play; see Feature. New ones go on this list, one a line. */
     private final Feature[] features = {
         menus,   // first: the others ask whether a menu stops the game
@@ -120,6 +122,7 @@ public final class Main implements Runnable {
         flight,   // after Mirror (its level count) and before Loot (a landed arrow is a drop before Loot sweeps strays)
         loot,
         fixtures,
+        echoes,   // after Monsters (which runs the traps) and Fixtures (its numbers)
         stairs,
         downed,   // last: it must see a fall to zero health from anything above before the game's tick does
     };

@@ -13,7 +13,10 @@ players' games show what the host's game says and send it what their player does
 As built: monsters, items lying in the level, doors, buttons, triggers, movers, spikes and breakables are the
 host's. What the joiner does to any of them (a hit, a Use, a pickup, a drop) is sent to the host, which does
 it. Things in flight (arrows, spells, monsters' missiles, lit bombs, thrown items) are shown in both games;
-the game they were shot, cast or thrown in still decides what they hit.
+the game they were shot, cast or thrown in still decides what they hit. What the host's world does to the
+joiner (a monster's knockback, an explosion's push, a status effect, a teleport trap) is done in the joiner's
+game by the game's own rules; the host's monsters' status effects, and the sounds, messages and lights of its
+buttons, triggers, movers and traps, are shown in both games.
 
 ### Stairs: everyone must be ready (built)
 The floor changes only when every living player is standing at the stairs. A player waiting there sees who
@@ -59,7 +62,7 @@ game does, not at the camp.
 |------|---------|
 | Reviving (built) | Hold Use on a knocked-down player for 3 seconds; they get up with a quarter of their health. As built, the reviver must be within 1.25 tiles, the countdown stops while the revive goes on, and a down player whose partner leaves or disconnects gets up. |
 | Downed and stairs (built) | The stairs stay shut while a player is knocked down and can still be revived. A player who is out doesn't count; they come along and stand beside the other on the new floor. |
-| Friendly fire (built) | Off. Players' weapons, spells and thrown items don't hurt other players. Traps and explosions hurt everyone. As built: monsters' explosions and potions, and the level's traps, hurt both players; a potion a player throws hurts only the thrower. |
+| Friendly fire (built) | Off. Players' weapons, spells and thrown items don't hurt other players. Traps and explosions hurt everyone. As built: monsters' explosions and potions, and the level's traps, hurt both players, and a teleport trap sends either; a potion a player throws hurts only the thrower. |
 | Experience and kills (built) | Each player has their own. A monster's experience and the kill go to the player who hurt it last, and to nobody else. Burning, poison and traps count for whoever hurt it last; a monster neither player had hurt counts for the host. As built: the joiner's hits are known exactly; the host's are worked out by the host's game (a loss of health the joiner didn't cause is the host's, unless the joiner hurt the monster last and the host wasn't attacking at that moment). |
 | Difficulty | The same monsters as single player to begin with; tuned after playing. |
 | Pausing (built) | Nothing pauses the world: not the inventory, not the menu. As built: while two games are connected, no menu stops either game; alone, the game's menus stop it as before. |
@@ -98,7 +101,8 @@ game does, not at the camp.
 1. Spike: the host's monsters notice and attack a second player. Done 2026-12-12; it works (see "Found along
    the way" in the README).
 2. Host-run world: the joiner mirrors the host's monsters, doors and items. Done 2026-12-12; things in flight
-   (arrows, spells, bombs, monster missiles, thrown items) shown in both games 2026-12-13.
+   (arrows, spells, bombs, monster missiles, thrown items) shown in both games 2026-12-13; knockback, status
+   effects, teleport traps, and the sounds and lights of the level's moving parts reach the joiner 2026-12-13.
 3. Joiner's actions: attacks, pickups, doors and switches go through the host. Done 2026-12-12.
 4. Stairs rule. Done 2026-12-12.
 5. Downed and revive. Done 2026-12-12.

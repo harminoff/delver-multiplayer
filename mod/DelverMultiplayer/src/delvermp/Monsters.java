@@ -2,6 +2,7 @@ package delvermp;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.Color;
+import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.Array;
 import com.interrupt.dungeoneer.entities.Bomb;
 import com.interrupt.dungeoneer.entities.Entity;
@@ -11,6 +12,7 @@ import com.interrupt.dungeoneer.entities.Monster;
 import com.interrupt.dungeoneer.entities.Player;
 import com.interrupt.dungeoneer.entities.Trap;
 import com.interrupt.dungeoneer.entities.items.Weapon;
+import com.interrupt.dungeoneer.entities.spells.Teleport;
 import com.interrupt.dungeoneer.entities.projectiles.BeamProjectile;
 import com.interrupt.dungeoneer.entities.projectiles.MagicMissileProjectile;
 import com.interrupt.dungeoneer.entities.projectiles.Missile;
@@ -21,6 +23,7 @@ import com.interrupt.dungeoneer.game.Pathfinding;
 import com.interrupt.dungeoneer.gfx.animation.SpriteAnimation;
 import com.interrupt.dungeoneer.overlays.OverlayManager;
 import com.interrupt.dungeoneer.partitioning.SpatialHash;
+import com.interrupt.dungeoneer.statuseffects.StatusEffect;
 
 import java.lang.reflect.Field;
 import java.nio.ByteBuffer;
@@ -47,7 +50,17 @@ import java.util.Set;
  * the stand-in is not found, so the players never hurt each other.
  *
  * What is done to the stand-in is sent to the other game: a swing to be rolled against that player's
- * armour (Link.HIT), or damage already decided (Link.HURT).
+ * armour (Link.HIT), or damage already decided (Link.HURT); what moved it, a monster's knockback or an
+ * explosion's push (Link.PUSH); and a status effect put on it (Link.AFFLICT). The other game does each to
+ * its own player by the game's own rules, in the order they happened.
+ *
+ * Traps: the game's trap looks for what stands on it in the level's list and in the player seat, where the
+ * stand-in never is, so the stand-in on a trap sets it off here as the game's own player does.
+ *
+ * Teleport traps: the game's trap sends everything standing on it, and this game's player, to a place
+ * picked from the trap's own position, never the other player. When a trap goes off with the stand-in on
+ * it, the stand-in is sent by the game's own teleport with the same pick, and the other game is told where
+ * its player now is (Link.MOVED).
  *
  * Experience: the stand-in passes what it is given on to the host's player, and shares the host's player's
  * record of kills, so a monster that dies in its turn here counts as it would anywhere else in the host's
@@ -78,6 +91,11 @@ final class Monsters extends Feature {
     private Set<Monster> here = identitySet(), before = identitySet();
     private final Array<Entity> finished = new Array<Entity>();
     private final HazardTest test = HazardTest.ifWanted(this);
+    /** Trap's own "set" flag (true while it is ready to go off), "triggered" and the time before it sets itself again. */
+    private static Field trapSet, trapTriggered, trapReset;
+    private static boolean trapSetMissing, trapFieldsMissing;
+    /** For the logs: pushes and status effects sent or taken, teleports done for the other player. */
+    int pushes, afflictions, teleports;
 
     @Override
     void frame(Game game, boolean together) {
@@ -94,8 +112,28 @@ final class Monsters extends Feature {
 
     @Override
     boolean received(byte type, ByteBuffer body, Game game) {
-        if (type != Link.HIT && type != Link.HURT) return false;
+        if (type != Link.HIT && type != Link.HURT && type != Link.PUSH && type != Link.AFFLICT && type != Link.MOVED) return false;
         if (main.hosting()) return true;
+        if (type == Link.MOVED) {
+            if (body.remaining() >= 16) moved(game, body.getInt(), body.getFloat(), body.getFloat(), body.getFloat());
+            return true;
+        }
+        if (type == Link.PUSH && body.remaining() >= 13) {
+            byte how = body.get();
+            float x = body.getFloat(), y = body.getFloat(), z = body.getFloat();
+            if ((how == RemotePlayer.KNOCK || how == RemotePlayer.SHOVE) && sane(x) && sane(y) && sane(z)) {
+                hitsWaiting.add(new RemotePlayer.Hit(false, 0, null, how, "", x, y, z, -1));
+            }
+            return true;
+        }
+        if (type == Link.AFFLICT && body.remaining() >= 5) {
+            int effect = body.get();
+            float timer = body.getFloat();
+            if (effect >= 0 && effect < StatusEffect.StatusEffectType.values().length && timer > 0f && timer < 1e6f) {
+                hitsWaiting.add(new RemotePlayer.Hit(false, 0, null, RemotePlayer.AFFLICT, "", timer, 0f, 0f, effect));
+            }
+            return true;
+        }
         Weapon.DamageType[] kinds = Weapon.DamageType.values();
         if (type == Link.HIT && body.remaining() == 9) {
             boolean roll = body.get() != 0;
@@ -130,6 +168,23 @@ final class Monsters extends Feature {
     private void sendHits() {
         for (RemotePlayer.Hit hit : other.hits) {
             int kind = hit.type == null ? -1 : hit.type.ordinal();
+            if (hit.how == RemotePlayer.KNOCK || hit.how == RemotePlayer.SHOVE) {
+                ByteBuffer body = ByteBuffer.allocate(13);
+                body.put(hit.how).putFloat(hit.x).putFloat(hit.y).putFloat(hit.z);
+                main.send(Link.PUSH, body.array());
+                pushes++;
+                Main.log((hit.how == RemotePlayer.KNOCK ? "a monster (" + hit.by + ") knocked the other player back " : "pushed the other player (" + hit.by + ") ")
+                        + Mirror.round(hit.x) + ", " + Mirror.round(hit.y) + (hit.how == RemotePlayer.SHOVE ? ", " + Mirror.round(hit.z) : ""));
+                continue;
+            }
+            if (hit.how == RemotePlayer.AFFLICT) {
+                ByteBuffer body = ByteBuffer.allocate(5);
+                body.put((byte) hit.effect).putFloat(hit.x);
+                main.send(Link.AFFLICT, body.array());
+                afflictions++;
+                Main.log("put " + StatusEffect.StatusEffectType.values()[hit.effect] + " on the other player for " + Math.round(hit.x) + " ticks (" + hit.by + ")");
+                continue;
+            }
             if (hit.how == RemotePlayer.MELEE) {
                 ByteBuffer body = ByteBuffer.allocate(9);
                 body.put((byte) (hit.roll ? 1 : 0)).putInt(hit.amount).putInt(kind);
@@ -153,10 +208,31 @@ final class Monsters extends Feature {
         // A downed player takes nothing: what was already on its way when they fell is dropped.
         if (together && !main.downed.meDown()) {
             Player player = game.player;
+            // The game moves a player a monster hit only if the swing landed.
+            boolean landed = false;
             for (RemotePlayer.Hit hit : hitsWaiting) {
                 int before = player.hp;
-                if (hit.how == RemotePlayer.MELEE) {
+                if (hit.how == RemotePlayer.KNOCK) {
+                    if (!landed) continue;
+                    player.xa = hit.x;
+                    player.ya = hit.y;
+                    pushes++;
+                    Main.log("knocked back by the host's monster: " + Mirror.round(hit.x) + ", " + Mirror.round(hit.y));
+                } else if (hit.how == RemotePlayer.SHOVE) {
+                    player.applyPhysicsImpulse(new Vector3(hit.x, hit.y, hit.z));
+                    pushes++;
+                    Main.log("pushed by the host's world: " + Mirror.round(hit.x) + ", " + Mirror.round(hit.y) + ", " + Mirror.round(hit.z));
+                } else if (hit.how == RemotePlayer.AFFLICT) {
+                    StatusEffect.StatusEffectType kind = StatusEffect.StatusEffectType.values()[hit.effect];
+                    StatusEffect effect = StatusEffect.getStatusEffect(kind);
+                    if (effect == null) continue;
+                    effect.timer = hit.x;
+                    player.addStatusEffect(effect);
+                    afflictions++;
+                    Main.log("the host's world put " + kind + " on this player for " + Math.round(hit.x) + " ticks");
+                } else if (hit.how == RemotePlayer.MELEE) {
                     int dealt = hit.roll ? player.damageRoll(hit.amount, hit.type, null) : player.takeDamage(hit.amount, hit.type, null);
+                    landed = dealt > 0;
                     if (dealt > 0) player.hitEffect(game.level, hit.type);
                     Main.log("hit by the host's monster: health " + before + " to " + player.hp);
                 } else {
@@ -236,6 +312,7 @@ final class Monsters extends Feature {
                     if (outOfReach(monster, mine) && !outOfReach(monster, other)) {
                         monster.skipTick = true;
                         monster.tick(level, delta);
+                        other.knocked();
                     }
                     continue;
                 }
@@ -252,6 +329,7 @@ final class Monsters extends Feature {
                 }
                 monster.tick(level, delta);
                 hash.extra = null;
+                other.knocked();
                 here.add(monster);
                 tookOver++;
             }
@@ -311,12 +389,18 @@ final class Monsters extends Feature {
                 other.y = y - 0.5f;
             }
             int size = list.size;
+            if (entity instanceof Trap) stepOn((Trap) entity);
+            boolean wasSet = teleportTrap(entity) && trapSet((Trap) entity);
+            // Where it was: the game's teleport moves everything dynamic on it, the trap itself too.
+            float trapX = entity.x, trapY = entity.y;
             try {
                 entity.tick(level, delta);
             } finally {
                 other.x = x;
                 other.y = y;
             }
+            other.knocked();
+            if (wasSet && !trapSet((Trap) entity) && standsOn(trapX, trapY)) teleportOther(level, trapX, trapY, "a teleport trap");
             if (!entity.isActive) finished.add(entity);
             // A monster's potion that breaks makes a bomb, which is the monster's too.
             if (entity.owner instanceof Monster) {
@@ -345,6 +429,111 @@ final class Monsters extends Feature {
         if (entity instanceof Monster) return false;
         if (entity.owner instanceof Monster) return true;
         return entity instanceof Explosion || entity instanceof Trap;
+    }
+
+    private static boolean teleportTrap(Entity entity) {
+        return entity instanceof Trap && ((Trap) entity).trapType == Trap.TrapType.teleport;
+    }
+
+    /** Whether the trap is ready to go off (the game's own flag; it goes false the moment the trap fires). */
+    private static boolean trapSet(Trap trap) {
+        if (trapSetMissing) return false;
+        try {
+            if (trapSet == null) {
+                trapSet = Trap.class.getDeclaredField("set");
+                trapSet.setAccessible(true);
+            }
+            return trapSet.getBoolean(trap);
+        } catch (Throwable missing) {
+            trapSetMissing = true;
+            Main.log("monsters: no field set in Trap; teleport traps will not send the other player");
+            return false;
+        }
+    }
+
+    /**
+     * A trap the other player stands on is set off, and kept from setting itself again while they stand
+     * there, as the game's trap does for its own player (its own flags, set before its turn).
+     */
+    private void stepOn(Trap trap) {
+        if (trapFieldsMissing || !standsOn(trap.x, trap.y) || !(trap.z + 1f > other.z)) return;
+        try {
+            if (trapTriggered == null) {
+                trapTriggered = Trap.class.getDeclaredField("triggered");
+                trapTriggered.setAccessible(true);
+                trapReset = Trap.class.getDeclaredField("resetTimer");
+                trapReset.setAccessible(true);
+            }
+            if (!trapTriggered.getBoolean(trap) && trapSet(trap)) {
+                Main.log("the other player stepped on a trap (" + trap.trapType + ") at " + Mirror.round(trap.x) + ", " + Mirror.round(trap.y));
+            }
+            trapTriggered.setBoolean(trap, true);
+            trapReset.setFloat(trap, 200f);
+        } catch (Throwable missing) {
+            trapFieldsMissing = true;
+            Main.log("monsters: Trap's fields are not as expected (" + missing + "); the other player does not set traps off");
+        }
+    }
+
+    /** Whether the other player stands where the game's teleport would take them along (its own measure). */
+    boolean standsOn(float x, float y) {
+        if (main.downed.otherDown()) return false;
+        return Math.abs(other.x - x) < 0.5f + other.collision.x && Math.abs(other.y - y) < 0.5f + other.collision.y;
+    }
+
+    /**
+     * Host: a teleport at (x, y) went off with the other player on it. The stand-in is sent by the game's own
+     * teleport, with the pick the game makes from that place, and the other game is told where its player is.
+     */
+    void teleportOther(Level level, float x, float y, String what) {
+        Player mine = Game.instance == null ? null : Game.instance.player;
+        int mineHp = mine == null ? 0 : mine.hp;
+        float wasX = other.x, wasY = other.y;
+        int seed = (int) x * level.width + (int) y;   // as the game's teleport picks for everything on it
+        new Teleport().teleport(other, seed);
+        // The game's teleport kills what stands where it lands; never this game's player for the other's landing.
+        if (mine != null && mineHp > 0 && mine.hp <= 0) mine.hp = mineHp;
+        if (other.x == wasX && other.y == wasY) {
+            Main.log(what + " went off under the other player, but the game found nowhere to send them");
+            return;
+        }
+        ByteBuffer body = ByteBuffer.allocate(16);
+        body.putInt(main.mirror.epoch()).putFloat(other.x).putFloat(other.y).putFloat(other.z);
+        main.send(Link.MOVED, body.array());
+        teleports++;
+        Main.log(what + " sent the other player from " + Mirror.round(wasX) + ", " + Mirror.round(wasY) + " to "
+                + Mirror.round(other.x) + ", " + Mirror.round(other.y) + ", " + Mirror.round(other.z));
+    }
+
+    /** Joiner: the host's teleport sent this player elsewhere. */
+    private void moved(Game game, int theirs, float x, float y, float z) {
+        if (!main.mirror.ready() || theirs != main.mirror.epoch() || game.level == null) {
+            Main.log("a teleport for a level no longer here was left alone");
+            return;
+        }
+        if (!sane(x) || !sane(y) || !sane(z) || x < 0f || y < 0f || x > game.level.width || y > game.level.height) return;
+        Player player = game.player;
+        float wasX = player.x, wasY = player.y;
+        player.x = x;
+        player.y = y;
+        player.z = z;
+        player.xa = player.ya = player.za = 0f;
+        player.history.teleported();
+        new Blink().show(new Vector3(x, y, z), game.level, player);
+        teleports++;
+        Main.log("a teleport trap on the host sent this player from " + Mirror.round(wasX) + ", " + Mirror.round(wasY) + " to "
+                + Mirror.round(x) + ", " + Mirror.round(y) + ", " + Mirror.round(z));
+    }
+
+    /** The game's own teleport, only for its flash and sound where a player lands. Never cast. */
+    private static final class Blink extends Teleport {
+        void show(Vector3 at, Level level, Entity who) {
+            doCastEffect(at, level, who);
+        }
+    }
+
+    private static boolean sane(float f) {
+        return !Float.isNaN(f) && !Float.isInfinite(f) && Math.abs(f) < 10000f;
     }
 
     /** Whether the game would not run this monster for that player: more than 17 tiles away either way. */

@@ -63,8 +63,6 @@ Code mods are not sandboxed: with the code mod loader in, every mod you switch o
 [list]
 [*]Two players only. Windows only (the setup line uses the Java that comes with Delver on Windows).
 [*]Joining through Steam has been tested on one PC only so far; a first try between two PCs may fail. If it does, send us [i]multiplayer-log.txt[/i] and [i]modloader-log.txt[/i] from Delver's folder.
-[*]The joiner doesn't see monsters' status effects and doesn't feel knockback.
-[*]A teleport trap moves only the host. Sounds of gates and buttons play only for the host.
 [*]A partner on an older version of the mod (0.3.2 or before) is drawn as a thief.
 [*]Monsters' back views come with the mod for the game's own art. With a texture mod they are worked out from its art instead, so some look rough. There are no side views.
 [*]If the host's game crashes, an item the joiner picked up since the last level change can exist twice.
