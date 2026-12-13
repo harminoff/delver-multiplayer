@@ -48,6 +48,9 @@ import com.interrupt.dungeoneer.tiles.Tile;
  *   figurekey=T[:S]  press F7 (the next figure) T seconds after the game starts, and again every S seconds;
  *               on the menu, with shot=DIR, a picture of it a second later (DIR/menu-N.png)
  *   mainmenu=T  T seconds after the game starts, go from the title screen to the main menu (as any key does)
+ *   garbage=T:N at T seconds, once connected, send N pairs of messages the other game cannot read (a broken
+ *               game): a short monster state and a level of noise
+ *   gatecheck   once a game is played, check SafeLoad's gate on a few things made here (SafeLoadTest)
  *   tags=on|off the name tags setting (Settings.NAME_TAGS), set at start and kept
  *
  * The name tag's own test options (tagtour, tagshots) are described in NameTagTest.
@@ -65,6 +68,9 @@ import com.interrupt.dungeoneer.tiles.Tile;
  */
 final class Dev {
     private final Main main;
+    /** garbage=T:N: at T seconds, once connected, send N messages the other game cannot read. */
+    private String[] garbageAt;
+    private boolean garbageSent;
     private int slot = -1;
     private boolean host, join, apart, spin, walk, monster, tough, dungeon, arena;
     private Level arenaLevel;
@@ -234,6 +240,21 @@ final class Dev {
             if (com.interrupt.dungeoneer.overlays.OverlayManager.instance != null) com.interrupt.dungeoneer.overlays.OverlayManager.instance.clear();
             GameApplication.ShowMainMenuScreen();
             return;
+        }
+        if (garbageAt == null && value("garbage") != null) garbageAt = value("garbage").split(":");
+        if (garbageAt != null && garbageAt.length == 2 && !garbageSent && runClock > Float.parseFloat(garbageAt[0]) && main.connected()) {
+            garbageSent = true;
+            int count = Integer.parseInt(garbageAt[1]);
+            // Broken on purpose: a monster-state message three bytes long, and a "level" of noise after a
+            // proper level header, which no game can read.
+            byte[] level = new byte[4096];
+            new java.util.Random(7).nextBytes(level);
+            java.nio.ByteBuffer.wrap(level).putInt(999).putInt(1).putFloat(1f).putFloat(1f).putFloat(0.5f).putFloat(0f);
+            for (int i = 0; i < count; i++) {
+                main.send(Link.MIRROR_STATE, new byte[] {1, 2, 3});
+                main.send(Link.LEVEL, level);
+            }
+            Main.log("test helper: sent " + count + " broken message(s)");
         }
         if (!stopped && stopAfter > 0f && runClock > stopAfter) {
             stopped = true;

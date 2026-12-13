@@ -26,8 +26,11 @@ import java.util.concurrent.ConcurrentLinkedQueue;
  * beside it) and runs Steam's callbacks every frame; this class waits until Steam is up, then makes its own
  * interfaces. Without Steam the mod works as before, by socket.
  *
- * Hosting: while a co-op run is hosted, it has a lobby: public (a search finds it), two members at most, its data
- * saying it is this mod's ("mod" = "delvermp"), the protocol, the host's Steam name and SteamID. It is marked not
+ * Hosting: while a co-op run is hosted, it has a lobby: public (a search finds it), with room for more members
+ * than the party (LOBBY_ROOM), so that someone who enters it and never plays cannot keep a friend out: who plays
+ * is the mod's to say (Session), not the lobby's. Its data says it is this mod's ("mod" = "delvermp"), the
+ * protocol, the host's Steam name and SteamID, and whether the party is full ("full", from 0.3.5; for an older
+ * host the member count says it). It is marked not
  * joinable while the party is full, and left when the session ends (Main.leave), which the host's game leaving
  * the run and the game closing both come to.
  *
@@ -36,12 +39,23 @@ import java.util.concurrent.ConcurrentLinkedQueue;
  * or it is left. Then a PacketLink goes to the owner and Session's HELLO goes over it. Accepting a friend's invite,
  * or "Join Game" on a friend in Steam while the game runs, joins that lobby the same way.
  *
- * Who may connect: a host accepts a P2P session only from a member of its lobby who is its Steam friend; a joiner
- * talks only to its lobby's owner. Packets from anyone else are read and dropped (Packets).
+ * Public lobbies (from 0.3.5): the host chooses, in its waiting room, whether its lobby is for friends only (as
+ * before) or public ("open" = "1" in its data, and its stage: "room" or "run"). The menu's public list shows open
+ * lobbies, the host named by the lobby's data. Joining one whose host is not a friend is allowed only from that
+ * list and only while the lobby says it is open; an invite comes from a friend anyway.
+ *
+ * Who may connect: a host accepts a P2P session only from a member of its lobby who is its Steam friend, or,
+ * when its lobby is public, any member of it; a joiner talks only to its lobby's owner. Packets from anyone else
+ * are read and dropped (Packets).
+ *
+ * A test game never writes this player's Steam name into a lobby: it writes "Ava" (or hostname=NAME), as the
+ * Workshop pictures do.
  */
 final class Steam {
     private static final String MOD_KEY = "mod", MOD = "delvermp", PROTOCOL_KEY = "protocol", HOST_KEY = "host", OWNER_KEY = "owner",
-            SINCE_KEY = "since";
+            SINCE_KEY = "since", FULL_KEY = "full", OPEN_KEY = "open", STAGE_KEY = "stage";
+    /** Members a hosted lobby has room for: more than the party, so a stranger sitting in it keeps no one out. */
+    private static final int LOBBY_ROOM = 8;
     /** A member who left the lobby counts as gone this long after, so their last packets are read first. */
     private static final long LEFT_GRACE = 3000;
     private static final long SEARCH_TIMEOUT = 20000, ENTER_TIMEOUT = 20000, REQUEST_PATIENCE = 15000, CREATE_TIMEOUT = 20000;
@@ -67,6 +81,10 @@ final class Steam {
     private long hostClock;
     private SteamID hosted;
     private boolean partyFull;
+    /** Whether the hosted lobby is public; the player's setting, read when hosting begins. */
+    private boolean openLobby;
+    /** "room" or "run": what the host is doing, for the public list. */
+    private String stage = "run";
     /** P2P sessions asked for by someone not (yet) let in, and since when: they may enter the lobby a moment later. */
     private final Map<Long, Long> requests = new HashMap<Long, Long>();
 
@@ -87,12 +105,17 @@ final class Steam {
         long lobby, owner;
         String name;
         boolean sameVersion, full;
+        /** Public lists only: whether the host is a friend, and whether it is still in its waiting room. */
+        boolean friend, waiting;
     }
 
     private boolean looking;
     private long lookClock;
     private int looks;
     private List<Hosting> hosting = new ArrayList<Hosting>();
+    private List<Hosting> open = new ArrayList<Hosting>();
+    /** Joining from the public list: the lobby may be a stranger's, if it says it is open. */
+    private boolean joiningOpen;
 
     // Tests
     private long probeClock;
@@ -267,9 +290,39 @@ final class Steam {
         if (steamId == 0L) return false;
         if (joinState == JoinState.IN && steamId == joinedOwner) return true;
         if (opening && hostState == HostState.READY && main.packetsAccepting()) {
-            return inLobby(hosted, steamId) && isFriend(steamId);
+            return inLobby(hosted, steamId) && (isFriend(steamId) || openLobby);
         }
         return false;
+    }
+
+    // The host's choice: public or friends only
+
+    /** Public (anyone on Steam may find this run and join) or for friends only; said in the lobby's data at once. */
+    void setOpen(boolean on) {
+        openLobby = on;
+        if (hostState == HostState.READY) {
+            matchmaking.setLobbyData(hosted, OPEN_KEY, on ? "1" : "0");
+            Main.log("Steam lobby is now " + (on ? "public: anyone on Steam can find it and join" : "for friends only"));
+        }
+    }
+
+    boolean isOpen() {
+        return openLobby;
+    }
+
+    /** What the host is doing, for the public list: "room" (its waiting room) or "run". */
+    void setStage(String now) {
+        stage = now;
+        if (hostState == HostState.READY) matchmaking.setLobbyData(hosted, STAGE_KEY, now);
+    }
+
+    /** The name written into the lobby: this player's Steam name, or in a test game an invented one. */
+    private static String lobbyName() {
+        if (Dev.on()) {
+            String asked = Dev.value("hostname");
+            return asked == null || asked.isEmpty() ? "Ava" : Identity.cleanName(asked);
+        }
+        return identityName;
     }
 
     // Hosting
@@ -281,9 +334,10 @@ final class Steam {
         hostState = HostState.CREATING;
         hostClock = PacketLink.now();
         partyFull = false;
+        openLobby = Settings.on(Settings.PUBLIC, false);
         SteamMatchmaking.LobbyType type = lobbyType();
-        matchmaking.createLobby(type, 2);
-        Main.log("asked Steam for a lobby for two (type " + type + ")");
+        matchmaking.createLobby(type, LOBBY_ROOM);
+        Main.log("asked Steam for a lobby (type " + type + ", room for " + LOBBY_ROOM + ")");
     }
 
     private static SteamMatchmaking.LobbyType lobbyType() {
@@ -310,15 +364,19 @@ final class Steam {
         hostState = HostState.READY;
         boolean data = matchmaking.setLobbyData(lobby, MOD_KEY, MOD)
                 & matchmaking.setLobbyData(lobby, PROTOCOL_KEY, String.valueOf(Session.PROTOCOL))
-                & matchmaking.setLobbyData(lobby, HOST_KEY, identityName)
+                & matchmaking.setLobbyData(lobby, HOST_KEY, lobbyName())
                 & matchmaking.setLobbyData(lobby, OWNER_KEY, String.valueOf(me))
-                & matchmaking.setLobbyData(lobby, SINCE_KEY, String.valueOf(System.currentTimeMillis() / 1000L));
+                & matchmaking.setLobbyData(lobby, SINCE_KEY, String.valueOf(System.currentTimeMillis() / 1000L))
+                & matchmaking.setLobbyData(lobby, FULL_KEY, partyFull ? "1" : "0")
+                & matchmaking.setLobbyData(lobby, OPEN_KEY, openLobby ? "1" : "0")
+                & matchmaking.setLobbyData(lobby, STAGE_KEY, stage);
         matchmaking.setLobbyJoinable(lobby, !partyFull);
         Main.log("Steam lobby " + lobby.getNativeHandle() + " made" + (data ? "" : " (some of its data was NOT set)") + ": mod=" + matchmaking.getLobbyData(lobby, MOD_KEY)
                 + " protocol=" + matchmaking.getLobbyData(lobby, PROTOCOL_KEY) + " host=" + matchmaking.getLobbyData(lobby, HOST_KEY) + " owner="
                 + matchmaking.getLobbyData(lobby, OWNER_KEY) + "; owner by Steam " + idOf(matchmaking.getLobbyOwner(lobby)) + ", members "
                 + matchmaking.getNumLobbyMembers(lobby));
-        main.tell("Steam lobby ready: a Steam friend can join with F10, or invite one from Steam (Shift+Tab)");
+        main.tell(openLobby ? "Steam lobby ready and public: anyone can find it under Find a public game"
+                : "Steam lobby ready: a Steam friend can join with F10, or invite one from Steam (Shift+Tab)");
     }
 
     /** A Steam friend who is online now, for the waiting room's invite list. */
@@ -379,6 +437,7 @@ final class Steam {
         partyFull = full;
         if (hostState == HostState.READY) {
             matchmaking.setLobbyJoinable(hosted, !full);
+            matchmaking.setLobbyData(hosted, FULL_KEY, full ? "1" : "0");
             Main.log("Steam lobby marked " + (full ? "not joinable (the party is full)" : "joinable again"));
         }
     }
@@ -403,7 +462,7 @@ final class Steam {
             accept(steamId);
             return;
         }
-        if (hostState == HostState.READY && isFriend(steamId)) {
+        if (hostState == HostState.READY && (isFriend(steamId) || openLobby)) {
             // Perhaps not in the lobby yet: Steam may tell of the session before the lobby tells of the member.
             requests.put(steamId, PacketLink.now());
             Main.log("a P2P session was asked for by " + nameOf(steamId) + " (" + steamId + "), a friend not yet in the lobby; waiting");
@@ -428,7 +487,8 @@ final class Steam {
 
     private void accept(long steamId) {
         boolean done = networking.acceptP2PSessionWithUser(SteamID.createFromNativeHandle(steamId));
-        Main.log("accepted the P2P session asked for by " + nameOf(steamId) + " (" + steamId + "), a lobby member and a friend" + (done ? "" : " (Steam said no)"));
+        Main.log("accepted the P2P session asked for by " + nameOf(steamId) + " (" + steamId + "), a lobby member and "
+                + (isFriend(steamId) ? "a friend" : "not a friend (the lobby is public)") + (done ? "" : " (Steam said no)"));
     }
 
     void forgetRequests() {
@@ -472,6 +532,11 @@ final class Steam {
         return hosting;
     }
 
+    /** The public runs found at the last look (friends' among them), those that can be joined first. */
+    List<Hosting> publicHosting() {
+        return open;
+    }
+
     private void requestList() {
         matchmaking.addRequestLobbyListStringFilter(MOD_KEY, MOD, SteamMatchmaking.LobbyComparison.Equal);
         matchmaking.addRequestLobbyListDistanceFilter(SteamMatchmaking.LobbyDistanceFilter.Worldwide);
@@ -482,8 +547,9 @@ final class Steam {
     private static final class Found {
         SteamID lobby;
         long owner, since;
-        String name;
+        String name, hostSaid;
         int protocol, members;
+        boolean full, open, waiting;
     }
 
     private void listed(int count) {
@@ -497,7 +563,13 @@ final class Steam {
             found.since = parseLong(matchmaking.getLobbyData(lobby, SINCE_KEY));
             found.protocol = (int) parseLong(matchmaking.getLobbyData(lobby, PROTOCOL_KEY));
             found.members = matchmaking.getNumLobbyMembers(lobby);
-            found.name = nameOf(found.owner);
+            String fullSaid = matchmaking.getLobbyData(lobby, FULL_KEY);
+            // An older host's lobby had room for two: there the member count says it.
+            found.full = fullSaid == null || fullSaid.isEmpty() ? found.members >= 2 : "1".equals(fullSaid);
+            found.name = Identity.cleanName(nameOf(found.owner));
+            found.hostSaid = Identity.cleanName(matchmaking.getLobbyData(lobby, HOST_KEY));
+            found.open = "1".equals(matchmaking.getLobbyData(lobby, OPEN_KEY));
+            found.waiting = "room".equals(matchmaking.getLobbyData(lobby, STAGE_KEY));
             all.add(found);
         }
         if (Dev.has("steamprobe")) {
@@ -527,12 +599,35 @@ final class Steam {
                 one.owner = found.owner;
                 one.name = found.name;
                 one.sameVersion = found.protocol == Session.PROTOCOL;
-                one.full = found.members >= 2;
+                one.full = found.full;
                 now.add(one);
             }
             hosting = now;
+            List<Hosting> anyone = new ArrayList<Hosting>();
+            for (Found found : all) {
+                if (!found.open || (found.owner == me && !Dev.has("steamself")) || found.owner == 0L) continue;
+                Hosting one = new Hosting();
+                one.lobby = found.lobby.getNativeHandle();
+                one.owner = found.owner;
+                one.friend = isFriend(found.owner);
+                // A stranger's name is only what their lobby says; a friend's is Steam's.
+                one.name = one.friend && !found.name.isEmpty() ? found.name : found.hostSaid.isEmpty() ? "A player" : found.hostSaid;
+                one.sameVersion = found.protocol == Session.PROTOCOL;
+                one.full = found.full;
+                one.waiting = found.waiting;
+                anyone.add(one);
+            }
+            java.util.Collections.sort(anyone, new java.util.Comparator<Hosting>() {
+                @Override
+                public int compare(Hosting a, Hosting b) {
+                    // Those that can be joined first, then those in their waiting room.
+                    int ra = (a.sameVersion && !a.full ? 0 : 2) + (a.waiting ? 0 : 1), rb = (b.sameVersion && !b.full ? 0 : 2) + (b.waiting ? 0 : 1);
+                    return ra - rb;
+                }
+            });
+            open = anyone;
             looks++;
-            Main.log("Steam look: " + count + " of this mod's lobbies listed, " + now.size() + " hosted by a friend");
+            Main.log("Steam look: " + count + " of this mod's lobbies listed, " + now.size() + " hosted by a friend, " + anyone.size() + " public");
         }
         if (joinState != JoinState.SEARCHING) return;
         List<Found> friendly = new ArrayList<Found>();
@@ -546,7 +641,7 @@ final class Steam {
         }
         List<Found> good = new ArrayList<Found>();
         for (Found found : friendly) {
-            if (found.protocol == Session.PROTOCOL && found.members < 2) good.add(found);
+            if (found.protocol == Session.PROTOCOL && !found.full) good.add(found);
         }
         if (good.isEmpty()) {
             Found one = friendly.get(0);
@@ -583,8 +678,18 @@ final class Steam {
     void joinLobby(long lobby, long friend) {
         if (!ready) return;
         leaveJoined();
+        joiningOpen = false;
         main.tell("Joining " + (friend != 0L ? nameOf(friend) + "'s" : "a friend's") + " run on Steam...");
         enter(SteamID.createFromNativeHandle(lobby), 0L);
+    }
+
+    /** A run chosen from the public list: its host may be a stranger, if the lobby still says it is open. */
+    void joinOpenLobby(long lobby, long owner, String name) {
+        if (!ready) return;
+        leaveJoined();
+        joiningOpen = true;
+        main.tell("Joining " + (name == null || name.isEmpty() ? "a public" : name + "'s") + " run on Steam...");
+        enter(SteamID.createFromNativeHandle(lobby), owner);
     }
 
     private void entered(SteamID lobby, SteamMatchmaking.ChatRoomEnterResponse response) {
@@ -601,7 +706,8 @@ final class Steam {
         String why = null;
         if (!MOD.equals(matchmaking.getLobbyData(lobby, MOD_KEY))) why = "That Steam lobby is not a Delver Multiplayer run";
         else if (parseLong(matchmaking.getLobbyData(lobby, PROTOCOL_KEY)) != Session.PROTOCOL) why = nameOf(owner) + " is hosting with a different version of the multiplayer mod";
-        else if (owner == 0L || !isFriend(owner)) why = "That lobby's host is not your Steam friend: not joining";
+        else if (owner == 0L || (!isFriend(owner) && !(joiningOpen && "1".equals(matchmaking.getLobbyData(lobby, OPEN_KEY)))))
+            why = joiningOpen ? "That run is no longer public" : "That lobby's host is not your Steam friend: not joining";
         else if (expectedOwner != 0L && owner != expectedOwner) why = "That lobby is not " + nameOf(expectedOwner) + "'s any more";
         if (why != null) {
             Main.log("left Steam lobby " + lobby.getNativeHandle() + ", owner " + owner + ": " + why);

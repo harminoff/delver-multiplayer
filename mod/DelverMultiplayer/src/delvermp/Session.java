@@ -372,6 +372,37 @@ final class Session {
         main.joinSteamLobby(lobby, friend);
     }
 
+    /** A run chosen from the public list: joined as a friend's is, but its host may be a stranger. */
+    void publicJoinRequested(long lobby, long owner, String name) {
+        Main.log("public join asked for (lobby " + lobby + ") in state " + state);
+        if (joined() || state == State.CONNECTING || state == State.ASKING || state == State.IN_ROOM) {
+            main.tell("Already joining or joined");
+            return;
+        }
+        if (busy() || !canAct()) {
+            main.tell("Not now: wait until the game or the menu is up");
+            return;
+        }
+        if (state == State.HOSTING || state == State.ROOM) endSession("The host is going to join another run");
+        refusedBecause = null;
+        connectFailure = null;
+        state = State.CONNECTING;
+        connectClock = 0f;
+        main.joinOpenSteamLobby(lobby, owner, name);
+    }
+
+    /** Host: whether anyone on Steam may find this run and join, or friends only. Kept for next time. */
+    void setPublic(boolean on) {
+        Settings.set(Settings.PUBLIC, on);
+        Settings.save();
+        main.steam.setOpen(on);
+        Main.log(on ? "hosting in public: anyone on Steam can find this run and join" : "hosting for friends only");
+    }
+
+    static boolean publicChosen() {
+        return Settings.on(Settings.PUBLIC, false);
+    }
+
     /**
      * F7: the next figure. Works on the main menu and in any game, connected or not (not on the title screen
      * before the menu, which shows no line of text and takes any key as "go on").
@@ -442,7 +473,10 @@ final class Session {
         memberId = null;
         main.tell((continuing ? "Continuing the co-op run" : "A new co-op run") + ": hosting" + (main.connected() ? " with " + joinerName : ""));
         // Started from the waiting room, the game already listens (and has its lobby and the joiner's connection).
-        if (!main.listening()) main.listen();
+        if (!main.listening()) {
+            main.steam.setStage("run");
+            main.listen();
+        }
     }
 
     /** The run's own records for the game now playing it: read back, or begun with this game. */
@@ -635,6 +669,7 @@ final class Session {
         guest = null;
         removed.clear();
         figureSent = null;
+        main.steam.setStage("room");
         main.listen();
         state = State.ROOM;
         Main.log("waiting room open: " + roomRunText() + (roomRun != null ? "; players in the run: " + roomRun.members : ""));
@@ -774,6 +809,7 @@ final class Session {
                 records.save();
             }
         }
+        main.steam.setStage("run");
         startGame(CoopSave.RUN_SLOT, fresh ? "STARTING A NEW CO-OP RUN" : "STARTING THE CO-OP RUN");
         if (fresh && CoopSave.runFolderExists()) {
             CoopSave.moveAside("a new run was asked for");
@@ -816,7 +852,7 @@ final class Session {
             DataInputStream in = new DataInputStream(new ByteArrayInputStream(body));
             roomHost = Identity.cleanName(in.readUTF());
             roomHostFigure = shownAs(in.readUTF());
-            roomRunText = in.readUTF();
+            roomRunText = in.readUTF().replaceAll("\\p{Cntrl}", " ").trim();
             if (roomRunText.length() > 60) roomRunText = roomRunText.substring(0, 60);
             int flags = in.readByte();
             roomReturning = (flags & 2) != 0;
@@ -970,6 +1006,15 @@ final class Session {
         if (current != null && current.getSaveSlot() == CoopSave.SCRATCH_SLOT && GameApplication.instance.getScreen() == GameApplication.instance.mainScreen) {
             // Never happens (a session always leaves its scratch game), but the scratch game would save over what is made below.
             main.tell("Leave this game first");
+            asking.close();
+            asking = null;
+            state = State.IDLE;
+            main.leave();
+            return;
+        }
+        if (character != null && Characters.read(character) == null) {
+            // Written into the scratch save, it would be read by the game's own loader, which has no gate.
+            main.tell("The host sent a character this game cannot read safely; not joining");
             asking.close();
             asking = null;
             state = State.IDLE;
@@ -1208,8 +1253,10 @@ final class Session {
         return text.getBytes(Characters.UTF8);
     }
 
+    /** A line of text the other game sent, to show: printable characters only, and not too long. */
     private static String readText(byte[] body) {
-        return new String(body, Characters.UTF8);
+        String text = new String(body, 0, Math.min(body.length, 600), Characters.UTF8).replaceAll("\\p{Cntrl}", " ").trim();
+        return text.length() > 200 ? text.substring(0, 200) + "..." : text;
     }
 
     private static void send(Link link, byte type, String text) {

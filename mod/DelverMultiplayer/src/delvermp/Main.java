@@ -39,6 +39,8 @@ import java.util.concurrent.atomic.AtomicReference;
  * Only the co-op games are ever shared: the host's run and the joiner's scratch game (Session.isSessionGame).
  */
 public final class Main implements Runnable {
+    /** Unreadable messages from the other game in a minute that close the connection. */
+    private static final int BAD_MESSAGES = 50;
     /** 47800, or DELVERMP_PORT (so several pairs of test games can run on one PC). */
     static final int PORT = port();
 
@@ -200,6 +202,7 @@ public final class Main implements Runnable {
             tell(say);
         }
         session.frame();
+        SafeLoadTest.frame();
         // A new connection is the session's until it has said who it is (host) or been welcomed (joiner).
         Link newcomer = arrived.getAndSet(null);
         if (newcomer != null) session.arrived(newcomer);
@@ -244,20 +247,51 @@ public final class Main implements Runnable {
         nameTag.frame(game, standIn, figure, theirName, downed.otherKnocked());
     }
 
-    /** Deals with what has arrived, in the order it was sent. */
+    /**
+     * Deals with what has arrived, in the order it was sent. A message this game cannot read is dropped on its
+     * own (it once stayed in the mail and failed again every frame until the mod gave up on everything); many
+     * of them close the connection, as a game that keeps sending what cannot be read is broken or hostile.
+     */
     private void readMail(Game game) {
         for (int i = 0; i < mail.size; i++) {
             Link.Message message = mail.get(i);
-            if (message.type == Link.LEVEL) {
-                takeLevel(game, message.body);
-                continue;
-            }
-            ByteBuffer body = ByteBuffer.wrap(message.body);
-            for (Feature feature : features) {
-                if (feature.received(message.type, body, game)) break;
+            try {
+                if (message.type == Link.LEVEL) {
+                    takeLevel(game, message.body);
+                    continue;
+                }
+                ByteBuffer body = ByteBuffer.wrap(message.body);
+                for (Feature feature : features) {
+                    if (feature.received(message.type, body, game)) break;
+                }
+            } catch (Throwable unreadable) {
+                badMessage(message, unreadable);
+                if (link == null) break;
             }
         }
         mail.clear();
+    }
+
+    private int badMessages;
+    private long badSince;
+
+    /** A message from the other game that could not be dealt with. */
+    private void badMessage(Link.Message message, Throwable problem) {
+        long now = System.currentTimeMillis();
+        if (now - badSince > 60000L) {
+            badSince = now;
+            badMessages = 0;
+        }
+        badMessages++;
+        if (badMessages <= 3) {
+            log("dropped a message of type " + message.type + " (" + message.body.length + " bytes) that could not be read: " + problem);
+            if (badMessages == 1) LogFile.problem("a message could not be read", problem);
+        }
+        if (badMessages >= BAD_MESSAGES && link != null) {
+            log("the other game sent " + badMessages + " messages in a minute that could not be read: closing the connection");
+            tell("The other game kept sending what this game cannot read: disconnected");
+            link.close();
+        }
     }
 
     /** Whether both players are in the same level, each knowing where the other is. */
@@ -335,6 +369,12 @@ public final class Main implements Runnable {
     void joinSteamLobby(long lobby, long friend) {
         leave();
         steam.joinLobby(lobby, friend);
+    }
+
+    /** Joins a run chosen from the public list, whose host may be a stranger. */
+    void joinOpenSteamLobby(long lobby, long owner, String name) {
+        leave();
+        steam.joinOpenLobby(lobby, owner, name);
     }
 
     /** Steam: this game is in the host's lobby; the connection to its owner goes to Session as any new one does. */
@@ -595,7 +635,17 @@ public final class Main implements Runnable {
             float x = in.readFloat(), y = in.readFloat(), z = in.readFloat(), rot = in.readFloat();
             byte[] bytes = new byte[in.available()];
             in.readFully(bytes);
-            Level level = KryoSerializer.loadLevel(bytes);
+            Level level;
+            try {
+                // Through SafeLoad's gate, and only in the current format (the game would also try the old one).
+                level = SafeLoad.level(bytes);
+            } catch (Throwable refused) {
+                String what = SafeLoad.lastRefused();
+                log("could not read the host's level: " + refused);
+                tell(what != null ? "Could not load the host's level: it held " + what + ", which this game does not take from another"
+                        : "Could not load the host's level: it could not be read");
+                return;
+            }
             if (level == null) throw new IOException("the level could not be read");
 
             removeStandIn();
