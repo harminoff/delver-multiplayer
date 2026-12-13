@@ -83,8 +83,17 @@ friends.
 
 KNOWN LIMITS
 
-A partner on an older version of the mod is drawn as a thief. Monsters' back views come with the mod for the game's own art; with a texture
-mod they are worked out from its art, so some look rough.
+- Two players only. Windows only (the setup line uses the Java that comes with Delver on Windows).
+- Joining through Steam has been tested on one PC only so far; a first try between two PCs, or with a
+  stranger's public run, may fail. If it does, send us multiplayer-log.txt and modloader-log.txt from
+  Delver's folder.
+- Monsters and loot are as in single player: nothing is tuned for two players yet.
+- The run is saved on the host's PC. When the host leaves, the session ends for both of you.
+- If the host's game crashes, an item the joiner picked up since the last level change can exist twice.
+- In a public game, Remove keeps a player out of that waiting room only; there is no block list or chat.
+- A partner on an older version of the mod (0.3.2 or before) is drawn as a thief.
+- Monsters' back views come with the mod for the game's own art. With a texture mod they are worked out
+  from its art instead, so some look rough. There are no side views.
 
 UNINSTALLING
 

@@ -1,0 +1,226 @@
+# Delver Multiplayer
+
+A code mod that adds two-player co-op to **Delver 1.08** (Java 8, libGDX, Steam app 249630): two people in
+the same dungeon, in the same run. This file is the orientation for a new session. The depth is in
+[README.md](README.md) (what is built, how the code is laid out, what was found along the way),
+[RULES.md](RULES.md) (how a co-op run plays, and which rules are decided) and [CHANGELOG.md](CHANGELOG.md).
+Read the README section you need before changing that part; do not re-research what it already records.
+
+## Where it stands (2026-12-13)
+
+- **Released: 0.3.5**, on the Steam Workshop as item **3855135530**, which is **public** (the owner asked
+  for that on 2026-12-13). 0.3.5 was uploaded from commit `f0803a7`. The GitHub remote `origin` is private;
+  this file is on `master` (before 2026-12-13 it lived only on a local `claude-md` branch, now behind).
+- Wire protocol is `Session.PROTOCOL = 4`, unchanged since 0.3.0: 0.3.0 to 0.3.5 play together, and an
+  older build ignores message types it does not know. New fields go at the end of a message, which older
+  builds never read (the waiting room's HELLO does this).
+- Built and tested with two games on one PC: shared level, monsters, loot, doors and traps, stairs
+  together, the way out of the dungeon and the win, knock-down and revive, a co-op save of its own, things
+  in flight (arrows, spells, bombs, explosions), what the host's world does to the joiner (knockback,
+  pushes, status effects, teleport traps), monsters' status looks, the level's sounds and linked lights,
+  menus that don't stop the world while connected, the waiting room, Steam lobbies and invites, public
+  games, safe loading of what the other game sends, the Multiplayer menu, figure choice, name tags,
+  monsters' back views.
+- **Never tested: two PCs.** A real Steam join between two accounts, an invite actually sent and accepted,
+  and a stranger joining a public run have not been played. One Steam account cannot be both players, so
+  on this PC a Steam-on pair gets as far as the lobby, the friends list and the public list, and then the
+  connection breaks. Say so plainly whenever it matters; do not claim Steam joining works end to end.
+- Current limits, in full: "What it does not do yet" in the README. The main ones: two players only;
+  Windows only; no classes; monsters and loot not tuned for two; the run lives on the host's PC and ends
+  for both when the host leaves; an item can exist twice after a host crash; a partner can still crash
+  your game (memory) or cheat with their own character and drops; public games have no block list or chat,
+  and the list shows six runs with no paging.
+
+### What is left, in the order last agreed (2026-12-13)
+
+1. The two-PC Steam test (needs a friend or a second account; the owner's call).
+2. Duplicated items after a host crash.
+3. Difficulty for two players.
+4. Downed rough edges (a down player's screen shows 1 health, no pause menu while down, an out player still
+   hears from where they fell and holds a plate down).
+5. Partner visuals (the partner is a monster figure, whatever they carry).
+6. More than two players.
+7. Removing the F keys.
+
+Possible follow-ups to public games, not asked for yet: a block list, paging on the public list, chat.
+
+## Rules that must hold
+
+1. **No game class is changed or replaced.** The mod works through public fields, reflection and
+   subclasses of the game's own classes. Anything the mod adds to a level is a base-game class and is never
+   saved or sent with the level.
+2. **No game code in the repository.** The decompiled source is read-only reference outside it (below).
+   Never copy from it, never commit anything from a `reference` folder.
+3. **No new game art in the repository** beyond what is there: the seven monster back sheets in
+   `mod\DelverMultiplayer\backs`, `workshop\modPreview.png` and `workshop\screenshots`. Extracted game data
+   and trial output stay outside the repository or in the git-ignored `test\` folder.
+4. **The owner's real game is never touched by a test.** Tests run only from the isolated copy in
+   `test\game`. Scripts read `delver.jar` and the Java runtime from the Steam install and write nothing
+   there. The three single-player save slots are never read, written or deleted by the mod, and
+   `tools/decoys.sh check` proves it after a test.
+5. **The GitHub repository stays private.** It holds art derived from the game's and pictures of the game.
+6. **Privacy.** The owner's Steam name and SteamID go nowhere: not into the README, commits, Workshop text,
+   screenshots or any outside request. Mask them in command output
+   (`sed -E 's/7656[0-9]{13}/<steamid>/g'`). Pictures and logs that show them stay in `test\` (a Steam-on
+   picture of the friends or public list shows the real name). Screenshots for the Workshop are taken with
+   Steam off and invented names (Ava and Ben). A test game writes "Ava" into its lobby, never the Steam name.
+7. **Ask before each push to GitHub and each Workshop upload**, unless the request in front of you already
+   says to. A past yes does not cover the next one. Committing to local `master` is fine when the task
+   covers it.
+8. **Downloads, accounts, keys and passwords are the owner's.** Ask before any download, saying what, from
+   where and how big. GitHub goes through the already signed-in `gh` CLI.
+9. Do not look for ways to run code from a data-only Workshop mod (deserialization tricks and the like).
+   Code runs through the code mod loader, which the player installs knowingly.
+10. **Bytes from the other game are read only through `SafeLoad`.** Never hand them to the game's own
+    loaders directly (`KryoSerializer.loadLevel` falls back to an old, ungated reader; `JsonUtil.fromJson`
+    builds any class). Levels go through `SafeLoad.level`, entities through `EntityBytes.read`, characters
+    through `Characters.read`, and anything written into a save the game will read later is checked first.
+    A new message type checks its own length; `Main` drops a message that throws.
+
+## Layout
+
+| Path | What |
+|------|------|
+| `mod\DelverMultiplayer\src\delvermp\` | The mod: about 21,000 lines of Java in one package (54 files) |
+| `mod\DelverMultiplayer\java\main.txt` | Names `delvermp.Main`, which the code mod loader starts. Compiled classes land beside it (git-ignored) |
+| `mod\DelverMultiplayer\backs\` | Shipped back-view sheets for the game's monsters, and `backs.txt` |
+| `setup\` | `DelverMultiplayerSetup.jar`: what a subscriber's Steam launch line runs. Puts the code mod loader into `delver.jar`, then starts the game |
+| `tools\` | Build, test and release scripts (below) |
+| `workshop\` | The Workshop page: `description.txt` (BBCode, under 8000 bytes), `changenotes.txt`, `README.txt` (goes in the package), `modPreview.png`, `screenshots\` (six, in name order), and `UPLOAD.md` (the release procedure) |
+| `test\`, `dist\` | Git-ignored: the test copy of the game with its logs and pictures; the built Workshop folder |
+
+Outside the repository, on the owner's PC:
+
+- `C:\Programming\Repos\Doom Delver\reference\`: `delver-decompiled\com\interrupt\...` (decompiled 1.08,
+  the source of truth for how the game works), `base-game\` (its assets) and `delverengine\`. Read-only.
+- `C:\Programming\Repos\Delver Texture Mods\`: the owner's other repository, home of the code mod loader
+  (`tools\modloader\src`) and of Delver HD (Workshop item 3848328436), the loader's first user. Do not
+  change that repository.
+- `C:\Program Files (x86)\Steam\steamapps\common\Delver`: the real game. Its untouched jar is kept as
+  `delver.jar.original`.
+
+## How the mod works, in one page
+
+Delver loads only data, art and shaders from mods. The **code mod loader** is two small classes added to
+`delver.jar`; it loads the `java` folder of every enabled mod and starts the classes in `java\main.txt`.
+It runs on the game's bundled Java 8, so the mod is compiled with `--release 8`.
+
+- **The host's game runs the world.** The joiner plays in a copy of the host's level, shows what the host
+  says, and sends the host what its player does (a hit, a Use, a pickup, a drop).
+- `Main` owns the connection (`Link`), the shared level and the other player's position, and calls every
+  feature each frame. `Link` is a `SocketLink` (address and port, default 47800) or a `PacketLink` over a
+  `Carrier`: `SteamCarrier` (Steam P2P) or `StandInCarrier` (tests). Each message is handled on its own:
+  one that can't be read is dropped and logged, and 50 in a minute close the connection.
+- `Session` owns the run: who hosts, who may join, which save each game plays, the joiner's character, and
+  the waiting room (states `ROOM` for the host, `IN_ROOM` for the joiner). `CoopSave`, `SaveGuard`,
+  `Characters` and `Identity` are its helpers. The co-op run is save slot 20 on the host's PC, apart from
+  the three single-player slots.
+- Everything else is a `Feature`, on the list in `Main`: `Menus` (first), `Monsters`, `Mirror` (with
+  `Fight` and `Ailments`), `Flight`, `Loot`, `Fixtures`, `Echoes`, `PartyStairs`, `Downed`, `Backs`, and in
+  `Main` the other player's `Figure` and `NameTag`. A new piece of shared play is a new `Feature` on that
+  list with message types from a range of its own (`Link`).
+- `Steam` holds the lobby (room for eight, marked full by its data; `open` and `stage` for public games),
+  the friends and public lists, invites and who is let in: a friend in the lobby, or any member when the
+  host chose Public.
+- `SafeLoad` is the gate on every class named in what the other game sends (rule 10).
+- `Menu` adds a Multiplayer button to the game's main menu and pause menu and shows a window built on the
+  game's own `WindowOverlay`: the main page, the friends list, Find a public game, the waiting room, the
+  invite list and Your player. `Settings` is the player's `multiplayer-settings.txt` (figure, name tags,
+  public, the last address). The keys F7, F9, F10 and F11 still do what the menu does, and the tests press
+  them.
+- "The other player" is singular throughout the code. That is the main cost of going past two players.
+
+The README's "How the code is laid out" has the table of features and the reasoning; "Found along the way"
+records how the game behaves where it was not obvious (how monsters are pointed at the joiner, how a
+player is knocked down without the run ending, how the game's Kryo finds classes, and so on).
+
+## Build, test, release
+
+Always start from the repository root; the shell's working directory has drifted into `src` before. Check
+that no test game is still running before rebuilding (`tasklist | grep -i java.exe`), and stop only games
+you started.
+
+```
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/make-test-copy.ps1    # build, install into test\game
+tools/run-pair.sh [--fresh | --fresh-coop | --solo | --steam | --rejoin N "opts"] "<host options>" "<join options>" [port]
+tools/run-test.sh NAME "<options>" [port]                                      # one game; log in test/NAME.log
+tools/decoys.sh check                                                          # must say: decoys: unchanged (9 files)
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/package-workshop.ps1  # checks, builds dist\
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/upload-workshop.ps1 -Plan    # what would go; asks Steam nothing
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/upload-workshop.ps1 -Check   # asks Steam, uploads nothing
+```
+
+- A test game is driven by the `DELVERMP_TEST` options, listed at the top of `Dev.java`. `run-pair.sh`
+  starts a host and, eight seconds later, a joiner, and waits for both; give each a `quit=N`. Logs are
+  `test/host.log` and `test/join.log`. Pass a port of your own so pairs do not collide. Flags combine
+  (`--steam --fresh-coop`).
+- The regressions worth running after a change to shared play, with their option strings in the README's
+  test table: stairs and revive (`--fresh-coop "tough,dungeon,stairs=20:50,down=22,quit=95"
+  "tough,stairs=25,revive=35,quit=88"`), the fight test, the loot test, and the waiting room by menu.
+  `gatecheck` (with `--solo`) checks the loading gate; `garbage=T:N` sends broken messages.
+- The menu is driven by `menu=T:STEP+T:STEP...` (`MenuTest.java`): `mainmenu`, `open`, `pause`,
+  `address TEXT`, `name TEXT`, `shot NAME` (saved to `test/menu/NAME.png`), or a button's or tick box's
+  text (`Host a co-op run`, `Ready`, `Public`, `Find a public game`, ...). Run menu tests at
+  `size=1280:720` for pictures; the default small window is too small for the window in a game.
+- A passing run means: the expected lines in both logs, zero lines containing `Exception` (or only the ones
+  a test causes on purpose, which it logs), and decoys unchanged. Look at the pictures yourself before
+  saying something looks right.
+- **Steam-on runs** only through `run-pair.sh --steam`, short and few. They use the owner's real Steam
+  account: players only stand still (a game given an option outside `Dev.STEAM_SAFE` closes at once), no
+  invite or message is ever sent to anyone (`Steam.invite` refuses in a test game), and Steam's settings
+  and friends are left alone. Test lobbies are Private unless `lobby=public`; `steamself` lets a game list
+  its own account's lobby.
+- **A release**: the version is the first `## ` heading of `CHANGELOG.md`. When behaviour changes, update
+  together `README.md`, `CHANGELOG.md`, `workshop\changenotes.txt`, `workshop\README.txt` and
+  `workshop\description.txt`, and retake a Workshop picture that no longer shows the menu as it is. Commit,
+  then follow `workshop\UPLOAD.md`. `upload-workshop.ps1` rebuilds the package, posts the change notes and
+  description, and replaces the page's screenshots with `workshop\screenshots`. Without `-Visibility` the
+  item's visibility is left as it is. The uploader needs Java 22 or later; the mod itself must stay Java 8.
+  Close every game first. After uploading, `-Check` shows what Steam has.
+
+## Working with the owner
+
+- Report what was tested and what was not, separately and plainly. Most of this project's risk sits in the
+  untested two-PC path.
+- Larger pieces of work have gone well as a subagent on a stronger-effort model in its own git worktree,
+  then reviewed, merged locally and tested again as a whole here. Small work is done directly.
+- GitHub flow when asked to publish: a branch, a pull request, merge, then bring local `master` level
+  (`git branch -f master origin/master` when `master` is not checked out anywhere). Release docs and
+  pictures have gone straight onto `master` before an upload, then pushed when asked.
+- Docs in this repository are written in plain words, without jargon; keep to that.
+- Commit messages say what changed for the player or the tester, not which lines moved.
+
+## Open questions (do not act on these unasked)
+
+- **A two-PC test with a friend** of Steam joining, invites and public games. Everything about Steam beyond
+  the lobby and the lists is unproven until then.
+- **More than two players.** Assessed on 2026-12-13: possible, nothing in the game prevents it, but a
+  rework about as large as the two-player work, because one partner is assumed everywhere. The advice
+  given: go to "up to N" in one step, as its own version with a new protocol, after the two-PC test.
+- **Classes** (the game has unused Rogue, Archer and Wizard definitions) as a step after figure choice.
+- **Removing the F-keys** now that the menu exists. The tests still press them.
+- Old agent worktrees under `.claude\worktrees\`, the local `claude-md` branch, and image tooling outside
+  the repository can be cleaned up when the owner says so.
+
+## Things that cost time once
+
+- A test game sits on the intro screen until told otherwise, and `shot=` only saves pictures in a game.
+  For menus use `MenuTest`'s `mainmenu` and `shot` steps. The main menu fades in over about ten seconds,
+  and the Multiplayer window fades in after `open` or `Back`: wait about three seconds before a `shot`.
+- With a saved co-op run the host's button reads "Continue the co-op run", not "Host a co-op run": use
+  `--fresh-coop` when a menu test presses Host.
+- The test copy keeps its settings between runs (`test\game\multiplayer-settings.txt` and
+  `multiplayer-settings-join.txt`): a ticked Public, a figure or the last address carries into the next
+  run and into pictures. Reset what a test changed.
+- A loop that reads `guest.link` after a call that may end the guest crashed the host once; check for the
+  guest being gone after anything that can remove it.
+- The game's font draws `<` and `>` as icons. The game's skin has no text field style; `Menu` builds one.
+- The game's Steam library (steamworks4j 1.6.0) is old. It cannot add screenshots to a Workshop item, so
+  the uploader calls `steam_api64.dll` directly for that one call. It has no overlay invite dialog either;
+  the waiting room's invite list uses `inviteUserToLobby`.
+- A second game on the PC cannot start Steam from the same temp folder; `run-test.sh` gives each game its
+  own.
+- Steam shows a Workshop description of at most 8000 bytes, not counting `;;` lines; `description.txt` is at
+  7978. Anything added there means trimming something else.
+- Right after a visibility change, the Workshop page can show "hidden" to a signed-out visitor for a
+  minute. Check again before concluding anything.

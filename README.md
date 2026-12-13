@@ -137,7 +137,18 @@ Steam Workshop (see [Getting it](#getting-it-steam-workshop)); what changed in e
   But a hostile or broken partner can still make your game use a lot of memory or stop (a level that says
   it holds a huge list), and can cheat: their own character, and the items they drop into the host's
   level, are theirs to make up.
-- Two players only.
+- Two players only ("the other player" is assumed throughout the code), Windows only (the setup line runs
+  the Java that comes with Delver on Windows), and both players need the mod. Everyone plays the game's one
+  character; its unused classes (rogue, archer, wizard) are not offered.
+- Monsters, their numbers and the loot are as in single player: nothing is tuned for two players yet.
+- The run lives on the host's PC. When the host leaves or their game closes, the session ends for both and
+  the run is saved there; the joiner cannot go on with it alone, and nobody takes over as host.
+- Public games, as built: a stranger is known only by the name their lobby gives; Remove keeps a player out
+  of that waiting room only, and there is no block list and no chat. The public list shows the first six
+  runs Steam returns (Steam is asked for at most 50 of this mod's lobbies, friends' included), with no
+  further pages. A player on 0.3.4 or before has no public list, and a host on 0.3.4 or before is never
+  public.
+- The keys F7, F9, F10 and F11 still do what the menu does, beside it; the tests press them.
 - Joining through Steam has not yet been played between two PCs. One Steam account cannot be both players,
   so on this PC only lobby creation and the stand-in for Steam's packets could be tested (see "Found along
   the way").
