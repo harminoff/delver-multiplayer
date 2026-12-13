@@ -113,7 +113,7 @@ final class Loot extends Feature {
      * GOT, joiner to host (protocol 5): this game has the item the host gave it (level, number). Not passed on.
      * Kept here beside the other loot types' use; it belongs with them in Link (LOOT_GOT, in the loot range).
      */
-    static final byte LOOT_GOT = 109;
+    static final byte LOOT_GOT = Link.LOOT_GOT;
 
     final Ids ids = new Ids();
     private Level level;

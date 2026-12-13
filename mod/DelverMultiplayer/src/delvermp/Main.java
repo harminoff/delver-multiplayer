@@ -1152,7 +1152,7 @@ public final class Main implements Runnable {
     void nextFigure() {
         String next = Figure.next(myFigure());
         chooseFigure(next);
-        MenuLine.show("Your partner sees you as: " + Figure.label(next) + " (" + Figure.place(next) + " of " + Figure.NAMES.length + ", F7 for the next)", 3f);
+        MenuLine.show("The other players see you as: " + Figure.label(next) + " (" + Figure.place(next) + " of " + Figure.NAMES.length + ", F7 for the next)", 3f);
     }
 
     /** Tells the other games which figure this player chose (the host: every joiner, and the roster again). */
