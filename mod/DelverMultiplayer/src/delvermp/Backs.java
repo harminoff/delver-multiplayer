@@ -31,9 +31,11 @@ import java.util.concurrent.Future;
 import java.util.concurrent.ThreadFactory;
 
 /**
- * Monsters seen from behind. Delver draws every monster from the front, whichever way it goes; this makes a
- * back view of each monster sheet the game has loaded (BackPainter, from the game's own art or a texture
- * mod's, never shipped) and draws a monster with it while it faces away from this game's camera.
+ * Monsters seen from behind. Delver draws every monster from the front, whichever way it goes; this gives
+ * each monster sheet the game has loaded a back sheet and draws a monster with it while it faces away from
+ * this game's camera. A back sheet drawn by hand ships with the mod for each of the game's own sheets
+ * (ShippedBacks), used only when the loaded front is exactly the game's; any other front (a texture mod's, a
+ * mod's own sheet, one with no shipped back) gets a back painted from it at run time (BackPainter).
  *
  * Which way a monster faces is worked out here: the game's own Monster.rotation does not keep it (it snaps
  * whenever the monster stands still, and freezes while it attacks). An alerted, hostile monster that is not
@@ -73,6 +75,8 @@ final class Backs {
     private MonsterManager jobsFrom;
     private final Map<String, List<BackPainter.Job>> jobs = new HashMap<String, List<BackPainter.Job>>();
     private ExecutorService worker;
+    /** The backs shipped with the mod, for the game's own sheets (used on the worker only). */
+    private final ShippedBacks shipped = new ShippedBacks();
     /** The sheet being made, which part of it, and the worker's part under way. */
     private Sheet working;
     private int stage;
@@ -104,6 +108,8 @@ final class Backs {
         TextureAtlas made;
         long readMs, paintMs, uploadMs, layoutMs;
         BackPainter.Result result;
+        /** Whether the back is the one shipped with the mod (ShippedBacks), not painted. */
+        boolean shipped;
 
         Sheet(String name) {
             this.name = name;
@@ -237,6 +243,7 @@ final class Backs {
         sheet.frontTexture = front.texture;
         sheet.columns = front.columns;
         final String filename = front.filename;
+        final String base = sheetFile(filename);
         final int textureWidth = front.texture.getWidth(), textureHeight = front.texture.getHeight();
         if (worker == null) {
             worker = Executors.newSingleThreadExecutor(new ThreadFactory() {
@@ -269,9 +276,15 @@ final class Backs {
                 }
                 sheet.readMs = (System.nanoTime() - began) / 1000000L;
                 began = System.nanoTime();
-                BackPainter.Result result = new BackPainter.Result();
-                int[] back = BackPainter.derive(sheet.frontPixels, sheet.width, sheet.height, sheet.columns, list, result);
-                sheet.result = result;
+                // Drawn by hand and shipped with the mod, when the front is the game's own; else painted.
+                int[] back = shipped.backFor(base, sheet.frontPixels, sheet.width, sheet.height);
+                if (back != null) {
+                    sheet.shipped = true;
+                } else {
+                    BackPainter.Result result = new BackPainter.Result();
+                    back = BackPainter.derive(sheet.frontPixels, sheet.width, sheet.height, sheet.columns, list, result);
+                    sheet.result = result;
+                }
                 Pixmap pixmap = new Pixmap(sheet.width, sheet.height, Pixmap.Format.RGBA8888);
                 ByteBuffer bytes = pixmap.getPixels();
                 bytes.clear();
@@ -347,10 +360,12 @@ final class Backs {
         sheet.back = sheet.made;
         sheet.made = null;
         BackPainter.Result r = sheet.result;
+        String what = sheet.shipped ? "the shipped sheet; on another thread read in " + sheet.readMs + " ms, read the shipped back in " + sheet.paintMs + " ms"
+                : r.painted + " frames painted, " + r.flat + " lying frames and " + r.empty + " empty ones kept; on another thread read in "
+                + sheet.readMs + " ms, painted in " + sheet.paintMs + " ms";
         Main.log("backs: made the back of " + sheet.name + " (" + sheet.front.filename + ", " + sheet.width + " by " + sheet.height + ", cells of "
-                + sheet.width / sheet.columns + "): " + r.painted + " frames painted, " + r.flat + " lying frames and " + r.empty
-                + " empty ones kept; on another thread read in " + sheet.readMs + " ms, painted in " + sheet.paintMs + " ms, laid out in "
-                + sheet.layoutMs + " ms; on the game's thread made a texture in " + sheet.uploadMs + " ms");
+                + sheet.width / sheet.columns + "): " + what + ", laid out in " + sheet.layoutMs + " ms; on the game's thread made a texture in "
+                + sheet.uploadMs + " ms");
     }
 
     private void fail(Sheet sheet, Throwable problem) {
@@ -373,8 +388,14 @@ final class Backs {
         Main.log("backs: dropped the back of " + sheet.name + " (" + why + ")");
     }
 
+    /** The name of a sheet's file without folder or ".png" (entities_dungeon), as ShippedBacks names it. */
+    static String sheetFile(String filename) {
+        String base = new java.io.File(String.valueOf(filename)).getName();
+        return base.toLowerCase(java.util.Locale.ROOT).endsWith(".png") ? base.substring(0, base.length() - 4) : base;
+    }
+
     /** RGBA8888 ints, row by row from the top, whatever the picture's own format. */
-    private static int[] pixels(Pixmap pixmap) {
+    static int[] pixels(Pixmap pixmap) {
         Pixmap rgba = pixmap;
         if (pixmap.getFormat() != Pixmap.Format.RGBA8888) {
             rgba = new Pixmap(pixmap.getWidth(), pixmap.getHeight(), Pixmap.Format.RGBA8888);
