@@ -10,7 +10,7 @@ Two-player co-op for Delver: you and a friend in the same dungeon, in the same r
 [h2]What you get[/h2]
 [list]
 [*][b]One shared dungeon.[/b] The host's game runs the world. Both of you see, fight and use the same monsters, items, doors, buttons, traps and crates.
-[*][b]Monsters go for whoever is nearer[/b], and their swords, arrows, spells and explosions hit that player.
+[*][b]Monsters go for whoever is nearer[/b], and their swords, arrows, spells and explosions hit that player. Both of you see every arrow, spell and bomb fly.
 [*][b]Shared loot, first come:[/b] what one of you picks up is gone for the other; drop things for each other. Gold is split evenly.
 [*][b]Your own experience:[/b] a kill and its experience go to whoever hurt the monster last. You level up on what you do.
 [*][b]Stairs together:[/b] the floor changes only when you both stand at the same stairs and press Use.
@@ -62,7 +62,7 @@ Code mods are not sandboxed: with the code mod loader in, every mod you switch o
 [list]
 [*]Two players only. Windows only (the setup line uses the Java that comes with Delver on Windows).
 [*]Joining through Steam has been tested on one PC only so far; a first try between two PCs may fail. If it does, send us [i]multiplayer-log.txt[/i] and [i]modloader-log.txt[/i] from Delver's folder.
-[*]Arrows, thrown items and bombs in flight aren't shared until they land (lit bombs not at all). The joiner doesn't see monsters' missiles or their status effects, and doesn't feel knockback.
+[*]The joiner doesn't see monsters' status effects and doesn't feel knockback.
 [*]A teleport trap moves only the host. Sounds of gates and buttons play only for the host.
 [*]A partner on an older version of the mod (0.3.2 or before) is drawn as a thief.
 [*]Monsters' back views come with the mod for the game's own art. With a texture mod they are worked out from its art instead, so some look rough. There are no side views.

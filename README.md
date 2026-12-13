@@ -37,6 +37,12 @@ The rules it is being built towards are in [RULES.md](RULES.md).
   are out until the party takes the stairs (or a warp): their view follows the other player, who goes on
   alone, and they stand beside them on the next floor. Monsters leave a down player alone. When nobody is
   left standing, the run ends in both games as an ordinary death does.
+- What flies is seen in both games: monsters' arrows and spells, each player's arrows, spells and thrown
+  items, lit bombs and thrown potions, and the explosions they end in. Each game sends what its own side
+  has in flight, and the other shows a copy of it that never runs, so what it hits is still worked out in
+  the game it was shot, cast or thrown in, as before. A spell's burst and a bomb going off are shown the
+  game's own way where nobody can be hurt by them. An arrow of the joiner's that misses and lands goes
+  to the host's level like anything the joiner drops, for either player to pick up.
 - The joiner fights the host's monsters with any weapon, bow, wand or thrown item. Hits land on the host's
   real monster with the game's own rules (hurt, knockback, stun, poison, fire, slow, paralysis). Health
   stays in step, and a monster that dies dies in both games, leaving its corpse. Each player has
@@ -63,10 +69,13 @@ The rules it is being built towards are in [RULES.md](RULES.md).
 
 ## What it does not do yet
 
-- Flying arrows, thrown items and lit bombs are not shared until they land (bombs not at all). An arrow the
-  joiner shoots that misses is lost when it lands.
-- The joiner sees no monster missiles, and no status effects on monsters. Knockback and the push of an
-  explosion don't reach the joiner, and a teleport trap moves only the host.
+- A copy of something in flight is drawn where its own game last said it was, carried on along its speed:
+  for an instant an arrow can be drawn up to about a tile off. A sound something makes in flight or on
+  hitting (an arrow striking a wall) plays only in its own game; a burst or an explosion makes its sound in
+  both. The joiner's explosions don't set off the host's potions lying near them (in the joiner's game such
+  a potion stays whole, as it does in the host's).
+- The joiner sees no status effects on monsters. Knockback and the push of an explosion don't reach the
+  joiner, and a teleport trap moves only the host.
 - Sounds of movers and buttons play only on the host. Lights and particle effects that a trigger switches
   are not shown to the joiner.
 - The other player is drawn as the monster they chose, whatever they carry. They show their back while they
@@ -238,7 +247,7 @@ Each feature's own test options are listed at the top of its test class:
 | `MirrorTest` | host `lure=S`, `kill=S`, `onward=S`; joiner `drop=N`, `stray`, `face` | `"tough,dungeon,arena,monster,lure=4,kill=40,onward=55,quit=110" "arena,tough,face,quit=100"` |
 | `HazardTest` | host `clear`, `spawn=NAME`, `spawnby=me`, `spawntoward`, `root`, `blast=N`; joiner `beside=D` | `"tough,dungeon,arena,clear,spawn=ARCHER,root,quit=85" "arena,tough,quit=75"` |
 | `CoopTest` | `stairs=T[:T]`, `upstairs=T[:T]`, `warp=T`, `portal=T`, `firewarp=T`, `down=T[:T]`, `downcount=N`, `revive=T[:T]`, `tease=T[:T]`, `crawl=T[:T]` with `crawlfor=S`, `leave=T`, `coop` | `"tough,dungeon,stairs=20:50,down=22,quit=95" "tough,stairs=25,revive=35,quit=88"` |
-| `FightTest` | `arm=ITEM`, `fight=T`, `toss=T`, `aim=player`, `reach`, `fightfor=S`, `away=T` | `"tough,dungeon,arena,clear,spawn=SKELETON,quit=80" "arena,tough,arm=Iron sword,fight=6,reach,quit=70"` |
+| `FightTest` | `arm=ITEM`, `fight=T`, `toss=T`, `aim=player`, `reach`, `fightfor=S`, `away=T`, `potion=TYPE`, host `bait=ITEM` | `"tough,dungeon,arena,clear,spawn=SKELETON,quit=80" "arena,tough,arm=Iron sword,fight=6,reach,quit=70"` |
 | `LootTest` | `loot` (a scripted run of pickups, drops, races and a level change, in both games) | `"tough,dungeon,arena,clear,loot,quit=185" "arena,tough,loot,quit=175"` |
 | `FixturesTest` | `opendoor=T`, `watchdoor=T`, `gate`, `lock`, `key=T`, `press=T`, `smash=T`, `plate=T` | `"tough,dungeon,arena,clear,opendoor=6,gate,lock,press=24,smash=30,onward=60,quit=95" "arena,tough,watchdoor=3,opendoor=12:21,key=16,press=17,smash=38,plate=46,quit=90"` |
 | `BacksTest` | `backart=DIR`, `backhash`, `look`, `watch`, `shift=T:D`, `shiftturn=A`, `snap=DIR` | `"tough,dungeon,arena,clear,spawn=SKELETON,spawntoward,look,backart=../backart,snap=../snaps,quit=85" "arena,tough,beside=5,look,shift=28:4,snap=../snaps,quit=78"` |
@@ -276,6 +285,7 @@ play is a new `Feature` on the list in `Main`, with message types from a range o
 | `PartyStairs` | the stairs rule |
 | `Figure` (in `Main`) | how the other player looks: the monster they chose (sent as `Link.FIGURE`), with the game's own frames for standing, walking, winding up, attacking and lying |
 | `NameTag` (in `Main`) | the other player's name over their head: the game's own `Text`, turned to this game's camera every frame |
+| `Flight` | things in flight: each game sends what its own side has flying, the other shows a harmless copy; the joiner's arrows that land become drops |
 | `Downed` | knocked down, crawling, revive, out until the next floor; last on the list, so it sees a fall to zero health before the game does |
 | `Backs` (with `ShippedBacks` and `BackPainter`; not on the list: `Main` calls it every frame of the co-op game, joined or not) | monsters seen from behind: a back sheet for each monster sheet (the shipped one, else painted), which way each monster faces, front or back in each game |
 
@@ -506,6 +516,50 @@ not (they live outside it); a monster or frame they did not cover keeps the pain
     showed none.
   - The monster back test, the fight test and the stairs, down and revive test passed again; the decoy
     saves were unchanged.
+- Things in flight, found while building `Flight`:
+  - An arrow is an item (`Missile`), and a thrown potion becomes a `Bomb` the moment it is thrown hard
+    enough, then counts down or goes off at once against a monster. A lit `FusedBomb` lies counting down.
+    Spells are `Projectile`s. None of these are saved while flying except as items, and `Loot` already left
+    moving arrows and lit bombs alone.
+  - The game's loop skips an entity whose `skipTick` is set, once, and clears the flag: a copy is held by
+    setting it every frame. `persists = false` keeps a copy out of saves, out of the level sent to the
+    joiner, and out of `Loot` (which shares only items that persist).
+  - An explosion goes off on its first tick, in the same pass of the game's loop that made it, so nothing
+    sees it before it is over. What it leaves is a `DynamicLight` with a halo three times the size, which
+    nothing else in the game makes; that is how an explosion no flight ended in is noticed.
+  - Running a burst or a bomb with the level's spatial hash swapped for an empty one makes it find nobody:
+    no damage, push or effect, while its particles, light, sound and shake are the game's own. A bomb's
+    blast is a second `Explosion` left in the level to go off on its next tick; it is made harmless too.
+  - A copy's ending can itself leave an explosion light, which the showing game would take for one of its
+    own and send back: lights where a copy ended in the last second are not sent.
+  - A potion goes off when hit, pushed or walked into. In the joiner's game a copy of one of the host's
+    potions caught in the joiner's explosion went off, `Loot` put it back (the host's has not gone off),
+    and the bomb it had made set it off again: about sixty times in one test, each blast hurting the
+    monster beside it and reported to the host as the joiner's hits. Now the bomb is taken away when the
+    potion is put back, and neither it nor its light is sent.
+  - The joiner's arrows that missed were taken away by `Loot` when they landed: they were not in the pack
+    the frame before, so they looked like something the joiner's game made by itself.
+- Tests of things in flight, 2026-12-13, each a pair of games on one PC, no exceptions in either log:
+  - A rooted archer shooting at the joiner: 507 arrows shown in the joiner's game, each ending where the
+    host's did; 35 hits still reached the joiner as before. A picture from the joiner shows one in the air
+    in front of the archer.
+  - The joiner's bow at a skeleton: every arrow shown in the host's game for its flight; the hits landed
+    on the host's skeleton as before. Arrows aimed past the host (players can't hurt each other): 6 came to
+    rest, 5 went into the host's level as drops and 1 went out of play in the joiner's game first, as it
+    would alone. A settling arrow that crept about was sent once, not again and again.
+  - The joiner's missile wand: 9 magic missiles shown and burst in the host's game; the skeleton went from
+    12 to -1 in exactly the 9 hits the joiner's game reported, so the copies' bursts hurt nothing.
+  - The joiner's poison potions: 8 bombs shown in the host's game and gone off there harmlessly; the host
+    lost no health; no explosion sent back.
+  - A host's potion laid behind a rooted skeleton: caught twice by the joiner's blasts in the joiner's game;
+    each time the bomb it made was taken away, nothing went off again, and nothing was sent.
+  - A thrown dagger of the joiner's: shown in the host's game in flight, then placed there as a drop.
+  - A mage casting at the joiner and the test explosions: 11 magic missiles and 6 explosions shown in the
+    joiner's game; the joiner's health fell in exactly the 16 hits the host sent.
+  - The loot test (56 of 56 items after the level changes, 15 given, gold 48 and 48) and the stairs, down
+    and revive test passed again; the decoy saves were unchanged.
+  - Not seen in a picture: a copy in the host's game (the joiner's figure stood in the way); only the logs
+    show those.
 - Not tested: picking up by mouse click; drops other than the Drop key; spikes and falling floors against
   the joiner; the party going through a warp together; a real keyboard on the co-op keys; a window closed
   by its close button; a win by carrying the orb out; two PCs with real network delay; how a downed

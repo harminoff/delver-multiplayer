@@ -12,7 +12,8 @@ players' games show what the host's game says and send it what their player does
 
 As built: monsters, items lying in the level, doors, buttons, triggers, movers, spikes and breakables are the
 host's. What the joiner does to any of them (a hit, a Use, a pickup, a drop) is sent to the host, which does
-it. Things in flight (arrows, thrown items, bombs) are not yet shared.
+it. Things in flight (arrows, spells, monsters' missiles, lit bombs, thrown items) are shown in both games;
+the game they were shot, cast or thrown in still decides what they hit.
 
 ### Stairs: everyone must be ready (built)
 The floor changes only when every living player is standing at the stairs. A player waiting there sees who
@@ -96,8 +97,8 @@ game does, not at the camp.
 
 1. Spike: the host's monsters notice and attack a second player. Done 2026-12-12; it works (see "Found along
    the way" in the README).
-2. Host-run world: the joiner mirrors the host's monsters, doors and items. Done 2026-12-12, except things in
-   flight (arrows, thrown items, bombs, monster missiles).
+2. Host-run world: the joiner mirrors the host's monsters, doors and items. Done 2026-12-12; things in flight
+   (arrows, spells, bombs, monster missiles, thrown items) shown in both games 2026-12-13.
 3. Joiner's actions: attacks, pickups, doors and switches go through the host. Done 2026-12-12.
 4. Stairs rule. Done 2026-12-12.
 5. Downed and revive. Done 2026-12-12.

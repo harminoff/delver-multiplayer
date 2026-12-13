@@ -6,6 +6,7 @@ import com.badlogic.gdx.utils.IntArray;
 import com.badlogic.gdx.utils.IntMap;
 import com.badlogic.gdx.utils.IntSet;
 import com.interrupt.dungeoneer.GameInput;
+import com.interrupt.dungeoneer.entities.Bomb;
 import com.interrupt.dungeoneer.entities.Entity;
 import com.interrupt.dungeoneer.entities.Item;
 import com.interrupt.dungeoneer.entities.Player;
@@ -987,7 +988,11 @@ final class Loot extends Feature {
         }
         if (!has) {
             entity.isActive = true;
-            Main.log("loot: " + name(entity) + " " + number + " went out of play in this game by itself; it is still the host's, so it stays");
+            // A potion goes off when hit, pushed or walked into, leaving a bomb where it lay. The host's potion
+            // has not gone off; the bomb this game made of it goes, or it would go off here again and again.
+            int bombs = takeBombsOf(entity);
+            Main.log("loot: " + name(entity) + " " + number + " went out of play in this game by itself; it is still the host's, so it stays"
+                    + (bombs > 0 ? " (and the bomb it made here is taken away)" : ""));
             return;
         }
         Asked asked = new Asked(number, LATE, entity);
@@ -1003,7 +1008,68 @@ final class Loot extends Feature {
                 + "); " + (waiting == null ? "asking the host after the fact" : "the host's answer to the earlier ask settles it"));
     }
 
+    /** How near a bomb lies to the item it was made of, once it has had a tick to move. */
+    private static final float BOMB_NEAR = 0.5f;
+
+    /**
+     * Joiner: whether one of the host's items has just gone out of play here by itself near this place (a
+     * potion going off: Flight sends neither the bomb it makes nor its explosion's light).
+     */
+    boolean hostItemWentOffNear(float x, float y) {
+        if (main.hosting() || !ready) return false;
+        for (IntMap.Entry<Entity> entry : ids.entries()) {
+            Entity item = entry.value;
+            if (!item.isActive && Math.abs(item.x - x) < BOMB_NEAR && Math.abs(item.y - y) < BOMB_NEAR) return true;
+        }
+        return false;
+    }
+
+    private int takeBombsOf(Entity item) {
+        int taken = 0;
+        for (Array<Entity> list : Ids.lists(level)) {
+            if (list == null) continue;
+            for (int i = list.size - 1; i >= 0; i--) {
+                Entity entity = list.get(i);
+                if (entity instanceof Bomb && Math.abs(entity.x - item.x) < BOMB_NEAR && Math.abs(entity.y - item.y) < BOMB_NEAR
+                        && !Flight.isCopy(entity) && !dropped.containsKey(entity)) {
+                    EntityBytes.remove(level, entity);
+                    taken++;
+                }
+            }
+        }
+        return taken;
+    }
+
     // Joiner: drops
+
+    /**
+     * Joiner: something this player threw, shot or lit that has come to rest in the shared level (Flight)
+     * becomes one of their drops and goes to the host, rather than being taken away as this game's own
+     * making. Says whether it was taken on.
+     */
+    boolean adopt(Item item) {
+        if (main.hosting() || !ready || level == null || dropped.containsKey(item) || ids.of(item) != 0 || !lying(item)) return false;
+        if (Ids.listOf(level, item) < 0) return false;
+        startDrop(item, "shot or threw, and it came to rest:");
+        return true;
+    }
+
+    /** Joiner: whether this is one of this player's drops (falling, or on its way to the host, or waiting for its number). */
+    boolean isDrop(Entity entity) {
+        return dropped.containsKey(entity);
+    }
+
+    /** Joiner: whether this is one of this player's drops already sent to the host, held still until the host numbers it. */
+    boolean isSentDrop(Entity entity) {
+        Dropped drop = dropped.get(entity);
+        return drop != null && drop.sent;
+    }
+
+    /** For the test logs: why adopt said no. */
+    String whyNotAdopted(Item item) {
+        return "ready " + ready + ", already dropped " + dropped.containsKey(item) + ", number " + ids.of(item) + ", persists " + item.persists
+                + ", active " + item.isActive + ", moving " + (Math.abs(item.xa) + Math.abs(item.ya) + Math.abs(item.za)) + ", list " + (level == null ? -9 : Ids.listOf(level, item));
+    }
 
     private void startDrop(Item item, String how) {
         Dropped drop = new Dropped(item, ++tokens);

@@ -3,6 +3,18 @@
 The first `## ` heading is the version `tools\package-workshop.ps1` puts in the Workshop item's `version.txt`.
 For each upload, add a heading here and write the change notes for Steam in `workshop\changenotes.txt`.
 
+## 0.3.4 (2026-12-13)
+
+- Both players see what flies: monsters' arrows and spells, each other's arrows, spells and thrown items,
+  lit bombs and thrown potions, and the explosions they end in. What they hit is worked out as before, in
+  the game they were shot, cast or thrown in; the other game's copy is only there to be seen, and its burst
+  or blast hurts nobody.
+- The joiner's arrows that miss are no longer lost: where one lands it goes into the host's level, for either
+  player to pick up.
+- In the joiner's game, one of the host's potions caught in a blast no longer goes off again and again (each
+  time hurting the monsters beside it); it stays whole, as it does in the host's game.
+- Still protocol 4: plays with 0.3.0 to 0.3.3. A partner on one of those shows nothing in flight, as before.
+
 ## 0.3.3 (2026-12-13)
 
 - A Multiplayer menu. The main menu and the pause menu each have a Multiplayer button that opens a window
