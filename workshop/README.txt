@@ -43,12 +43,15 @@ F9, F10 and F11 work from the main menu or from inside a single-player game, whi
 Your partner's name is shown over their head. Your F7 choice is kept in multiplayer-settings.txt in Delver's
 folder; put the line nametags=off in it to hide names.
 
-To find each other you need to be Steam friends, both with Steam running. The host presses F9; the joiner
-presses F10 and joins the friend who is hosting: no addresses, no ports. The host can also invite a friend
+The main menu and the pause menu each have a Multiplayer button. It opens a menu that does everything the
+keys do (host, join, leave) and holds your name, your figure and the name-tag switch.
+
+To find each other you need to be Steam friends, both with Steam running. The host chooses Host a co-op run
+(or presses F9); the joiner chooses Join a Steam friend (or presses F10): no addresses, no ports. The host can also invite a friend
 from Steam itself: press Shift+Tab once hosting and use the friends list. Only Steam friends can join each other.
 
-Without Steam, or on a LAN: write the host's address (and :port if not 47800) on the first line of
-multiplayer-join.txt in Delver's folder, beside delver.jar. An address there is used in place of Steam.
+Without Steam, or on a LAN: type the host's address (and :port if not 47800) into the Multiplayer menu and
+press Join. (An address on the first line of multiplayer-join.txt in Delver's folder still works with F10.)
 
 If joining fails, send us multiplayer-log.txt and modloader-log.txt from Delver's folder.
 

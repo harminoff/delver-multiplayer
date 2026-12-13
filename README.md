@@ -123,6 +123,19 @@ copies the mod into the game's `mods` folder. `-InstallTo <folder>` installs int
 
 ## Play
 
+The main menu and the pause menu each have a **Multiplayer** button. It opens a window, made of the game's
+own menu parts, with everything the keys below do and what used to be set in text files:
+
+- **Host a co-op run** (or **Continue the co-op run** when one is saved, with **Host a new run** beside it).
+- **Join a Steam friend** (shown when Steam is running), or type the host's address and press **Join**. The
+  address is remembered.
+- **End the session** (host) or **Leave** (joiner), once a session is on.
+- **Your player**: your name (when Steam does not give one), the figure your partner sees you as, with its
+  picture, and whether names are shown over heads.
+
+A line in the window, and at the foot of the main menu, says where multiplayer stands ("Connecting...",
+"Hosting: waiting for a player", why a join failed). The keys still work as shortcuts:
+
 | Key | |
 |-----|---|
 | F9 | host the co-op run: continue it if one is saved, otherwise start one with a new character |
@@ -143,6 +156,9 @@ joined sees the new one at once.
 - `figure`: the figure your partner sees you as (`THIEF`, `THIEF2`, `DRUID`, `DRUIDETTE`, `MAGE`, `ZOMBIE`,
   `GOBLIN`, `GOBLIN WARRIOR` or `SKELETON`); F7 changes it.
 - `nametags`: `on` (the default) or `off`, whether the other player's name is shown over them.
+- `address`: the address last typed into the menu to join.
+
+All three are set from the Multiplayer menu; the file need not be edited by hand.
 
 A key the mod does not know is kept as it is. A game that names its identity file (`DELVERMP_ID_FILE`, as
 the test joiner does) keeps its settings in a file named after it: `multiplayer-id-join.txt` goes with
@@ -224,6 +240,7 @@ Each feature's own test options are listed at the top of its test class:
 | `FixturesTest` | `opendoor=T`, `watchdoor=T`, `gate`, `lock`, `key=T`, `press=T`, `smash=T`, `plate=T` | `"tough,dungeon,arena,clear,opendoor=6,gate,lock,press=24,smash=30,onward=60,quit=95" "arena,tough,watchdoor=3,opendoor=12:21,key=16,press=17,smash=38,plate=46,quit=90"` |
 | `BacksTest` | `backart=DIR`, `backhash`, `look`, `watch`, `shift=T:D`, `shiftturn=A`, `snap=DIR` | `"tough,dungeon,arena,clear,spawn=SKELETON,spawntoward,look,backart=../backart,snap=../snaps,quit=85" "arena,tough,beside=5,look,shift=28:4,snap=../snaps,quit=78"` |
 | `Dev` (figures) | `figure=NAME` (`_` for a space), `figurekey=T[:S]`, `mainmenu=T`, `tags=on\|off` | `--fresh-coop "tough,dungeon,arena,figure=GOBLIN_WARRIOR,quit=75" "arena,tough,figure=MAGE,figurekey=55,quit=67"` |
+| `MenuTest` | `menu=T:STEP+T:STEP...`: at T seconds do STEP, as a player's clicks would. Steps: `mainmenu`, `open`, `pause`, `address TEXT`, `name TEXT`, `shot NAME` (a picture in `test\menu`), or the text of a button or tick box (`Host a co-op run`, `Join address`, `Your player`, `Next figure`, `Names over heads`, `Leave`, `Back`) | `tools/run-test.sh host "size=1280:720,menu=4:mainmenu+6:open+8:Host a co-op run,quit=60" 47805` (started by hand: `run-pair.sh` presses the keys) |
 | `NameTagTest` | `tagtour=T`, `tagshots=DIR`, `figurecycle=S` | `--fresh-coop "tough,dungeon,arena,size=960:540,tagtour=4,tagshots=../tagshots,quit=150" "arena,tough,spin,figurecycle=4,at=1000:40,quit=145"` |
 | `SaveTest` | `census`, `mark=N:T`, `checkmarks`, `wear=T`, `win=T`, `restart=T`, `guardcheck` | `--fresh-coop "tough,dungeon,arena,clear,loot,census,mark=2:20,quit=185" "arena,tough,loot,census,quit=175"`, then `"census,checkmarks,quit=50" "census,quit=42"` |
 
@@ -263,6 +280,15 @@ Shared helpers: `Use` (the player's Use press, seen and taken before the game ac
 both games know a level's entities by), `EntityBytes` (one entity as the game would save it), `Settings`
 (the player's own settings file) and `MenuLine` (a line of text for the player, on the main menu as well as
 in a game).
+
+`Menu` is the Multiplayer button and its window. It changes no game class: every frame it looks for the
+game's main menu (its row of buttons, a private field read by name) and for the game's pause menu on top of
+the overlay stack, and adds its button to the table the game built, again each time the game rebuilds it.
+The window is a subclass of the game's own `WindowOverlay`, shown the way the game shows its Options: on the
+main menu inside the game's `OverlayWrapperScreen`, in a game pushed on the overlay stack. The game's skin
+has no text field, so the two fields use one made from the skin's font and button art. A choice that starts
+or ends a session closes the menus first and is carried out a frame or two later, from the main menu or the
+game, exactly as the key would do it (`Session.hostKey`, `Session.join`, `Session.stopKey`).
 
 The shipped back sheets are in `mod\DelverMultiplayer\backs`, which goes with the mod into the test copy and
 the Workshop upload: `back_<sheet>.png` for each of the game's sheets `<sheet>.png` (the same size and cells,

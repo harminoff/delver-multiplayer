@@ -100,6 +100,26 @@ final class Figure {
         return DEFAULT;
     }
 
+    /** The figure before this one, round to the last again. */
+    static String previous(String name) {
+        for (int i = 0; i < KINDS.length; i++) {
+            if (KINDS[i].name.equals(known(name))) return KINDS[(i + KINDS.length - 1) % KINDS.length].name;
+        }
+        return DEFAULT;
+    }
+
+    /** The figure standing, from the game's own sheet, for the menu to show; null when the game has not loaded it. */
+    static com.badlogic.gdx.graphics.g2d.TextureRegion picture(String name) {
+        Kind found = kind(name);
+        if (found == null) return null;
+        try {
+            com.interrupt.dungeoneer.gfx.TextureAtlas atlas = com.interrupt.dungeoneer.gfx.TextureAtlas.getCachedRegion(found.atlas);
+            return atlas == null ? null : atlas.getSprite(found.idle);
+        } catch (Throwable notLoaded) {
+            return null;
+        }
+    }
+
     /** The figure's name for the player ("Goblin Warrior"), and where it comes in the list. */
     static String label(String name) {
         Kind found = kind(name);

@@ -1,9 +1,10 @@
 [b]0.3.3[/b]
 
 [list]
-[*]Choose how your partner sees you: press F7 (on the main menu or in a game) to go through nine of the game's own monsters, from the thief to the skeleton. Your partner sees the change at once.
-[*]Your partner's name now floats over their head.
-[*]Your choice is kept in multiplayer-settings.txt beside the game. Put nametags=off in it to hide names.
+[*]A Multiplayer menu: the main menu and the pause menu now have a Multiplayer button. Host, join a Steam friend or a typed address, leave, and set your name and figure there. No text files to edit.
+[*]Choose how your partner sees you: nine of the game's own monsters, from the thief to the skeleton. Pick one in the menu (or press F7). Your partner sees the change at once.
+[*]Your partner's name now floats over their head. The menu can switch names off.
+[*]The F9, F10 and F11 keys still work.
 [/list]
 
 Works with 0.3.0, 0.3.1 and 0.3.2: you can play together while one of you is still on an older one. A partner on an older one is drawn as the thief, and sees you as the thief.

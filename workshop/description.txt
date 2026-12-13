@@ -44,11 +44,13 @@ That line is for Steam's usual folder. If Delver is in another Steam library (sa
 [tr][td][b]F11[/b][/td][td]Leave (joiner), or end the session and save the run (host). Both go back to the main menu.[/td][/tr]
 [tr][td][b]F7[/b][/td][td]Choose how your partner sees you: the next of nine of the game's monsters. Works on the main menu and in any game; your partner sees the change at once.[/td][/tr]
 [/table]
-F9, F10 and F11 work from the main menu, or from inside a single-player game, which is saved and left first, as Quit does. Your F7 choice is kept in [i]multiplayer-settings.txt[/i] in Delver's folder; the line [i]nametags=off[/i] there hides names.
+F9, F10 and F11 work from the main menu, or from inside a single-player game, which is saved and left first, as Quit does.
 
-[b]Finding each other:[/b] you need to be Steam friends, both with Steam running. The host presses F9. The joiner presses F10 and joins the friend who is hosting: no addresses, no ports. The host can also invite a friend from Steam itself: press Shift+Tab once hosting and use the friends list; accepting the invite joins too. Only your Steam friends can join your run, and you only join a friend's.
+[b]The Multiplayer menu:[/b] a Multiplayer button on the main menu and the pause menu. It does all the keys do (host, join, leave) and holds your name, figure and name-tag switch.
 
-[b]Without Steam, or on a LAN:[/b] the joiner writes the host's address (and [i]:port[/i] if not 47800) on the first line of [i]multiplayer-join.txt[/i] in Delver's folder, beside delver.jar. An address there is used in place of Steam.
+[b]Finding each other:[/b] you need to be Steam friends, both with Steam running. The host chooses Host a co-op run (or presses F9). The joiner chooses Join a Steam friend (or presses F10): no addresses, no ports. The host can also invite a friend from Steam itself: press Shift+Tab once hosting and use the friends list; accepting the invite joins too. Only your Steam friends can join your run, and you only join a friend's.
+
+[b]Without Steam, or on a LAN:[/b] the joiner types the host's address (and [i]:port[/i] if not 47800) into the Multiplayer menu and presses Join.
 
 [b]A new player can join[/b] until the party goes below the camp; someone who was in the run can rejoin at any time and appears beside the host.
 

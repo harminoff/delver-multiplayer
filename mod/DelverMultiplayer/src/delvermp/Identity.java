@@ -47,6 +47,27 @@ final class Identity {
         return id;
     }
 
+    /** Whether the name is Steam's, which the player changes in Steam and not here. */
+    static boolean fromSteam() {
+        return steam() != null;
+    }
+
+    /** A new name to show to others, kept in the identity file. Nothing changes when Steam names the player. */
+    static synchronized void rename(String wanted) {
+        if (fromSteam()) return;
+        load();
+        String clean = cleanName(wanted);
+        if (clean.isEmpty() || clean.equals(name)) return;
+        name = clean;
+        File file = new File(fileName());
+        try {
+            Files.write(file.toPath(), (id + "\n" + name + "\n").getBytes("UTF-8"));
+            Main.log("this player is now called \"" + name + "\" (" + file.getName() + ")");
+        } catch (Throwable unwritable) {
+            Main.log("could not keep the new name in " + file + " (it lasts until the game closes): " + unwritable);
+        }
+    }
+
     static boolean isSteam(String candidate) {
         return candidate != null && candidate.startsWith("steam-");
     }

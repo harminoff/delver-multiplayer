@@ -55,6 +55,7 @@ public final class Main implements Runnable {
     private final Dev dev = Dev.ifWanted(this);
     /** The co-op run: the keys, who hosts and joins, which save each game plays, the joiner's character. */
     final Session session = new Session(this);
+    final Menu menu = new Menu(this);
 
     private ServerSocket server;
     private boolean hosting;
@@ -181,6 +182,7 @@ public final class Main implements Runnable {
             log("mods in use: " + Game.modManager.modsFound);
         }
         if (dev != null) dev.everyFrame();
+        menu.frame();
         steam.frame();
         if (packets != null) packets.frame();
         String say = notice;
@@ -815,6 +817,7 @@ public final class Main implements Runnable {
 
     void tell(String text) {
         log(text);
+        menu.say(text);
         if (Game.instance != null) Game.ShowMessage(text, 4f);
     }
 

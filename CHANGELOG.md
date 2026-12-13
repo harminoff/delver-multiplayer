@@ -5,13 +5,18 @@ For each upload, add a heading here and write the change notes for Steam in `wor
 
 ## 0.3.3 (2026-12-13)
 
+- A Multiplayer menu. The main menu and the pause menu each have a Multiplayer button that opens a window
+  made of the game's own menu parts: host or continue the co-op run, host a new one, join a Steam friend or
+  a typed address (remembered), end the session or leave, and a "Your player" page with your name, your
+  figure (with its picture) and the name-tag switch. A line there and at the foot of the main menu says
+  where multiplayer stands, so a join from the main menu is no longer silent. The keys still work.
 - Each player chooses how their partner sees them: F7, on the main menu or in a game, goes through nine of
   the game's own monsters (the thief, the second thief, the druid, the druidette, the mage, the zombie, the
   goblin, the goblin warrior and the skeleton) and says which on screen. A partner already joined sees the
   change at once, from the front and from behind.
 - The other player's name is shown over their head, in the game's own in-world text, turned to face you.
 - A new file beside the game, `multiplayer-settings.txt`, keeps the choice (`figure`) and whether names are
-  shown (`nametags=off` hides them).
+  shown (`nametags=off` hides them). The menu sets both, and a name for a player Steam does not name.
 - Still protocol 4: plays with 0.3.0 to 0.3.2. A partner on one of those is drawn as the thief, and sees you
   as the thief.
 

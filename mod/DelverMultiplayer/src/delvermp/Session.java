@@ -90,6 +90,8 @@ final class Session {
     /** The last refusal, for the test helper (it does not try again after one). */
     String refusedBecause;
     private String endReason;
+    /** Joiner: what the host is called, from its welcome. */
+    private String hostName;
     private boolean besideWanted;
     private Level lastLevel;
     private float sendClock, changeClock, sinceSent, levelClock = -1f;
@@ -111,6 +113,11 @@ final class Session {
 
     State state() {
         return state;
+    }
+
+    /** What the other player is called, as far as this game has been told; else null. */
+    String otherName() {
+        return state == State.HOSTING ? joinerName : joined() ? hostName : null;
     }
 
     boolean hostingRun() {
@@ -214,7 +221,12 @@ final class Session {
     }
 
     void joinKey() {
-        Main.log("join key in state " + state);
+        join(Main.namedAddress());
+    }
+
+    /** Joins the host at this address, or with none named a Steam friend who is hosting (as F10 does). */
+    void join(String named) {
+        Main.log("join" + (named == null ? "" : " by address") + " asked for in state " + state);
         if (joined() || state == State.CONNECTING || state == State.ASKING) {
             main.tell("Already joining or joined");
             return;
@@ -228,7 +240,6 @@ final class Session {
         connectFailure = null;
         state = State.CONNECTING;
         connectClock = 0f;
-        String named = Main.namedAddress();
         if (named != null) {
             main.connect(named);
         } else if (main.canJoinByPackets()) {
@@ -538,6 +549,7 @@ final class Session {
             int flags = in.readByte();
             tutorial = (flags & 2) != 0;
             host = in.readUTF();
+            hostName = Identity.cleanName(host);
             int length = in.readInt();
             if (length > 0) {
                 character = new byte[length];
