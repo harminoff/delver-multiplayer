@@ -22,6 +22,7 @@ import java.util.UUID;
 final class Identity {
     static final String DEFAULT_FILE = "multiplayer-id.txt";
     private static String id, name;
+    private static boolean saidBadName;
 
     private Identity() {
     }
@@ -98,10 +99,14 @@ final class Identity {
         Main.log("multiplayer identity " + id + " (\"" + name + "\") from " + file.getName());
     }
 
-    private static String fileName() {
+    /** The identity file's name (Settings names its own after it). */
+    static String fileName() {
         String named = System.getenv("DELVERMP_ID_FILE");
         if (named != null && named.trim().matches("[A-Za-z0-9_.\\-]{1,64}") && !named.trim().startsWith(".")) return named.trim();
-        if (named != null && !named.trim().isEmpty()) Main.log("DELVERMP_ID_FILE must be a plain file name; using " + DEFAULT_FILE);
+        if (named != null && !named.trim().isEmpty() && !saidBadName) {
+            saidBadName = true;
+            Main.log("DELVERMP_ID_FILE must be a plain file name; using " + DEFAULT_FILE);
+        }
         return DEFAULT_FILE;
     }
 }
