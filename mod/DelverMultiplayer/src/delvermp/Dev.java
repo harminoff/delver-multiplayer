@@ -32,7 +32,7 @@ import com.interrupt.dungeoneer.tiles.Tile;
  *   walk        move the player round a small circle, so the other game has movement to show
  *   descend=N   take the stairs down after N seconds in a level
  *   dungeon     keep taking the stairs down, eight seconds a level, until in a dungeon level (the first
- *               levels of a new game are the camp and the way in)
+ *               levels of a new game are the camp and the way in; never from the game's ending level)
  *   arena       in a dungeon level, stand in a flat, open, straight run of it: the host at its start
  *               (it looks for one), the joiner two tiles along from the host
  *   monster     host: once the other player is shown, put a skeleton three tiles beyond them (with
@@ -307,7 +307,7 @@ final class Dev {
             levelClock = 0f;
         }
         levelClock += delta;
-        boolean onward = dungeon && !inDungeon(game) && levelClock > 8f;
+        boolean onward = dungeon && !inDungeon(game) && !ending(game) && levelClock > 8f;
         if (onward || (descendAfter > 0f && playClock > descendAfter)) {
             descendAfter = -1f;
             levelClock = 0f;
@@ -376,6 +376,12 @@ final class Dev {
     private static void setKey(int key, boolean down) {
         GameInput input = GameApplication.instance == null ? null : GameApplication.instance.input;
         if (input != null && key > 0 && key < input.keysDown.length) input.keysDown[key] = down;
+    }
+
+    /** The game's ending level (the warp a win makes), which no stairs lead on from. */
+    static boolean ending(Game game) {
+        String file = game.level.levelFileName;
+        return file != null && file.endsWith("camp-ending.bin");
     }
 
     private static boolean inDungeon(Game game) {

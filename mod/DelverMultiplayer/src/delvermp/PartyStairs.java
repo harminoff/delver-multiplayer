@@ -2,13 +2,18 @@ package delvermp;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.utils.Array;
+import com.interrupt.dungeoneer.Audio;
+import com.interrupt.dungeoneer.GameApplication;
 import com.interrupt.dungeoneer.entities.Entity;
+import com.interrupt.dungeoneer.entities.Item;
 import com.interrupt.dungeoneer.entities.Player;
 import com.interrupt.dungeoneer.entities.Stairs;
+import com.interrupt.dungeoneer.entities.items.QuestItem;
 import com.interrupt.dungeoneer.entities.triggers.Trigger;
 import com.interrupt.dungeoneer.entities.triggers.TriggeredWarp;
 import com.interrupt.dungeoneer.game.Game;
 import com.interrupt.dungeoneer.game.Level;
+import com.interrupt.managers.StringManager;
 
 import java.lang.reflect.Field;
 import java.nio.ByteBuffer;
@@ -36,6 +41,17 @@ import java.nio.ByteBuffer;
  * and so is one who comes to it once it has fired. Whether a warp fired is the host's game's to say (its
  * triggers are the ones that run, for both players), so the host's game also says when the other player is
  * at such a warp (Link.AT), going by where they stand.
+ *
+ * The way out of the dungeon is the stairs up from the first dungeon level (Game.changeLevel). The game lets a
+ * player out only with the orb in their pack, and wins the run. Here the party goes out together, as through
+ * any stairs, and the orb counts in either player's pack: each game says with its READY whether its player
+ * carries the orb (and whether the escape has begun, the game's isHoldingOrb, set for good when the orb is
+ * first picked up). Without the orb in either pack, a Use on the way out shows the game's own message and
+ * nobody waits there. With it, the host's game goes out the game's own way when its player carries the orb,
+ * and otherwise makes the same call the game makes for a player who does (GameApplication.ShowGameOverScreen):
+ * the warp to the game's ending level, which Main sends to the joiner as any other level. The escape begins
+ * in both games when either player picks up the orb: the game ties its harder monsters, its music and which
+ * triggers and people a level keeps to that flag.
  */
 final class PartyStairs extends Feature {
     /** How far from the stairs a player may stand and still be at them, in tiles. */
@@ -79,6 +95,16 @@ final class PartyStairs extends Feature {
     private boolean togetherNow;
     /** Joiner: seconds since the host said the party goes (nobody is "at" anything until the level changes); under 0 when not. */
     private float toldToGo = -1f;
+    /** What the other player's game last said of the orb: in their pack, and whether the escape has begun there. */
+    private boolean theirOrb, theirEscape;
+    private byte saidOrb = -1;
+    static final byte HAS_ORB = 1, ESCAPING = 2, WAY_OUT_HERE = 4;
+    /**
+     * Joiner: whether the host's game says the stairs up in the shared level are the way out; null until it has
+     * said. Where the stairs up lead is the host's player's: a player who came down by the camp's warp goes back
+     * to the camp by them (Game.doLevelExit), and the joiner's own game does not know that way.
+     */
+    private static Boolean hostSaysWayOut;
 
     // What other features and the test helper may ask.
 
@@ -135,8 +161,13 @@ final class PartyStairs extends Feature {
             Main.log("left the " + name(mine) + (main.downed.meDown() ? " (down)" : ""));
             mine = null;
         }
+        if (mine != null && wayOut(game, mine) && !orbInParty(player)) {
+            // Nobody carries the orb (any more): the game would not let this player out.
+            cannotLeave("waiting at it, and no one carries the orb now");
+            mine = null;
+        }
         sayClock += Gdx.graphics.getDeltaTime();
-        if (sayClock >= SAY_EVERY || kind(mine) != saidKind) say();
+        if (sayClock >= SAY_EVERY || kind(mine) != saidKind || orb(player) != saidOrb) say();
 
         // A player knocked down can still be revived, so nobody goes; a player who is out does not count, and
         // comes along.
@@ -158,8 +189,8 @@ final class PartyStairs extends Feature {
     }
 
     /**
-     * Host, out: the stairs (or warp) the other player is at, if going through them takes the party to another
-     * floor (the stairs up from the first dungeon level are the way out, which the game's own checks hold).
+     * Host, out: the stairs (or warp) the other player is at, if going through them takes the party somewhere
+     * (the way out only with the orb in someone's pack).
      */
     private Entity theirs(Game game) {
         if (theirKind == NONE) return null;
@@ -167,8 +198,8 @@ final class PartyStairs extends Feature {
             for (int i = 0; i < entities.size; i++) {
                 Entity entity = entities.get(i);
                 if (!entity.isActive || kind(entity) != theirKind || Math.hypot(theirX - entity.x, theirY - entity.y) > SAME) continue;
-                boolean wayOut = theirKind == UP && game.player.levelNum <= 1 && game.player.getCurrentTravelKey() == null;
-                return wayOut ? null : entity;
+                // The way out, as the game holds it, only with the orb in someone's pack.
+                return wayOut(game, entity) && !orbInParty(game.player) ? null : entity;
             }
         }
         return null;
@@ -181,6 +212,14 @@ final class PartyStairs extends Feature {
             theirKind = body.get();
             theirX = body.getFloat();
             theirY = body.getFloat();
+            // A game on 0.3.3 or before says nothing of the orb.
+            byte orb = body.remaining() > 0 ? body.get() : 0;
+            boolean had = theirOrb;
+            theirOrb = (orb & HAS_ORB) != 0;
+            theirEscape = (orb & ESCAPING) != 0;
+            if (!main.hosting() && body.position() > 9) hostSaysWayOut = (orb & WAY_OUT_HERE) != 0;
+            if (theirOrb != had) Main.log(theirOrb ? "the other player carries the orb" : "the other player no longer carries the orb");
+            if (theirEscape && game.player != null && !game.player.isHoldingOrb) escapeBegins(game);
             return true;
         }
         if (type == Link.AT) {
@@ -204,7 +243,8 @@ final class PartyStairs extends Feature {
             mine = null;
             theirKind = NONE;
             toldToGo = 0f;
-            main.tell((main.downed.anyDown() ? "Everyone standing is at the " : "Everyone is at the ") + label(kind) + ": the party goes");
+            String what = kind == UP && wayOutHere(game) ? WAY_OUT : label(kind);
+            main.tell((main.downed.anyDown() ? "Everyone standing is at the " : "Everyone is at the ") + what + ": the party goes");
             return true;
         }
         if (type == Link.RESEND) {
@@ -225,6 +265,7 @@ final class PartyStairs extends Feature {
         if (game.level != knownLevel) {
             mine = null;
             toldToGo = -1f;
+            if (!main.hosting()) hostSaysWayOut = null;
             if (goingThrough != null) Main.log("the party went through the " + name(goingThrough) + " to " + game.level.levelName);
         }
         knownLevel = game.level;
@@ -240,6 +281,10 @@ final class PartyStairs extends Feature {
     void stopped() {
         mine = null;
         theirKind = NONE;
+        theirOrb = false;
+        theirEscape = false;
+        hostSaysWayOut = null;
+        saidOrb = -1;
         goingThrough = null;
         theirHeld = null;
         firedHere.clear();
@@ -259,8 +304,14 @@ final class PartyStairs extends Feature {
         theirHeld = null;
         main.send(Link.GO, new byte[] {kind});
         main.tell((main.downed.anyDown() ? "Everyone standing is at the " : "Everyone is at the ") + name(through) + ": the party goes");
-        if (through instanceof Stairs) {
+        if (through instanceof Stairs && wayOut(game, through) && !holdsOrb(game.player) && theirOrb) {
+            // The game's own check looks only in this player's pack; the orb is in the other player's. What the
+            // game does for a player carrying it out: the warp to the ending.
+            Main.log("the party goes out of the dungeon with the orb, which the other player carries");
+            GameApplication.ShowGameOverScreen(true);
+        } else if (through instanceof Stairs) {
             // Game.changeLevel: the level change screen, or for the way out, the game's own checks.
+            if (wayOut(game, through)) Main.log("the party goes out of the dungeon with the orb, which this player carries");
             ((Stairs) through).changeLevel(game.level);
         } else if (through instanceof TriggeredWarp) {
             through.skipTick = false;
@@ -374,7 +425,73 @@ final class PartyStairs extends Feature {
         if (!stairs && !warp) return;
         Use.consume(game);
         lastCaught = centered;
+        if (stairs && wayOut(game, centered) && !orbInParty(player)) {
+            cannotLeave("Use on it, and no one carries the orb");
+            return;
+        }
         ready(centered, "Use");
+    }
+
+    // The way out and the orb
+
+    private static final String WAY_OUT = "way out";
+
+    /** Whether this is the way out of the dungeon, as Game.changeLevel has it: the stairs up from the first dungeon level. */
+    static boolean wayOut(Game game, Entity at) {
+        return at instanceof Stairs && ((Stairs) at).direction == Stairs.StairDirection.up && wayOutHere(game);
+    }
+
+    /**
+     * Whether the stairs up in this level are the way out: in the first dungeon level, for a player who did not
+     * come down by a warp they would go back through (Game.changeLevel). The host's player's say, in both games.
+     */
+    static boolean wayOutHere(Game game) {
+        if (game == null || game.player == null) return false;
+        Boolean host = hostSaysWayOut;
+        if (host != null) return host;   // only ever set in the joiner's game
+        return game.player.levelNum == 1 && game.player.getCurrentTravelKey() == null;
+    }
+
+    /** Whether the orb is in this player's pack, as the game's own check for the way out looks for it. */
+    static boolean holdsOrb(Player player) {
+        if (player == null || player.inventory == null) return false;
+        for (int i = 0; i < player.inventory.size; i++) {
+            Item item = player.inventory.get(i);
+            if (item instanceof QuestItem) return true;
+        }
+        return false;
+    }
+
+    /** Whether the orb is in either player's pack. */
+    boolean orbInParty(Player player) {
+        return holdsOrb(player) || (main.connected() && theirOrb);
+    }
+
+    /** What this game says of the orb with its READY (and the host's, whether the stairs up here are the way out). */
+    private byte orb(Player player) {
+        if (player == null) return 0;
+        boolean wayOutHere = main.hosting() && wayOutHere(Game.instance);
+        return (byte) ((holdsOrb(player) ? HAS_ORB : 0) | (player.isHoldingOrb ? ESCAPING : 0) | (wayOutHere ? WAY_OUT_HERE : 0));
+    }
+
+    /** The game's own message for a player at the way out without the orb. */
+    private void cannotLeave(String how) {
+        Main.log("the way out stays shut (" + how + ")");
+        Game.ShowMessage(StringManager.get("game.Game.cannotLeaveText"), 4f, 1f);
+        showClock = 0f;
+    }
+
+    /**
+     * The other player picked up the orb: the escape begins in this game too, as the orb's pickup begins it in
+     * theirs (QuestItem.doQuestThing: the flag, kept for good, and the action music).
+     */
+    private void escapeBegins(Game game) {
+        game.player.isHoldingOrb = true;
+        Level level = game.level;
+        if (level != null) Audio.playMusic(level.actionMusic, level.loopMusic);
+        main.tell("The other player has the orb: get out of the dungeon together");
+        Main.log("the escape begins in this game too: the other player picked up the orb");
+        say();
     }
 
     /** A fired warp goes back to waiting, so it does not go when it next ticks. */
@@ -398,8 +515,9 @@ final class PartyStairs extends Feature {
     private void say() {
         sayClock = 0f;
         saidKind = kind(mine);
-        ByteBuffer body = ByteBuffer.allocate(9);
-        body.put(saidKind).putFloat(mine == null ? 0f : mine.x).putFloat(mine == null ? 0f : mine.y);
+        saidOrb = orb(Game.instance == null ? null : Game.instance.player);
+        ByteBuffer body = ByteBuffer.allocate(10);
+        body.put(saidKind).putFloat(mine == null ? 0f : mine.x).putFloat(mine == null ? 0f : mine.y).put(saidOrb);
         main.send(Link.READY, body.array());
     }
 
@@ -429,10 +547,11 @@ final class PartyStairs extends Feature {
     }
 
     /** For the log: the ways out of a level the rule knows about. */
-    private static void describe(Level level) {
+    private void describe(Level level) {
         StringBuilder out = new StringBuilder();
         for (Array<Entity> entities : lists(level)) for (Entity entity : entities) {
-            if (entity instanceof Stairs) out.append("; ").append(name(entity)).append(" at ").append(entity.x).append(", ").append(entity.y);
+            // The joiner's game learns whether the stairs up are the way out from the host's next READY.
+            if (entity instanceof Stairs) out.append("; ").append(main.hosting() ? name(entity) : label(kind(entity))).append(" at ").append(entity.x).append(", ").append(entity.y);
             if (entity instanceof TriggeredWarp) {
                 TriggeredWarp warp = (TriggeredWarp) entity;
                 out.append("; warp to ").append(warp.levelName).append(" (").append(warp.triggerType).append(warp.isExit ? ", a way back" : "").append(") at ").append(warp.x).append(", ").append(warp.y);
@@ -475,6 +594,7 @@ final class PartyStairs extends Feature {
 
     static String name(Entity at) {
         if (at instanceof TriggeredWarp) return "way to " + ((TriggeredWarp) at).levelName;
+        if (wayOut(Game.instance, at)) return WAY_OUT;
         return label(kind(at));
     }
 }

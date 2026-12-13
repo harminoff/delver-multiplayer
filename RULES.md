@@ -20,7 +20,7 @@ The floor changes only when every living player is standing at the stairs. A pla
 the party is waiting for. Players are never on different floors (the game holds one level at a time).
 
 As built: being at the stairs means having pressed Use on them and staying within a tile and a half. Warps
-between levels follow the same rule. The way out of the dungeon does not yet.
+between levels follow the same rule, and so does the way out of the dungeon (below).
 
 ### Death: knocked down, revived, or out until the next floor (built)
 A player who runs out of health is knocked down where they fell, with a short time to be revived: 16 seconds
@@ -66,7 +66,7 @@ game does, not at the camp.
 | Party size | Two players first. Nothing in the design fixes the number; four is the aim. |
 | Joining (built) | New players join at the camp, before the first descent. A player who was in the run can rejoin at any time and appears beside the party. As built: a new player can join until the party goes below the camp, and is refused, and told why, after that; one joiner at a time. |
 | Leaving (built) | A player who disconnects keeps their character in the run's save. If the host leaves, the session ends and the run is saved. As built: the character is as the host last received it (at most a second or so old); the joiner goes back to the main menu. |
-| Winning | The run is won when the party leaves the dungeon with the orb, whoever carries it. |
+| Winning (built) | The run is won when the party leaves the dungeon with the orb, whoever carries it. As built: the way out waits for the party like any stairs and opens with the orb in either pack; the escape begins for both when either picks it up. In the game's ending level each player finishes in their own game. |
 
 ## What each rule needs from the game
 
