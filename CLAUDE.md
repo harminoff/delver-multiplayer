@@ -24,6 +24,11 @@ Read the README section you need before changing that part; do not re-research w
   README "Mods" says how they are told apart and what was tested (by address with stand-in mods) and what was
   not (the Workshop page in Steam's overlay, the lobby's list of mods between two Steam accounts). The mod
   never subscribes to a Workshop item itself: an id from another game could name anything (rule 9's spirit).
+- **Built, not released: 0.5.1** (2026-12-14, on `master`; the owner said not to upload it yet; its
+  `workshop\` texts are not written). Fixes from the first two-PC game: a joiner's Use key now reaches the mod
+  (doors, buttons, levers, Use pickups, stairs), joiners hear the host's monsters (`Voices`, Link 26) and the
+  level's music. Still protocol 6: it plays with 0.5.0, but each fix needs 0.5.1 in the game named in
+  CHANGELOG.md. Tested with two games on one PC; not yet between two PCs; a gamepad's Use not looked at.
 - The released wire protocol is `Session.PROTOCOL = 6` (0.5.0); 0.4.0 was 5, 0.3.0 to 0.3.5 were 4, and each plays only with its own. An
   older build ignores message types it does not know. New fields go at the end of a message, which older
   builds never read (the waiting room's HELLO does this).
@@ -34,10 +39,14 @@ Read the README section you need before changing that part; do not re-research w
   menus that don't stop the world while connected, the waiting room, Steam lobbies and invites, public
   games, safe loading of what the other game sends, the Multiplayer menu, figure choice, name tags,
   monsters' back views.
-- **Never tested: two PCs.** A real Steam join between two accounts, an invite actually sent and accepted,
-  and a stranger joining a public run have not been played. One Steam account cannot be both players, so
-  on this PC a Steam-on pair gets as far as the lobby, the friends list and the public list, and then the
-  connection breaks. Say so plainly whenever it matters; do not claim Steam joining works end to end.
+- **Two PCs: played once** (2026-12-14, on 0.5.0). A stranger found the owner's public run in the public
+  list and joined over Steam (two players): the lobby, the P2P connection, the mod check, the waiting room,
+  the level, monsters, loot, gold, breakables, fights, knock-down and the run's end all worked, by the host's
+  log (`multiplayer-log.txt` in the real game's folder; read it, never write it). What failed: every Use key
+  press of the joiner (doors shut again on them), monster sounds and music on the joiner (fixed in 0.5.1).
+  Still never played: an invite sent and accepted, a friend joining from the friends list, more than one
+  joiner over Steam, the joiner's own log. One Steam account cannot be both players, so on this PC a
+  Steam-on pair gets as far as the lobby and the lists, and then the connection breaks.
 - Current limits, in full: "What it does not do yet" in the README. The main ones: up to eight players
   (two in the released version); co-op only, no other way of playing yet; players cannot hurt each other;
   the whole party is always in one level; Windows only; no classes; only monsters' health (and their
@@ -47,7 +56,7 @@ Read the README section you need before changing that part; do not re-research w
 
 ### What is left, in the order last agreed (2026-12-13)
 
-1. The two-PC Steam test (needs a friend or a second account; the owner's call).
+1. More two-PC play (a first game with a stranger was played on 2026-12-14; see above), and releasing 0.5.1.
 2. Duplicated items after a host crash.
 3. Difficulty for the number of players: built for 0.4.0 (2026-12-13), not released. Monsters' health x(1 + 0.5 per extra player), given once by the host's game and kept, experience
    by the same factor, damage and numbers unchanged (`Toughness`; RULES.md "Difficulty"). Tested with one, two
@@ -271,6 +280,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/upload-workshop.ps1 -C
 
 ## Things that cost time once
 
+- The mod's frame runs before the game takes in that frame's keys, and the game acts on a key and clears it in
+  the same frame: a feature never sees a key press from a player. A test that puts a key into
+  `game.input.keyEvents` from inside the frame hides that. Press keys in tests with `Use.pressAsAKey` (through
+  the game's `keyDown`, after the frame), and think about this for any new key a feature wants to catch.
 - A test game sits on the intro screen until told otherwise, and `shot=` only saves pictures in a game.
   For menus use `MenuTest`'s `mainmenu` and `shot` steps. The main menu fades in over about ten seconds,
   and the Multiplayer window fades in after `open` or `Back`: wait about three seconds before a `shot`.
