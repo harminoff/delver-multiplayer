@@ -51,12 +51,19 @@ import java.util.concurrent.ConcurrentLinkedQueue;
  * and dropped (Packets). Several joiners each have their own session with the host; they never talk to each
  * other.
  *
+ * The mod check (from 0.5.0): the lobby's "mods" is a signature of the host's mods that change the game
+ * (Mods.signature, "none" for none) and "modlist" the list itself in Mods' text form (left empty when longer than
+ * Mods.LOBBY_LONGEST), set when the lobby is made and again when the host switches a mod. The friends and public
+ * lists compare the signature with this game's, and the Mods page reads the list (through Mods.parse) to show
+ * what to get, before anyone connects. A Workshop item is subscribed to (subscribe) or its page opened
+ * (openWorkshopPage) only on the player's own click, and never from a test game.
+ *
  * A test game never writes this player's Steam name into a lobby: it writes "Ava" (or hostname=NAME), as the
  * Workshop pictures do.
  */
 final class Steam {
     private static final String MOD_KEY = "mod", MOD = "delvermp", PROTOCOL_KEY = "protocol", HOST_KEY = "host", OWNER_KEY = "owner",
-            SINCE_KEY = "since", FULL_KEY = "full", OPEN_KEY = "open", STAGE_KEY = "stage";
+            SINCE_KEY = "since", FULL_KEY = "full", OPEN_KEY = "open", STAGE_KEY = "stage", MODS_KEY = "mods", MODLIST_KEY = "modlist";
     /** Members a hosted lobby has room for: more than the party, so a stranger sitting in it keeps no one out. */
     private static final int LOBBY_ROOM = Math.max(8, 2 * Session.MAX_PLAYERS);
     /** A member who left the lobby counts as gone this long after, so their last packets are read first. */
@@ -110,6 +117,9 @@ final class Steam {
         boolean sameVersion, full;
         /** Public lists only: whether the host is a friend, and whether it is still in its waiting room. */
         boolean friend, waiting;
+        /** The host's mods: whether its lobby says they are this game's (true when it says nothing), and its list's text. */
+        boolean modsMatch = true;
+        String modList = "";
     }
 
     private boolean looking;
@@ -367,20 +377,145 @@ final class Steam {
         hosted = lobby;
         hostState = HostState.READY;
         boolean data = matchmaking.setLobbyData(lobby, MOD_KEY, MOD)
-                & matchmaking.setLobbyData(lobby, PROTOCOL_KEY, String.valueOf(Session.PROTOCOL))
+                & matchmaking.setLobbyData(lobby, PROTOCOL_KEY, String.valueOf(Session.protocol()))
                 & matchmaking.setLobbyData(lobby, HOST_KEY, lobbyName())
                 & matchmaking.setLobbyData(lobby, OWNER_KEY, String.valueOf(me))
                 & matchmaking.setLobbyData(lobby, SINCE_KEY, String.valueOf(System.currentTimeMillis() / 1000L))
                 & matchmaking.setLobbyData(lobby, FULL_KEY, partyFull ? "1" : "0")
                 & matchmaking.setLobbyData(lobby, OPEN_KEY, openLobby ? "1" : "0")
-                & matchmaking.setLobbyData(lobby, STAGE_KEY, stage);
+                & matchmaking.setLobbyData(lobby, STAGE_KEY, stage)
+                & setMods(lobby);
         matchmaking.setLobbyJoinable(lobby, !partyFull);
         Main.log("Steam lobby " + lobby.getNativeHandle() + " made" + (data ? "" : " (some of its data was NOT set)") + ": mod=" + matchmaking.getLobbyData(lobby, MOD_KEY)
                 + " protocol=" + matchmaking.getLobbyData(lobby, PROTOCOL_KEY) + " host=" + matchmaking.getLobbyData(lobby, HOST_KEY) + " owner="
-                + matchmaking.getLobbyData(lobby, OWNER_KEY) + "; owner by Steam " + idOf(matchmaking.getLobbyOwner(lobby)) + ", members "
+                + matchmaking.getLobbyData(lobby, OWNER_KEY) + " mods=" + matchmaking.getLobbyData(lobby, MODS_KEY) + "; owner by Steam " + idOf(matchmaking.getLobbyOwner(lobby)) + ", members "
                 + matchmaking.getNumLobbyMembers(lobby));
         main.tell(openLobby ? "Steam lobby ready and public: anyone can find it under Find a public game"
                 : "Steam lobby ready: a Steam friend can join with F10, or invite one from Steam (Shift+Tab)");
+    }
+
+    /** The lobby's word on the host's mods (see the class comment). */
+    private boolean setMods(SteamID lobby) {
+        java.util.List<Mods.Entry> mods = Mods.counted();
+        String list = Mods.text(mods);
+        return matchmaking.setLobbyData(lobby, MODS_KEY, Mods.signature(mods))
+                & matchmaking.setLobbyData(lobby, MODLIST_KEY, list.getBytes(Characters.UTF8).length <= Mods.LOBBY_LONGEST ? list : "");
+    }
+
+    /** The host switched a mod (in its room, with nobody in it): the lobby says so. */
+    void modsChanged() {
+        if (hostState != HostState.READY || hosted == null) return;
+        boolean set = setMods(hosted);
+        Main.log("Steam lobby: its mods are now " + matchmaking.getLobbyData(hosted, MODS_KEY) + (set ? "" : " (NOT all set)"));
+    }
+
+    private com.codedisaster.steamworks.SteamUGC workshop;
+
+    /**
+     * Subscribes this player to a Workshop item (Steam then downloads it; Delver finds it when started again).
+     * Only ever on the player's own click; a test game never subscribes to anything.
+     */
+    boolean subscribe(long item) {
+        if (Dev.on()) {
+            Main.log("test game: subscribing to Workshop item " + item + " was asked for and NOT done (test games never subscribe)");
+            return false;
+        }
+        if (!ready || item <= 0L) return false;
+        if (workshop == null) workshop = new com.codedisaster.steamworks.SteamUGC(new WorkshopCallbacks());
+        workshop.subscribeItem(new com.codedisaster.steamworks.SteamPublishedFileID(item));
+        Main.log("asked Steam to subscribe to Workshop item " + item);
+        return true;
+    }
+
+    static String workshopPage(long item) {
+        return "https://" + workshopShown(item);
+    }
+
+    /** A Workshop item's page as the Mods page shows it, to type by hand. */
+    static String workshopShown(long item) {
+        return "steamcommunity.com/sharedfiles/filedetails/?id=" + item;
+    }
+
+    /** Opens a Workshop item's page: in Steam's overlay, or without Steam in the browser. Never from a test game. */
+    boolean openWorkshopPage(long item) {
+        if (Dev.on()) {
+            Main.log("test game: opening the page of Workshop item " + item + " was asked for and NOT done");
+            return false;
+        }
+        if (item <= 0L) return false;
+        if (ready) {
+            friends.activateGameOverlayToWebPage(workshopPage(item));
+        } else if (com.badlogic.gdx.Gdx.net != null) {
+            com.badlogic.gdx.Gdx.net.openURI(workshopPage(item));
+        } else {
+            return false;
+        }
+        Main.log("opened the page of Workshop item " + item);
+        return true;
+    }
+
+    /** Steam's word on a subscription (on its callback thread): logged on the game's thread. */
+    private final class WorkshopCallbacks implements com.codedisaster.steamworks.SteamUGCCallback {
+        @Override
+        public void onSubscribeItem(final com.codedisaster.steamworks.SteamPublishedFileID item, final SteamResult result) {
+            events.add(new Runnable() {
+                @Override
+                public void run() {
+                    Main.log("Steam: subscribing to Workshop item " + item.getNativeHandle() + ": " + result);
+                    main.tell(result == SteamResult.OK ? "Subscribed: Steam downloads it. Close Delver and start it again from Steam" : "Steam could not subscribe (" + result + ")");
+                }
+            });
+        }
+
+        @Override
+        public void onUGCQueryCompleted(com.codedisaster.steamworks.SteamUGCQuery query, int numResultsReturned, int totalMatchingResults, boolean isCachedData,
+                SteamResult result) {
+        }
+
+        @Override
+        public void onUnsubscribeItem(com.codedisaster.steamworks.SteamPublishedFileID publishedFileID, SteamResult result) {
+        }
+
+        @Override
+        public void onRequestUGCDetails(com.codedisaster.steamworks.SteamUGCDetails details, SteamResult result) {
+        }
+
+        @Override
+        public void onCreateItem(com.codedisaster.steamworks.SteamPublishedFileID publishedFileID, boolean needsToAcceptWLA, SteamResult result) {
+        }
+
+        @Override
+        public void onSubmitItemUpdate(boolean needsToAcceptWLA, SteamResult result) {
+        }
+
+        @Override
+        public void onDownloadItemResult(int appID, com.codedisaster.steamworks.SteamPublishedFileID publishedFileID, SteamResult result) {
+        }
+
+        @Override
+        public void onUserFavoriteItemsListChanged(com.codedisaster.steamworks.SteamPublishedFileID publishedFileID, boolean wasAddRequest, SteamResult result) {
+        }
+
+        @Override
+        public void onSetUserItemVote(com.codedisaster.steamworks.SteamPublishedFileID publishedFileID, boolean voteUp, SteamResult result) {
+        }
+
+        @Override
+        public void onGetUserItemVote(com.codedisaster.steamworks.SteamPublishedFileID publishedFileID, boolean votedUp, boolean votedDown, boolean voteSkipped,
+                SteamResult result) {
+        }
+
+        @Override
+        public void onStartPlaytimeTracking(SteamResult result) {
+        }
+
+        @Override
+        public void onStopPlaytimeTracking(SteamResult result) {
+        }
+
+        @Override
+        public void onStopPlaytimeTrackingForAllItems(SteamResult result) {
+        }
     }
 
     /** A Steam friend who is online now, for the waiting room's invite list. */
@@ -557,7 +692,7 @@ final class Steam {
     private static final class Found {
         SteamID lobby;
         long owner, since;
-        String name, hostSaid;
+        String name, hostSaid, mods, modList;
         int protocol, members;
         boolean full, open, waiting;
     }
@@ -580,6 +715,8 @@ final class Steam {
             found.hostSaid = Identity.cleanName(matchmaking.getLobbyData(lobby, HOST_KEY));
             found.open = "1".equals(matchmaking.getLobbyData(lobby, OPEN_KEY));
             found.waiting = "room".equals(matchmaking.getLobbyData(lobby, STAGE_KEY));
+            found.mods = matchmaking.getLobbyData(lobby, MODS_KEY);
+            found.modList = matchmaking.getLobbyData(lobby, MODLIST_KEY);
             all.add(found);
         }
         if (Dev.has("steamprobe")) {
@@ -592,6 +729,7 @@ final class Steam {
         }
         if (looking) {
             looking = false;
+            String mine = Mods.signature(Mods.counted());
             List<Found> theirs = new ArrayList<Found>();
             for (Found found : all) {
                 if (isFriend(found.owner)) theirs.add(found);
@@ -608,8 +746,9 @@ final class Steam {
                 one.lobby = found.lobby.getNativeHandle();
                 one.owner = found.owner;
                 one.name = found.name;
-                one.sameVersion = found.protocol == Session.PROTOCOL;
+                one.sameVersion = found.protocol == Session.protocol();
                 one.full = found.full;
+                modsOf(one, found, mine);
                 now.add(one);
             }
             hosting = now;
@@ -622,9 +761,10 @@ final class Steam {
                 one.friend = isFriend(found.owner);
                 // A stranger's name is only what their lobby says; a friend's is Steam's.
                 one.name = one.friend && !found.name.isEmpty() ? found.name : found.hostSaid.isEmpty() ? "A player" : found.hostSaid;
-                one.sameVersion = found.protocol == Session.PROTOCOL;
+                one.sameVersion = found.protocol == Session.protocol();
                 one.full = found.full;
                 one.waiting = found.waiting;
+                modsOf(one, found, mine);
                 anyone.add(one);
             }
             java.util.Collections.sort(anyone, new java.util.Comparator<Hosting>() {
@@ -651,11 +791,11 @@ final class Steam {
         }
         List<Found> good = new ArrayList<Found>();
         for (Found found : friendly) {
-            if (found.protocol == Session.PROTOCOL && !found.full) good.add(found);
+            if (found.protocol == Session.protocol() && !found.full) good.add(found);
         }
         if (good.isEmpty()) {
             Found one = friendly.get(0);
-            failJoin(one.protocol != Session.PROTOCOL ? one.name + " is hosting with a different version of the multiplayer mod" : one.name + "'s party is full");
+            failJoin(one.protocol != Session.protocol() ? one.name + " is hosting with a different version of the multiplayer mod" : one.name + "'s party is full");
             return;
         }
         // The newest first; after a failed try, the host last tried goes last.
@@ -671,6 +811,14 @@ final class Steam {
         for (int i = 1; i < good.size(); i++) others.add(good.get(i).name);
         main.tell("Joining " + chosen.name + "'s run on Steam" + (others.isEmpty() ? "" : " (also hosting: " + join(others, 3) + "; F11 then F10 tries the next)"));
         enter(chosen.lobby, chosen.owner);
+    }
+
+    /** What a lobby says of its host's mods, against this game's signature (an older host's says nothing). */
+    private static void modsOf(Hosting one, Found found, String mine) {
+        String said = found.mods == null ? "" : found.mods.trim();
+        one.modsMatch = said.isEmpty() || said.equals(mine);
+        String list = found.modList == null ? "" : found.modList;
+        one.modList = list.length() <= Mods.TEXT_LONGEST ? list : "";
     }
 
     /** Joins a lobby; once in, its owner must be a friend (and the one expected, when one is). */
@@ -715,7 +863,7 @@ final class Steam {
         long owner = idOf(matchmaking.getLobbyOwner(lobby));
         String why = null;
         if (!MOD.equals(matchmaking.getLobbyData(lobby, MOD_KEY))) why = "That Steam lobby is not a Delver Multiplayer run";
-        else if (parseLong(matchmaking.getLobbyData(lobby, PROTOCOL_KEY)) != Session.PROTOCOL) why = nameOf(owner) + " is hosting with a different version of the multiplayer mod";
+        else if (parseLong(matchmaking.getLobbyData(lobby, PROTOCOL_KEY)) != Session.protocol()) why = nameOf(owner) + " is hosting with a different version of the multiplayer mod";
         else if (owner == 0L || (!isFriend(owner) && !(joiningOpen && "1".equals(matchmaking.getLobbyData(lobby, OPEN_KEY)))))
             why = joiningOpen ? "That run is no longer public" : "That lobby's host is not your Steam friend: not joining";
         else if (expectedOwner != 0L && owner != expectedOwner) why = "That lobby is not " + nameOf(expectedOwner) + "'s any more";

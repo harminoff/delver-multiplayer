@@ -74,6 +74,14 @@ import com.interrupt.dungeoneer.tiles.Tile;
  *               come back to, a co-op save loaded again) or "(now)". Without it the host still logs one line a
  *               level: how many monsters had their toughness before and how many were given it (Toughness)
  *
+ * The mod check (Mods; stand-in mods to test it with: tools/stand-in-mods.sh):
+ *   modsoff=A+B   switch the mod folders A and B off in this game's memory only (never written to
+ *               save/modslist.dat), so two test games sharing one mods folder can have different mods
+ *   modsgone=A+B  as modsoff, and this game behaves as if those folders were not there at all
+ *   modsgarbage[=short]  joiner: its HELLO carries a broken list of mods (too many lines, or with =short one
+ *               bad line); host: its Link.MODS does
+ *   protocol=N  say protocol N instead of Session.PROTOCOL (5 is 0.4.0's), to see an older or newer game refused
+ *
  * Every two seconds in a game, a "me ..." line says where this player is and where the first other player is
  * shown, and how many frames a second the game draws; while connected, a "players:" line says, for each other player by slot and name, where
  * their game says they are and where this game shows them (or that it does not).

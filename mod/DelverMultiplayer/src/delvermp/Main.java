@@ -205,6 +205,8 @@ public final class Main implements Runnable {
 
     private void frame() {
         if (!closingWatched) watchClosing();
+        // The mod check's look at every mod (and its test switches) first, so the line below says what is in use.
+        Mods.frame();
         if (!modsLogged && Game.modManager != null && Game.modManager.modsFound != null) {
             modsLogged = true;
             log("mods in use: " + Game.modManager.modsFound);

@@ -21,8 +21,9 @@ import java.util.TreeMap;
  * game's own LoadingScreen, which the game then saves, loads and deletes as it does any slot:
  *
  *   RUN_SLOT 20      the co-op run this PC hosts: the host's levels and character, saved by the game, and in
- *                    save/20/delvermp/ the mod's own part: who is in the run (run.txt) and each joiner's
- *                    character (players/ID.json). The game's "delete the save" on death or a win deletes the
+ *                    save/20/delvermp/ the mod's own part: who is in the run (run.txt), each joiner's
+ *                    character (players/ID.json) and (from 0.5.0) the mods that change the game it was last
+ *                    played with (mods.txt, Mods' text form). The game's "delete the save" on death or a win deletes the
  *                    whole folder, so the joiners' characters go with the run.
  *   SCRATCH_SLOT 21  the joiner's game while it plays someone else's run. Everything in it is thrown away
  *                    when the session ends; nothing in it is ever read back except the character the host
@@ -36,7 +37,7 @@ import java.util.TreeMap;
 final class CoopSave {
     static final int RUN_SLOT = 20, SCRATCH_SLOT = scratchSlot();
     static final String ASIDE_PREFIX = "coop-old-";
-    private static final String MOD_FOLDER = "delvermp", RUN_FILE = "run.txt", PLAYERS = "players";
+    private static final String MOD_FOLDER = "delvermp", RUN_FILE = "run.txt", PLAYERS = "players", MODS_FILE = "mods.txt";
 
     private CoopSave() {
     }
@@ -190,6 +191,26 @@ final class CoopSave {
 
         boolean member(String id) {
             return members.containsKey(id);
+        }
+    }
+
+    /** The mods the saved run was last played with, or null (none kept: a new run, or one saved before 0.5.0). */
+    static java.util.List<Mods.Entry> runMods() {
+        try {
+            byte[] bytes = SaveGuard.read(new File(modFolder(), MODS_FILE));
+            return bytes == null ? null : Mods.parse(new String(bytes, Characters.UTF8));
+        } catch (IOException problem) {
+            Main.log("could not read the co-op run's " + MODS_FILE + ": " + problem.getMessage());
+            return null;
+        }
+    }
+
+    /** Keeps the mods the run is being played with, beside it (never in the level, never in another slot). */
+    static void keepRunMods(java.util.List<Mods.Entry> mods) {
+        try {
+            if (!SaveGuard.write(new File(modFolder(), MODS_FILE), Mods.text(mods).getBytes(Characters.UTF8))) Main.log("could not keep the run's mods");
+        } catch (IOException problem) {
+            Main.log("could not keep the run's mods: " + problem);
         }
     }
 

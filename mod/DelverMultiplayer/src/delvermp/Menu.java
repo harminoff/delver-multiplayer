@@ -51,6 +51,14 @@ import java.lang.reflect.Field;
  * a Remove on each guest's row, Close and an invite list of online Steam friends, and a guest's Ready and Leave. A joiner's window opens by itself when they get into a
  * host's room, on the menu or over their game.
  *
+ * The Mods page (from 0.5.0, Mods): the host's way to switch the mods that change the game on and off before a run
+ * ("Changes the game (everyone needs it)", with tick boxes; "Only for you (art, sound)" listed), and a refused
+ * joiner's list of the host's mods against its own, each with what to do: Subscribe for a Workshop item it lacks,
+ * Switch on or Switch off for one it has, or ask the host for one that is not on the Workshop. It opens by itself
+ * when a join is refused for mods, from the Mods button of the main page and the room, and from a run in the
+ * friends or public list whose lobby says it needs other mods. Switching is only on the main menu, outside a
+ * session (or in the host's room with nobody in it), and says when a restart of Delver is needed.
+ *
  * Hosting and joining start from the main menu or a game being played, never from inside another screen, so
  * a choice made in the window closes it first and is carried out a frame or two later (Session.canAct).
  * What the mod has to say meanwhile ("Connecting", a refusal) shows on a line at the foot of the main menu,
@@ -76,6 +84,8 @@ final class Menu {
     private MenuTest test;
     private boolean testAsked;
     private Session.State lastState = Session.State.IDLE;
+    /** Workshop items the player subscribed to from the Mods page since Delver started. */
+    private final java.util.Set<Long> subscribed = new java.util.HashSet<Long>();
 
     Menu(Main main) {
         this.main = main;
@@ -100,6 +110,7 @@ final class Menu {
         Session.State state = main.session.state();
         if (state == Session.State.IN_ROOM && lastState != Session.State.IN_ROOM && open == null) showRoom(screen);
         lastState = state;
+        if (main.session.takeModsRefused() && main.session.hostMods() != null) showMods(screen, main.session.hostMods());
         try {
             if (screen instanceof MainMenuScreen) onMainMenu((MainMenuScreen) screen);
             Overlay current = OverlayManager.instance == null ? null : OverlayManager.instance.current();
@@ -131,6 +142,20 @@ final class Menu {
             return;
         }
         Main.log("menu: opened the window on the waiting room");
+    }
+
+    /** Opens the window on the host's mods against this game's (after a refusal for mods). */
+    private void showMods(Screen screen, java.util.List<Mods.Entry> host) {
+        if (open != null) {
+            open.openMods(host);
+        } else if (screen instanceof MainMenuScreen) {
+            GameApplication.SetScreen(new OverlayWrapperScreen(new Window(false).withMods(host)));
+        } else if (Main.playing() != null && OverlayManager.instance != null) {
+            OverlayManager.instance.push(new Window(true).withMods(host));
+        } else {
+            return;
+        }
+        Main.log("menu: opened the window on the host's mods");
     }
 
     // The game's own menus
@@ -330,6 +355,10 @@ final class Menu {
         private final Array<Actor> pressable = new Array<Actor>();
         /** The second page: the player's own name and looks. The third: Steam friends who are hosting. */
         private boolean playerPage, friendsPage, invitePage, publicPage;
+        /** The Mods page: the host's list to compare with (null: this game's own mods, to switch), the part shown. */
+        private boolean modsPage;
+        private java.util.List<Mods.Entry> modsHost;
+        private int modsPart;
         private String friendsShown = "", roomShown = "", partyShown = "";
         /** The invite page: online friends when it was opened, which of them were invited, the page of them shown. */
         private java.util.List<Steam.Friend> online = new java.util.ArrayList<Steam.Friend>();
@@ -341,6 +370,22 @@ final class Menu {
             this.inGame = inGame;
             // On the main menu there is no game behind the window to dim (the game's own Options does the same).
             this.dimScreen = inGame;
+        }
+
+        /** Shown first on the Mods page, against the host's list. */
+        Window withMods(java.util.List<Mods.Entry> host) {
+            modsPage = true;
+            modsHost = host;
+            modsPart = 0;
+            Mods.refresh();
+            return this;
+        }
+
+        /** Goes to the Mods page: the host's list against this game's, or (null) this game's own to switch. */
+        void openMods(java.util.List<Mods.Entry> host) {
+            keep();
+            withMods(host);
+            if (stageTable != null) makeLayout();
         }
 
         /**
@@ -358,15 +403,20 @@ final class Menu {
             if (stageTable == null || ui == null) return;
             stageTable.setTransform(false);
             stageTable.setScale(1f);
-            float tall = stageTable.getPrefHeight();
-            float room = ui.getHeight();
-            if (tall <= 0f || room <= 0f || tall <= room * 0.97f) return;
+            // Laid out once first: a wrapped line (a Mods page note) knows its height only once it has a width.
+            stageTable.invalidateHierarchy();
+            stageTable.validate();
+            float tall = stageTable.getPrefHeight(), wide = stageTable.getPrefWidth();
+            float room = ui.getHeight(), across = ui.getWidth();
+            if (tall <= 0f || room <= 0f) return;
             float scale = room * 0.95f / tall;
+            if (wide > 0f && across > 0f) scale = Math.min(scale, across * 0.95f / wide);
+            if (scale >= 0.97f / 0.95f) return;
             stageTable.setTransform(true);
             stageTable.setOrigin(ui.getWidth() / 2f, ui.getHeight() / 2f);
             stageTable.setScale(scale);
             int percent = Math.round(scale * 100f);
-            if (percent != shrunkTo) Main.log("menu: the page is taller than the screen; shown at " + percent + "% of its size");
+            if (percent != shrunkTo) Main.log("menu: the page is larger than the screen; shown at " + percent + "% of its size");
             shrunkTo = percent;
         }
 
@@ -405,7 +455,7 @@ final class Menu {
             }
             if (status != null) status.setText(statusText());
             if (stageTable != null && shown == Session.State.HOSTING && !playerPage && !partyShown.equals(partyNow())) makeLayout();
-            if (stageTable != null && main.session.inRoom() && !playerPage && !invitePage && !roomShown.equals(main.session.roomNow())) makeLayout();
+            if (stageTable != null && main.session.inRoom() && !playerPage && !invitePage && !modsPage && !roomShown.equals(main.session.roomNow())) makeLayout();
             if ((friendsPage || publicPage) && stageTable != null) {
                 lookClock += delta;
                 if (lookClock > 4f) {
@@ -488,11 +538,16 @@ final class Menu {
             boolean room = shown == Session.State.ROOM || shown == Session.State.IN_ROOM;
             if (!room) invitePage = false;
             if (shown != Session.State.IDLE) publicPage = false;
-            Label header = label(playerPage ? "Your player" : invitePage ? "Invite a Steam friend" : room ? "Waiting room" : friendsPage && shown == Session.State.IDLE ? "Steam friends hosting"
-                    : publicPage ? "Public games" : "Multiplayer");
+            Label header = label(modsPage ? (modsHost != null ? "The host's mods" : "Mods") : playerPage ? "Your player" : invitePage ? "Invite a Steam friend" : room ? "Waiting room"
+                    : friendsPage && shown == Session.State.IDLE ? "Steam friends hosting" : publicPage ? "Public games" : "Multiplayer");
             header.setAlignment(1);
             content.add(header).colspan(3).width(210f).padBottom(2f);
             content.row();
+            if (modsPage) {
+                status = null;
+                modsPage(content);
+                return content;
+            }
             if (playerPage) {
                 status = null;
                 playerPage(content);
@@ -629,6 +684,7 @@ final class Menu {
                     close();
                 }
             })).align(8).expandX();
+            foot.add(modsButton(content)).padRight(4f);
             foot.add(add(content, "Your player", new Runnable() {
                 @Override
                 public void run() {
@@ -641,6 +697,21 @@ final class Menu {
             return content;
         }
 
+        /**
+         * The Mods button of the main page and the room: this game's own mods, or, for a player in someone's room or
+         * run, the host's against theirs.
+         */
+        private TextButton modsButton(Table content) {
+            return add(content, "Mods", new Runnable() {
+                @Override
+                public void run() {
+                    Session.State state = main.session.state();
+                    boolean guest = state == Session.State.IN_ROOM || state == Session.State.STARTING_JOIN || state == Session.State.JOINED;
+                    openMods(guest ? main.session.hostMods() : null);
+                }
+            });
+        }
+
         /** What the friends page shows now, as one string: the page is drawn again when it changes. */
         private String friendsNow() {
             Steam steam = main.steam;
@@ -649,6 +720,28 @@ final class Menu {
                 all.append('|').append(one.lobby).append(one.sameVersion).append(one.full).append(one.waiting).append(one.name);
             }
             return all.toString();
+        }
+
+        /** A listed run whose host has other mods: says so, with a button to the host's mods (named "Mods friend N"). */
+        private Table otherMods(Table content, String who, final Steam.Hosting one, String which) {
+            Table line = new Table();
+            Label reason = label(who + ": needs other mods");
+            reason.setColor(0.6f, 0.6f, 0.6f, 1f);
+            line.add(reason).align(8).expandX();
+            TextButton see = add(content, "Mods", new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        openMods(Mods.parse(one.modList));
+                    } catch (java.io.IOException unreadable) {
+                        Main.log("menu: the lobby's list of mods does not read: " + unreadable.getMessage());
+                        say("That host's list of mods was not given: join to see it");
+                    }
+                }
+            });
+            see.setName("Mods " + which);
+            line.add(see).padLeft(4f);
+            return line;
         }
 
         /** Steam friends who are hosting a co-op run, each with a button to join them. */
@@ -677,6 +770,8 @@ final class Menu {
                         Label reason = label(who + (one.full ? ": party is full" : ": another version of the mod"));
                         reason.setColor(0.6f, 0.6f, 0.6f, 1f);
                         content.add(reason).colspan(3).padTop(2f);
+                    } else if (!one.modsMatch) {
+                        content.add(otherMods(content, who, one, "friend " + listed)).colspan(3).fillX().padTop(2f);
                     } else {
                         TextButton join = add(content, "Join " + who, new Runnable() {
                             @Override
@@ -831,6 +926,25 @@ final class Menu {
                 content.add(kept).colspan(3).width(210f).padTop(2f);
                 content.row();
             }
+            java.util.List<String> modsChanged = host ? session.runModsChanged() : null;
+            if (modsChanged != null) {
+                Label warn = label("This run was played with other mods");
+                warn.setColor(0.93f, 0.55f, 0.19f, 1f);
+                warn.setWrap(true);
+                warn.setAlignment(1);
+                content.add(warn).colspan(3).width(210f).padTop(2f);
+                content.row();
+                for (int i = 0; i < Math.min(3, modsChanged.size()); i++) {
+                    String line = modsChanged.get(i);
+                    if (i == 2 && modsChanged.size() > 3) line = "and " + (modsChanged.size() - 2) + " more";
+                    Label one = label(line);
+                    one.setColor(0.7f, 0.7f, 0.7f, 1f);
+                    one.setWrap(true);
+                    one.setAlignment(1);
+                    content.add(one).colspan(3).width(210f);
+                    content.row();
+                }
+            }
             if (host) {
                 final CheckBox open = new CheckBox(" Public: anyone can join", UiSkin.getSkin());
                 open.setChecked(Session.publicChosen());
@@ -925,6 +1039,7 @@ final class Menu {
                     close();
                 }
             })).align(8).expandX();
+            foot.add(modsButton(content)).padRight(4f);
             foot.add(add(content, "Your player", new Runnable() {
                 @Override
                 public void run() {
@@ -963,6 +1078,8 @@ final class Menu {
                         Label reason = label(who + (one.full ? ": full" : ": another version"));
                         reason.setColor(0.6f, 0.6f, 0.6f, 1f);
                         content.add(reason).colspan(3).padTop(2f);
+                    } else if (!one.modsMatch) {
+                        content.add(otherMods(content, who, one, "public " + listed)).colspan(3).fillX().padTop(2f);
                     } else {
                         TextButton join = add(content, "Join " + who + " (" + what + (one.friend ? ", friend" : "") + ")", new Runnable() {
                             @Override
@@ -1077,6 +1194,235 @@ final class Menu {
                 })).align(16);
             }
             content.add(foot).colspan(3).fillX().padTop(8f);
+        }
+
+
+        /** A name cut to fit a row. */
+        private String shortName(String name, int longest) {
+            return name.length() > longest ? name.substring(0, longest - 2).trim() + "..." : name;
+        }
+
+        /** The wrapped lines note() made, laid out at the window's width. */
+        private final java.util.Set<Actor> notes = new java.util.HashSet<Actor>();
+
+        private Label note(String text, Color color) {
+            Label note = label(text);
+            notes.add(note);
+            note.setColor(color);
+            note.setWrap(true);
+            note.setAlignment(1);
+            return note;
+        }
+
+        /**
+         * The Mods page. With the host's list (modsHost): each of the host's mods against this game's, with what to
+         * do, then this game's mods the host does not use. Without: this game's own mods, the ones that change the
+         * game with a tick box each. Eight rows a part, with More for the next.
+         */
+        private void modsPage(Table content) {
+            final Session session = main.session;
+            final String why = session.whyNoModSwitch();
+            java.util.List<Actor> rows = new java.util.ArrayList<Actor>();
+            Color grey = new Color(0.6f, 0.6f, 0.6f, 1f), lit = new Color(0.5f, 0.9f, 0.4f, 1f), warn = new Color(0.93f, 0.55f, 0.19f, 1f);
+            boolean allGood = true, switchable = false, askedSubscribe = false;
+            if (modsHost == null) {
+                Label section = label("Changes the game (everyone needs it)");
+                section.setColor(0.93f, 0.79f, 0.19f, 1f);
+                rows.add(section);
+                int listed = 0;
+                java.util.Set<String> names = new java.util.HashSet<String>(), twice = new java.util.HashSet<String>();
+                for (Mods.Installed mod : Mods.installed()) {
+                    if (!names.add(mod.name)) twice.add(mod.name);
+                }
+                for (final Mods.Installed mod : Mods.installed()) {
+                    if (!mod.counted()) continue;
+                    listed++;
+                    // Two folders of one name (a Workshop item and a copy of it in mods/): told apart by their folders.
+                    String shown = twice.contains(mod.name) ? shortName(mod.name, 12) + " - " + shortName(new java.io.File(mod.path).getName(), 18) : shortName(mod.name, 28);
+                    final CheckBox tick = new CheckBox(" " + shown + (mod.code ? " (code)" : ""), UiSkin.getSkin());
+                    tick.left();
+                    tick.setChecked(mod.on());
+                    tick.setName(twice.contains(mod.name) ? new java.io.File(mod.path).getName() : mod.name);
+                    if (why != null) tick.setColor(grey);
+                    tick.addListener(new ClickListener() {
+                        @Override
+                        public void clicked(InputEvent event, float x, float y) {
+                            String whyNot = main.session.whyNoModSwitch();
+                            if (whyNot != null) {
+                                say(whyNot);
+                                makeLayout();
+                                return;
+                            }
+                            boolean on = tick.isChecked();
+                            Mods.setOn(mod, on);
+                            main.steam.modsChanged();
+                            say(mod.name + (on ? " is on" : " is off") + (Mods.needsRestart(mod, on) ? ": restart Delver for it to take effect" : " from the next run"));
+                            makeLayout();
+                        }
+                    });
+                    rows.add(tick);
+                }
+                if (listed == 0) rows.add(note("None: your mods change only how things look and sound", grey));
+                Label other = label("Only for you (art, sound)");
+                other.setColor(0.93f, 0.79f, 0.19f, 1f);
+                rows.add(other);
+                int others = 0;
+                for (Mods.Installed mod : Mods.installed()) {
+                    if (mod.counted() || mod.ours) continue;
+                    others++;
+                    Label name = label(shortName(mod.name, 28) + (mod.on() ? "" : " (off)"));
+                    name.setColor(grey);
+                    rows.add(name);
+                }
+                if (others == 0) rows.add(note("None", grey));
+            } else {
+                java.util.List<Mods.Row> compared = Mods.compare(modsHost);
+                int number = 0;
+                for (final Mods.Row row : compared) {
+                    number++;
+                    if (row.kind != Mods.Kind.HAVE) allGood = false;
+                    Table line = new Table();
+                    String word;
+                    Color color = grey;
+                    TextButton action = null;
+                    String help = null;
+                    final long item = row.host != null ? row.host.workshopId() : 0L;
+                    switch (row.kind) {
+                        case HAVE:
+                            word = "you have it";
+                            color = lit;
+                            break;
+                        case SWITCHED_OFF:
+                            word = "off";
+                            color = warn;
+                            switchable = true;
+                            action = switchButton(content, row.mine, true, "Switch on " + number);
+                            break;
+                        case EXTRA:
+                            word = "host has not";
+                            color = warn;
+                            switchable = true;
+                            action = switchButton(content, row.mine, false, "Switch off " + number);
+                            break;
+                        case OTHER_VERSION:
+                            word = "other version";
+                            color = warn;
+                            help = item > 0L ? "Restart Delver from Steam to update it, or ask the host to update theirs. " + Steam.workshopShown(item)
+                                    : "Ask the host for their copy of " + row.name();
+                            break;
+                        default:
+                            word = "missing";
+                            color = warn;
+                            help = item > 0L ? "On the Workshop: " + Steam.workshopShown(item) : "Ask the host for " + row.name() + ": it is not on the Workshop";
+                            break;
+                    }
+                    if ((row.kind == Mods.Kind.MISSING || row.kind == Mods.Kind.OTHER_VERSION) && item > 0L) {
+                        boolean asked = subscribed.contains(item);
+                        askedSubscribe |= asked;
+                        action = button(asked ? "Asked" : "Subscribe", new Runnable() {
+                            @Override
+                            public void run() {
+                                if (main.steam.subscribe(item)) {
+                                    subscribed.add(item);
+                                    say("Subscribed: Steam downloads it. Close Delver and start it again from Steam, then join");
+                                } else if (Dev.on()) {
+                                    say("Not done: a test game never subscribes");
+                                } else if (main.steam.openWorkshopPage(item)) {
+                                    say("Steam is not running: subscribe on the page that opened");
+                                } else {
+                                    say("Subscribe on its Workshop page");
+                                }
+                                makeLayout();
+                            }
+                        });
+                        action.setName("Subscribe " + number);
+                    }
+                    Label name = label(shortName(row.name(), action != null ? 14 : 20));
+                    line.add(name).align(8).expandX();
+                    Label said = label(word);
+                    said.setColor(color);
+                    line.add(said).align(16).padLeft(3f);
+                    if (action != null) line.add(action).padLeft(4f);
+                    rows.add(line);
+                    if (help != null) rows.add(note(help, grey));
+                }
+                if (compared.isEmpty()) rows.add(note("Neither of you has mods that change the game", grey));
+            }
+            int perPart = 8;
+            int parts = Math.max(1, (rows.size() + perPart - 1) / perPart);
+            if (modsPart >= parts) modsPart = 0;
+            if (modsHost != null) {
+                Label top = note(allGood ? "Your mods match the host's" : "Make yours match, then join again", allGood ? lit : new Color(0.93f, 0.79f, 0.19f, 1f));
+                content.add(top).colspan(3).width(210f).padBottom(2f);
+                content.row();
+            }
+            for (int i = modsPart * perPart; i < Math.min(rows.size(), (modsPart + 1) * perPart); i++) {
+                Actor row = rows.get(i);
+                if (notes.contains(row)) content.add(row).colspan(3).width(210f).padTop(1f);
+                else content.add(row).colspan(3).fillX().align(8).padTop(1f);
+                content.row();
+                press(row);
+            }
+            String restart = Mods.restartText();
+            if (restart != null) {
+                content.add(note(restart + ". Close Delver and start it again from Steam", warn)).colspan(3).width(210f).padTop(4f);
+                content.row();
+            } else if (askedSubscribe) {
+                content.add(note("Close Delver and start it again from Steam, then join", warn)).colspan(3).width(210f).padTop(4f);
+                content.row();
+            }
+            if (why != null && (modsHost == null || switchable)) {
+                content.add(note(why, grey)).colspan(3).width(210f).padTop(2f);
+                content.row();
+            }
+            Table foot = new Table();
+            foot.add(add(content, "Back", new Runnable() {
+                @Override
+                public void run() {
+                    modsPage = false;
+                    modsHost = null;
+                    makeLayout();
+                }
+            })).align(8).expandX();
+            if (parts > 1) {
+                foot.add(add(content, "More (" + (modsPart + 1) + "/" + parts + ")", new Runnable() {
+                    @Override
+                    public void run() {
+                        modsPart++;
+                        makeLayout();
+                    }
+                })).align(16);
+            }
+            content.add(foot).colspan(3).fillX().padTop(6f);
+        }
+
+        /** Switch on or Switch off for one of this game's mods, from the host's list. */
+        private TextButton switchButton(Table content, final Mods.Installed mod, final boolean on, String name) {
+            TextButton made = button(on ? "Switch on" : "Switch off", new Runnable() {
+                @Override
+                public void run() {
+                    String whyNot = main.session.whyNoModSwitch();
+                    if (whyNot != null) {
+                        say(whyNot);
+                        return;
+                    }
+                    Mods.setOn(mod, on);
+                    say(mod.name + (on ? " is on" : " is off") + (Mods.needsRestart(mod, on) ? ": restart Delver for it to take effect" : ""));
+                    makeLayout();
+                }
+            });
+            made.setName(name);
+            return made;
+        }
+
+        /** What a shown row of the Mods page has to press: in the tests' list and the gamepad's order. */
+        private void press(Actor row) {
+            if (row instanceof CheckBox || row instanceof TextButton) {
+                if (!pressable.contains(row, true)) pressable.add(row);
+                buttonOrder.add(row);
+            } else if (row instanceof Table) {
+                for (Actor child : ((Table) row).getChildren()) press(child);
+            }
         }
 
         /** The player's own choices: what they are called, how they look to the other players, names over heads. */

@@ -22,6 +22,13 @@ abstract class Link {
      */
     static final byte FIGURE = 4;
     /**
+     * 8 (from protocol 6): the mod check (Mods). MODS, host to a joiner that asked to join, before the host's
+     * answer (REFUSE, ROOM or WELCOME): the host's mods that change the game, in Mods' text form, UTF-8. Read by
+     * Session while it asks (never by Main): checked with Mods.parse, and a list that does not read is logged and
+     * left out. The joiner's own list is at the end of its HELLO.
+     */
+    static final byte MODS = 8;
+    /**
      * 5 to 7 (from protocol 5): more than two players. Every joiner has one connection, to the host; joiners never
      * talk to each other directly, the host passes on what one says to the others.
      *

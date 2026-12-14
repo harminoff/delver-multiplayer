@@ -77,8 +77,23 @@ final class Session {
     /**
      * 2: HELLO also carries the player's file id, so a run recorded under it knows them by their Steam id.
      * 5: more than two players: slots (WELCOME ends with the joiner's), Link.ROSTER, FROM and TO.
+     * 6: the mod check: HELLO ends with the joiner's mods that change the game, the host answers with its own
+     * (Link.MODS) first, and a joiner whose list is not the host's is refused (Mods).
      */
-    static final int PROTOCOL = 5;
+    static final int PROTOCOL = 6;
+
+    /** PROTOCOL, or in a test game the number protocol=N says (to see how an older or newer game is refused). */
+    static int protocol() {
+        String asked = Dev.value("protocol");
+        if (asked != null) {
+            try {
+                return Integer.parseInt(asked.trim());
+            } catch (NumberFormatException notANumber) {
+                // PROTOCOL
+            }
+        }
+        return PROTOCOL;
+    }
     /**
      * The most players the mod lets a session hold, the host among them: the ceiling of the host's choice
      * (partySize). Everything else goes by the list of players (Main.peers()) or by partySize. A slot is a byte,
@@ -127,6 +142,8 @@ final class Session {
         final boolean returning;
         String figure;
         boolean ready;
+        /** Their mods as their HELLO said: checked again at Start, in case the host's changed meanwhile. */
+        java.util.List<Mods.Entry> mods;
 
         Guest(Link link, String id, String name, String knownAs, boolean returning, String figure) {
             this.link = link;
@@ -178,6 +195,12 @@ final class Session {
     private volatile String connectFailure;
     /** The last refusal, for the test helper (it does not try again after one). */
     String refusedBecause;
+    /** Joiner: the host's mods that change the game, as its Link.MODS said (null until it does). */
+    private java.util.List<Mods.Entry> hostMods;
+    /** Joiner: refused, and the host's mods are not this game's: the menu shows the Mods page once. */
+    private boolean modsRefused;
+    // Host's waiting room: the mods the saved run was last played with (null: unknown, or a new run).
+    private java.util.List<Mods.Entry> roomRunMods;
     private String endReason;
     /** Joiner: what the host is called, from its welcome. */
     private String hostName;
@@ -464,6 +487,7 @@ final class Session {
             main.tell("Not now: wait until the game or the menu is up");
             return;
         }
+        if (modsWait()) return;
         boolean wasJoined = joined();
         endSession(state == State.HOSTING ? "The host is starting a new run" : state == State.IN_ROOM ? "You left the waiting room" : "You left the co-op run");
         startGame(CoopSave.RUN_SLOT, fresh ? "STARTING A NEW CO-OP RUN" : "STARTING THE CO-OP RUN");
@@ -496,9 +520,11 @@ final class Session {
             main.tell("Not now: wait until the game or the menu is up");
             return;
         }
+        if (modsWait()) return;
         if (state == State.HOSTING || state == State.ROOM) endSession("The host is going to join another run");
         refusedBecause = null;
         connectFailure = null;
+        forgetHostMods();
         state = State.CONNECTING;
         connectClock = 0f;
         if (named != null) {
@@ -522,9 +548,11 @@ final class Session {
             main.tell("Not now: wait until the game or the menu is up, then accept the invite again");
             return;
         }
+        if (modsWait()) return;
         if (state == State.HOSTING || state == State.ROOM) endSession("The host is going to join another run");
         refusedBecause = null;
         connectFailure = null;
+        forgetHostMods();
         state = State.CONNECTING;
         connectClock = 0f;
         main.joinSteamLobby(lobby, friend);
@@ -541,9 +569,11 @@ final class Session {
             main.tell("Not now: wait until the game or the menu is up");
             return;
         }
+        if (modsWait()) return;
         if (state == State.HOSTING || state == State.ROOM) endSession("The host is going to join another run");
         refusedBecause = null;
         connectFailure = null;
+        forgetHostMods();
         state = State.CONNECTING;
         connectClock = 0f;
         main.joinOpenSteamLobby(lobby, owner, name);
@@ -624,6 +654,7 @@ final class Session {
         if (game == null || game.getSaveSlot() != CoopSave.RUN_SLOT) return;
         state = State.HOSTING;
         adoptRunGame(game);
+        keepRunMods();
         if (run != null && !newMembers.isEmpty()) {
             for (java.util.Map.Entry<String, String> member : newMembers.entrySet()) {
                 if (!run.member(member.getKey())) run.members.put(member.getKey(), member.getValue());
@@ -692,7 +723,7 @@ final class Session {
             try {
                 ByteArrayOutputStream bytes = new ByteArrayOutputStream();
                 DataOutputStream out = new DataOutputStream(bytes);
-                out.writeInt(PROTOCOL);
+                out.writeInt(protocol());
                 out.writeUTF(Identity.id());
                 out.writeUTF(Identity.name());
                 out.writeUTF(Identity.alias());
@@ -701,6 +732,10 @@ final class Session {
                 if (!Dev.has("oldhello")) {
                     out.writeByte(1);
                     out.writeUTF(Main.myFigure());
+                    // From protocol 6: this game's mods that change the game (Mods). Test option modsgarbage: a broken list.
+                    java.util.List<Mods.Entry> mine = Mods.counted();
+                    out.writeUTF(Dev.has("modsgarbage") ? Mods.garbage() : Mods.text(mine));
+                    Main.log("asking to join with these mods: " + Mods.describe(mine) + (Dev.has("modsgarbage") ? " (test: a broken list is sent instead)" : ""));
                 }
                 link.send(Link.HELLO, bytes.toByteArray());
             } catch (IOException impossible) {
@@ -738,7 +773,7 @@ final class Session {
 
     private void answer(Link link, byte[] hello) {
         int protocol = -1;
-        String id = null, name = "", alias = "", figure = Figure.DEFAULT;
+        String id = null, name = "", alias = "", figure = Figure.DEFAULT, modsText = null;
         boolean roomAware = false;
         try {
             DataInputStream in = new DataInputStream(new ByteArrayInputStream(hello));
@@ -750,6 +785,8 @@ final class Session {
                 roomAware = (in.readByte() & 1) != 0;
                 figure = in.readUTF();
             }
+            // From protocol 6: the joiner's mods (checked below, as text, by Mods.parse).
+            if (in.available() > 0) modsText = in.readUTF();
         } catch (IOException unreadable) {
             // refused below (a hello cut short after its first four parts is from an older game: no room)
         }
@@ -760,9 +797,13 @@ final class Session {
         Game game = Game.instance;
         boolean returning = false;
         String knownAs = null;
-        if (protocol != PROTOCOL) refusal = "The host has a different version of the multiplayer mod";
+        if (protocol != protocol()) refusal = "The host has a different version of the multiplayer mod";
         else if (!Identity.valid(id)) refusal = "Your game did not say who you are";
         else if (vouched != null && Identity.isSteam(id) && !id.equals(vouched)) refusal = "Your game said it was another Steam player";
+        // The same version of this mod: the host's mods go first, whatever the answer, so a joiner refused for its
+        // mods can show what the host has. Then the joiner's are checked against them (Mods).
+        if (protocol == protocol()) sendMods(link);
+        if (refusal == null) refusal = modsRefusal(modsText, who);
         if (refusal == null && state == State.ROOM) {
             intoRoom(link, id, name, alias, roomAware, figure, who);
             return;
@@ -843,8 +884,10 @@ final class Session {
             main.tell(state == State.IN_ROOM ? "Leave this waiting room first" : "Not now: leave the co-op run first");
             return;
         }
+        if (modsWait()) return;
         roomFresh = fresh && CoopSave.runSaved();
         roomRun = !roomFresh && CoopSave.runSaved() ? CoopSave.Run.load() : null;
+        roomRunMods = roomRun != null ? CoopSave.runMods() : null;
         guests.clear();
         roomDirty = false;
         removed.clear();
@@ -853,6 +896,8 @@ final class Session {
         main.listen();
         state = State.ROOM;
         Main.log("waiting room open: " + roomRunText() + (roomRun != null ? "; players in the run: " + roomRun.members : ""));
+        java.util.List<String> changed = runModsChanged();
+        if (changed != null) Main.log("waiting room: this run was played with other mods: " + changed);
         main.tell("Your waiting room is open");
     }
 
@@ -883,6 +928,7 @@ final class Session {
             return;
         }
         Guest guest = new Guest(link, id, name, knownAs, returning, shownAs(figure));
+        guest.mods = helloMods;
         if (again != null) {
             // The same player again (a second connection): the new one takes the old one's place in the list.
             again.link.close();
@@ -1038,13 +1084,26 @@ final class Session {
             main.tell(waiting + (waiting.contains(" and ") ? " are" : " is") + " not ready yet");
             return;
         }
+        if (modsWait()) return;
         java.util.List<Guest> coming = new java.util.ArrayList<Guest>();
+        java.util.List<Mods.Entry> hostMods = Mods.counted();
         for (Guest guest : guests) {
-            if (guest.link.open()) coming.add(guest);
+            if (!guest.link.open()) continue;
+            String modsNow = guest.mods == null ? null : Mods.refusal(hostMods, guest.mods);
+            if (modsNow != null) {
+                // The host's mods changed while they waited (the game's own Mods menu): they are told what it has now.
+                Main.log("refused " + guest.shown() + " at the start: the host's mods changed: " + modsNow);
+                sendMods(guest.link);
+                send(guest.link, Link.REFUSE, modsNow);
+                guest.link.finish(1000);
+                continue;
+            }
+            coming.add(guest);
         }
         guests.clear();
         CoopSave.Run records = roomRun;
         roomRun = null;
+        roomRunMods = null;
         boolean fresh = roomFresh;
         // What each guest is welcomed with is read now, before a new run moves the saved one aside.
         java.util.Map<Guest, byte[]> characters = new java.util.HashMap<Guest, byte[]>();
@@ -1153,10 +1212,13 @@ final class Session {
 
     private void inRoomFrame() {
         for (Link.Message message = asking.poll(); message != null; message = asking.poll()) {
-            if (message.type == Link.ROOM) {
+            if (message.type == Link.MODS) {
+                hostModsSaid(message.body);
+            } else if (message.type == Link.ROOM) {
                 roomSaid(message.body);
             } else if (message.type == Link.REFUSE) {
                 refusedBecause = readText(message.body);
+                refusedForMods();
                 Main.log("out of the waiting room: " + refusedBecause);
                 main.tell(refusedBecause);
                 asking.close();
@@ -1223,8 +1285,13 @@ final class Session {
     private void askFrame() {
         askClock += Gdx.graphics.getDeltaTime();
         for (Link.Message message = asking.poll(); message != null; message = asking.poll()) {
+            if (message.type == Link.MODS) {
+                hostModsSaid(message.body);
+                continue;
+            }
             if (message.type == Link.REFUSE) {
                 refusedBecause = readText(message.body);
+                refusedForMods();
                 main.tell("The host said no: " + refusedBecause);
                 asking.close();
                 asking = null;
@@ -1470,6 +1537,7 @@ final class Session {
             for (Guest guest : guests) guest.link.finish(1000);
             guests.clear();
             roomRun = null;
+            roomRunMods = null;
             removed.clear();
         }
         roomRows = new java.util.ArrayList<RoomRow>();
@@ -1523,6 +1591,117 @@ final class Session {
             }
         }
         if (was == State.JOINED || was == State.STARTING_JOIN) CoopSave.wipeScratch("the game is closing");
+    }
+
+
+    // The mod check (Mods)
+
+    /** True, after telling the player, when a mod switch waits for Delver to restart: no hosting or joining till then. */
+    private boolean modsWait() {
+        String wait = Mods.restartText();
+        if (wait == null) return false;
+        main.tell(wait);
+        return true;
+    }
+
+    private void forgetHostMods() {
+        hostMods = null;
+        modsRefused = false;
+    }
+
+    /** Host: its mods that change the game, to a game asking to join, before the answer (Link.MODS). */
+    private void sendMods(Link link) {
+        String text = Dev.has("modsgarbage") ? Mods.garbage() : Mods.text(Mods.counted());
+        link.send(Link.MODS, text.getBytes(Characters.UTF8));
+    }
+
+    /** Host: the mods of the last joiner checked by modsRefusal (null if its list did not read). */
+    private java.util.List<Mods.Entry> helloMods;
+
+    /** Host: why a joiner with this list of mods (text from its HELLO, or null) is refused, or null when it may join. */
+    private String modsRefusal(String text, String who) {
+        helloMods = null;
+        if (text == null) return "Your game did not send its list of mods";
+        java.util.List<Mods.Entry> theirs;
+        try {
+            theirs = Mods.parse(text);
+        } catch (IOException unreadable) {
+            Main.log("the list of mods from " + who + " does not read: " + unreadable.getMessage());
+            return "Your game's list of mods could not be read";
+        } catch (RuntimeException unreadable) {
+            Main.log("the list of mods from " + who + " does not read: " + unreadable);
+            return "Your game's list of mods could not be read";
+        }
+        helloMods = theirs;
+        if (Mods.restartText() != null) return "The host switched mods and must restart Delver first";
+        String refusal = Mods.refusal(Mods.counted(), theirs);
+        Main.log("mods of " + who + ": " + Mods.describe(theirs) + (refusal == null ? ": the same as the host's" : ": NOT the host's"));
+        return refusal;
+    }
+
+    /** Joiner: the host's mods arrived (Link.MODS), before its answer. A list that does not read is left out. */
+    private void hostModsSaid(byte[] body) {
+        try {
+            if (body.length > Mods.TEXT_LONGEST * 3) throw new IOException(body.length + " bytes");
+            hostMods = Mods.parse(new String(body, Characters.UTF8));
+            java.util.List<Mods.Entry> mine = Mods.counted();
+            Main.log("the host's mods: " + Mods.describe(hostMods) + (Mods.same(hostMods, mine) ? ": the same as this game's" : ": NOT this game's (" + Mods.describe(mine) + ")"));
+        } catch (IOException unreadable) {
+            hostMods = null;
+            Main.log("the host's list of mods does not read (" + unreadable.getMessage() + "); left out");
+        } catch (RuntimeException unreadable) {
+            hostMods = null;
+            Main.log("the host's list of mods does not read (" + unreadable + "); left out");
+        }
+    }
+
+    /** Joiner: refused; if the host's mods are not this game's, the menu is to show them. */
+    private void refusedForMods() {
+        if (hostMods == null || Mods.same(hostMods, Mods.counted())) return;
+        modsRefused = true;
+        Main.log("refused, and the host's mods are not this game's: the Mods page shows what to do");
+    }
+
+    /** Menu: once after a refusal for mods, true (and then false until the next one). */
+    boolean takeModsRefused() {
+        boolean was = modsRefused;
+        modsRefused = false;
+        return was;
+    }
+
+    /** Joiner: the host's mods from its last answer, or null. */
+    java.util.List<Mods.Entry> hostMods() {
+        return hostMods;
+    }
+
+
+    /** Whether the player may switch mods now: null if so, else why not. Only from the main menu, before any session. */
+    String whyNoModSwitch() {
+        if (Main.playing() != null) return "Switch mods on the main menu, not in a game";
+        if (state == State.ROOM && !guests.isEmpty()) return "Players are in your room: remove them or close the room first";
+        if (state != State.IDLE && state != State.ROOM) return "Leave the co-op run or the room first";
+        return null;
+    }
+
+    /**
+     * Host's room, for a saved run: what changed in the mods since it was last played (a line a mod), or null
+     * when nothing did or it is not known (a new run, a run saved before 0.5.0).
+     */
+    java.util.List<String> runModsChanged() {
+        if (state != State.ROOM || roomRunMods == null) return null;
+        java.util.List<Mods.Entry> now = Mods.counted();
+        if (Mods.same(roomRunMods, now)) return null;
+        return Mods.changes(roomRunMods, now);
+    }
+
+    /** Host, as the run starts: says if the run was played with other mods, then keeps the mods it is played with now. */
+    private void keepRunMods() {
+        java.util.List<Mods.Entry> before = CoopSave.runMods(), now = Mods.counted();
+        if (before != null && !Mods.same(before, now)) {
+            Main.log("this run was played with other mods: " + Mods.changes(before, now) + "; it is played with " + Mods.describe(now) + " from now on");
+            main.tell("Note: this run was played with other mods");
+        }
+        CoopSave.keepRunMods(now);
     }
 
     // Helpers
