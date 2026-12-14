@@ -5,15 +5,19 @@ For each upload, add a heading here and write the change notes for Steam in `wor
 
 ## 0.4.0 (not released yet)
 
-Up to four players in a run. Everyone needs this version: a game on 0.3.x and a game on 0.4 refuse each other
+Up to eight players in a run, as many as the host chooses (four until it chooses). Everyone needs this version: a game on 0.3.x and a game on 0.4 refuse each other
 (protocol 5).
 
-- One host and up to three players who join. Every player sees every other: figure, name tag, attacks,
+- One host and up to seven players who join. The host chooses how many players the run takes, from two to
+  eight: "Fewer" and "More" on the waiting room's page, and on the Multiplayer page of the pause menu while
+  hosting the run; never fewer than are already in. The choice is kept for the next session
+  (`players` in `multiplayer-settings.txt`, four until changed). Every game in the room shows the host's
+  number ("3 of 5 players") and how many places are free. Every player sees every other: figure, name tag, attacks,
   knock-downs and what they have in flight. One player leaving changes nothing for the rest; the host leaving
   still ends the session for all.
 - The waiting room has a row for each player, with Ready for each and a Remove button for each on the host's
   page. Start needs everyone ready and brings everyone into the run together. The room and the run are full
-  at four.
+  at the host's number: a player beyond it is told "The party is full", and the Steam lobby is marked full.
 - Monsters go for the nearest player they could notice who is standing. Their hits, knockback, pushes and
   status effects reach the right player's game, and so does a teleport trap.
 - Every joiner sees and fights the host's monsters. A kill and its experience go to the player who hurt the
@@ -31,11 +35,17 @@ Up to four players in a run. Everyone needs this version: a game on 0.3.x and a 
   floor.
 - An item given to a player who left before their game had it goes back on the floor.
 - The menu's page shrinks to fit when it is taller than the window.
-- For testers: `tools/run-party.sh` starts a host and any number of joiners, each its own player.
+- For testers: `tools/run-party.sh` starts a host and up to seven joiners, each its own player with an
+  invented name (Ava, Ben, Cy, Dee, Eve, Fay, Gus, Hal) and a window of its own. `party=N` sets the host's
+  party size for a test game; CoopTest's "wait for N other players" option is now `others=N`. With `arena`,
+  each joiner stands on a tile of its own; `spot=` works in the wilderness a first run begins in. The test
+  line every two seconds says the frame rate.
 
-Tested with two, three and four games on one PC, by address. Nothing over Steam was run with more than one
-joiner: the lobby's "full" mark, who the host lets connect and invites with several players are changed by
-reading the code only.
+Tested with two, three and four games on one PC, by address; the party size with up to eight games: the
+control in the host's and a guest's room, sizes two and three refusing the next player in the room and in the
+run, six and eight games through the room into the camp (each seeing every other, at 60 frames a second).
+Nothing over Steam was run with more than one joiner: the lobby's "full" mark, who the host lets connect and
+invites with several players are changed by reading the code only.
 
 ## 0.3.5 (2026-12-13)
 

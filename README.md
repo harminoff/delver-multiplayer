@@ -102,16 +102,24 @@ Steam Workshop (see [Getting it](#getting-it-steam-workshop)); what changed in e
 
 ## More than two players
 
-Version 0.4.0, built on 2026-12-13 and not released yet, takes a run from two players to up to four: one
-host and up to three who join. The rest of this file still describes play between two ("the other player",
+Version 0.4.0, built on 2026-12-13 and not released yet, takes a run from two players to as many as the
+host chooses, from two to eight (four until it chooses): one host and up to seven who join. The rest of this file still describes play between two ("the other player",
 "the joiner"); read it as "each other player" and "each joiner". What is different with more than two:
 
 - The host stays in the middle. Each joiner is connected only to the host; what one joiner's game says about
   its own player (where it is, what it shot, that it is down, that it is at the stairs) goes to the host,
   which passes it on to the other joiners. Every player has a number: the host is 0, joiners get 1, 2, 3
   from the host. The host tells every game who is in the session by name and figure only.
-- The number of players is one constant, `Session.MAX_PLAYERS` (4). Nothing else in the code assumes a
-  number. The wire protocol is 5: a 0.3.x game and a 0.4 game refuse each other.
+- **How many players.** The host sets it in its waiting room: a line "2 of 4 players" with **Fewer** and
+  **More** buttons. The same line, with the buttons, is on the Multiplayer page of the pause menu while the
+  host plays the run, so it can be changed during a run too. It never goes below the players already in, nor
+  outside two to eight, and takes effect at once: who is let in, the free places every game in the room
+  shows, and the Steam lobby's full mark. It is kept in the host's settings (`players`) for the next session.
+  A player beyond it is told "The party is full (N players)", in the room and in the run alike. Every guest's
+  room page shows the host's number, which the host sends at the end of its room message.
+- In the code: the ceiling is one constant, `Session.MAX_PLAYERS` (8), and `Session.partySize()` is the one
+  answer to how many players a host's room and run take (the setting, or the test option `party=N`). Nothing
+  else assumes a number. The wire protocol is 5: a 0.3.x game and a 0.4 game refuse each other.
 - The rules for more than two (who a monster goes for, stairs, revive, gold, joining and leaving) are in
   [RULES.md](RULES.md).
 - In the code: `Peer` is one other player as this game knows them, `Main` keeps the list (`main.peers()`),
@@ -119,11 +127,15 @@ host and up to three who join. The rest of this file still describes play betwee
   at the top of `Feature.java`; which messages the host passes on is in `Link.relayed`.
 - Testing: `tools/run-party.sh [--fresh | --fresh-coop] "<host options>" "<join 1 options>" ["<join 2
   options>" ...] [port]` starts a host and one joiner for each further option string, each with its own
-  identity, settings file and log (`test/join.log`, `test/join2.log`, `test/join3.log`). A new player can
-  only join at the camp, so a test that goes below it first runs a short party at the camp with
+  identity, settings file, scratch slot (21 to 27) and log (`test/join.log`, `test/join2.log`, ...), up to
+  seven joiners each in a window of its own, named Ava (the host), Ben, Cy, Dee, Eve, Fay, Gus and Hal unless
+  its options say `name=`. A new player can only join at the camp, so a test that goes below it first runs a short party at the camp with
   `--fresh-coop` to make every joiner a member of the run, then the real test without it. New options:
-  `spot=DX:DY`, `pace=D`, `face=A`, `party=N`, `deep`, `revive=T@S` (whom to revive, by number),
-  `hazardfor=N`, `hop=T:DX:DY`, `loot=party`; each is described at the top of its test class.
+  `spot=DX:DY`, `pace=D`, `face=A`, `party=N` (the host's party size, over its setting), `others=N`
+  (CoopTest: wait for N other players), `deep`, `revive=T@S` (whom to revive, by number), `hazardfor=N`,
+  `hop=T:DX:DY`, `loot=party`; each is described at the top of its test class. With `arena` each joiner
+  stands on a tile of its own (player 1 two tiles along the run, as before; 2 three, 3 four, 4 one; 5 to 7
+  beside the run). The test line every two seconds ends with the game's frames a second.
 - Tested on 2026-12-13 with two, three and four games on one PC, by address, no exceptions in any log and
   the decoy saves unchanged: the two-game stairs and revive, fight, loot and fixtures tests as before; with
   three and four games, everyone seeing everyone at the camp, a fifth game refused as full, one joiner
@@ -131,6 +143,16 @@ host and up to three who join. The rest of this file still describes play betwee
   the host revived by the second joiner, a skeleton going for the third joiner and then the second when that one came nearer (its hits reaching each of them and nobody else, the second joiner's sword hits counting on the host), and the loot script (gold split four ways to the coin, every race
   with one winner, nothing doubled or lost over two floors).
 - Seen only in the separate tests of each part, before they were put together: a second joiner's kill and its experience, an archer and an explosion on a second joiner, doors, buttons and plates used by a second and third joiner, two revivers at once, an out player's view, and the run ending with all three down.
+- The party size, tested on 2026-12-13 on one PC by address, no exceptions and the decoy saves unchanged:
+  More and Fewer in the host's room, with the number and the free places following in a guest's room; Fewer
+  stopping at the players present; size two refusing a second joiner in the room and in a run, size three
+  (by `party=3`) refusing a fourth game; the size lowered to two and raised again from the pause menu while
+  hosting a run, with a joiner refused in between; six and then eight games brought through the room into the
+  camp, every game showing every other player by name on a tile of its own. Eight games ran at about 60 frames
+  a second each (six games: the same); the PC (a 14-core desktop, 32 GB) used about 30% of its processor in
+  all, against about 20% before the games started, peaking near 60% while the games loaded the level, and the
+  games together about 4 GB; no timeouts or dropped connections. The room's page with eight rows is shrunk to about 85% in a 1280 by 720
+  window and stays readable. Played further than the camp with more than four: nothing.
 - Not tested: anything over Steam with more than one joiner (the lobby's "full" mark, who the host lets
   connect, invites); warps and the way out with three or more; a gold split while someone is down or out;
   two PCs, as before.
@@ -172,7 +194,8 @@ host and up to three who join. The rest of this file still describes play betwee
   But a hostile or broken partner can still make your game use a lot of memory or stop (a level that says
   it holds a huge list), and can cheat: their own character, and the items they drop into the host's
   level, are theirs to make up.
-- Two players in the released version (0.3.5); up to four in 0.4.0, and no more yet. Windows only (the setup line runs
+- Two players in the released version (0.3.5); in 0.4.0 as many as the host chooses, up to eight, but only
+  up to four have played past the camp (in tests), and nothing is tuned for the number. Windows only (the setup line runs
   the Java that comes with Delver on Windows), and both players need the mod. Everyone plays the game's one
   character; its unused classes (rogue, archer, wizard) are not offered.
 - Monsters, their numbers and the loot are as in single player: nothing is tuned for two players yet.
@@ -248,6 +271,9 @@ ticks **Ready**, or presses **Leave the room**. The host has:
 - **Start the run**: starts the run for both games at once (once the joiner is ready; alone, at any time).
 - **Invite a Steam friend**: your online Steam friends, six at a time, each with an Invite button. Steam
   shows them a message with a button to join; it is sent only when you press it.
+- **Fewer** and **More** (0.4.0) beside "N of M players": how many players the run takes, two to eight, never
+  fewer than are in the room. Every guest sees the number. It is remembered, and can be changed while
+  hosting the run from the pause menu's Multiplayer page.
 - **Remove** the player in the room: they are told, and cannot come back into this room.
 - **Close the room**: the player in it is told, and nothing is started.
 
@@ -280,8 +306,11 @@ joined sees the new one at once.
   `GOBLIN`, `GOBLIN WARRIOR` or `SKELETON`); F7 changes it.
 - `nametags`: `on` (the default) or `off`, whether the other player's name is shown over them.
 - `address`: the address last typed into the menu to join.
+- `public`: whether the host's run is public on Steam (`on`) or for friends only (`off`, the first time).
+- `players` (0.4.0): how many players the host's room and run take, the host among them: 2 to 8, 4 when
+  missing; a value outside that is held to it.
 
-All three are set from the Multiplayer menu; the file need not be edited by hand.
+All are set from the Multiplayer menu; the file need not be edited by hand.
 
 A key the mod does not know is kept as it is. A game that names its identity file (`DELVERMP_ID_FILE`, as
 the test joiner does) keeps its settings in a file named after it: `multiplayer-id-join.txt` goes with

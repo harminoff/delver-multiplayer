@@ -11,10 +11,11 @@ Read the README section you need before changing that part; do not re-research w
 - **Released: 0.3.5**, on the Steam Workshop as item **3855135530**, which is **public** (the owner asked
   for that on 2026-12-13). 0.3.5 was uploaded from commit `f0803a7`. The GitHub remote `origin` is private;
   this file is on `master` (before 2026-12-13 it lived only on a local `claude-md` branch, now behind).
-- **Built, not released: 0.4.0, up to four players** (2026-12-13), on branch `claude/sad-wu-b8bea3` and
-  not yet on `master`. Protocol 5: a 0.3.x game and a 0.4 game refuse each other. The plan it was built
-  from is `PLAN-more-players.md`; README "More than two players" says what was tested (two, three and four
-  games on one PC, by address) and what was not (anything over Steam with more than one joiner). Before a
+- **Built, not released: 0.4.0, up to eight players, as many as the host chooses (four until it does)**
+  (2026-12-13), on branch `claude/sad-wu-b8bea3` and not yet on `master`. Protocol 5: a 0.3.x game and a
+  0.4 game refuse each other. The plan it was built from is `PLAN-more-players.md`; README "More than two
+  players" says what was tested (two to four games on one PC by address, the party size with up to eight)
+  and what was not (anything over Steam with more than one joiner). Before a
   release: retake the Workshop pictures of the waiting room and update `workshop\` text.
 - The released wire protocol is `Session.PROTOCOL = 4`, unchanged since 0.3.0: 0.3.0 to 0.3.5 play together, and an
   older build ignores message types it does not know. New fields go at the end of a message, which older
@@ -44,7 +45,8 @@ Read the README section you need before changing that part; do not re-research w
 4. Downed rough edges (a down player's screen shows 1 health, no pause menu while down, an out player still
    hears from where they fell and holds a plate down).
 5. Partner visuals (the partner is a monster figure, whatever they carry).
-6. More than two players: built for up to four as 0.4.0 (above); not released, not played by people.
+6. More than two players: built as 0.4.0, up to eight at the host's choice (above); not released, not played
+   by people.
 7. Removing the F keys.
 
 Possible follow-ups to public games, not asked for yet: a block list, paging on the public list, chat.
@@ -124,7 +126,7 @@ It runs on the game's bundled Java 8, so the mod is compiled with `--release 8`.
   `Fight` and `Ailments`), `Flight`, `Loot`, `Fixtures`, `Echoes`, `PartyStairs`, `Downed`, `Backs`, and in
   `Main` the other player's `Figure` and `NameTag`. A new piece of shared play is a new `Feature` on that
   list with message types from a range of its own (`Link`).
-- `Steam` holds the lobby (room for eight, marked full by its data; `open` and `stage` for public games),
+- `Steam` holds the lobby (room for twice the ceiling, sixteen, marked full by its data at the host's party size; `open` and `stage` for public games),
   the friends and public lists, invites and who is let in: a friend in the lobby, or any member when the
   host chose Public.
 - `SafeLoad` is the gate on every class named in what the other game sends (rule 10).
@@ -135,8 +137,9 @@ It runs on the game's bundled Java 8, so the mod is compiled with `--release 8`.
   them.
 - From 0.4.0 there is no single "other player": `Main` keeps a list of `Peer`s (`main.peers()`), each
   with a slot number (host 0). Every joiner talks only to the host, which passes on what a joiner's game
-  says about its own player (`Link.relayed`, `Link.FROM`/`TO`). `Session.MAX_PLAYERS` is the only place the
-  number of players lives. A `Feature` is told who sent a message and who joined or left; keep per-player
+  says about its own player (`Link.relayed`, `Link.FROM`/`TO`). `Session.MAX_PLAYERS` (8) is the ceiling the
+  mod allows; `Session.partySize()` is the one answer to how many players a host's room and run take (the
+  host's `players` setting, default 4; the test option `party=N` wins over it). A `Feature` is told who sent a message and who joined or left; keep per-player
   state in a map keyed by the `Peer` and clear it in `left(peer)`.
 
 The README's "How the code is laid out" has the table of features and the reasoning; "Found along the way"
@@ -204,7 +207,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/upload-workshop.ps1 -C
 
 - **A two-PC test with a friend** of Steam joining, invites and public games. Everything about Steam beyond
   the lobby and the lists is unproven until then.
-- **More players and other ways to play.** Up to four is built (0.4.0). No ceiling is decided. A large
+- **More players and other ways to play.** Up to eight is built (0.4.0), as many as the host chooses. A large
   game or players against each other would need what 0.4.0 leaves alone: friendly fire, a host that need
   not be a player, and sending each game only what is near it (today every game is sent everything).
 - **Classes** (the game has unused Rogue, Archer and Wizard definitions) as a step after figure choice.
@@ -220,8 +223,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/upload-workshop.ps1 -C
 - With a saved co-op run the host's button reads "Continue the co-op run", not "Host a co-op run": use
   `--fresh-coop` when a menu test presses Host.
 - The test copy keeps its settings between runs (`test\game\multiplayer-settings.txt` and
-  `multiplayer-settings-join.txt`): a ticked Public, a figure or the last address carries into the next
-  run and into pictures. Reset what a test changed.
+  `multiplayer-settings-join.txt`): a ticked Public, a party size (`players`, which More and Fewer write), a
+  figure or the last address carries into the next run and into pictures. Reset what a test changed.
+- A new co-op run begins in the wilderness, whose ground is a model over the level's tiles: `spot=` there
+  finds no open tile and stands the player at the host's height. Before 2026-12-13 it left every test joiner
+  on the host's tile. `run-party.sh` names its games Ava, Ben, Cy... (kept in their identity files).
 - A loop that reads `guest.link` after a call that may end the guest crashed the host once; check for the
   guest being gone after anything that can remove it.
 - The game's font draws `<` and `>` as icons. The game's skin has no text field style; `Menu` builds one.
