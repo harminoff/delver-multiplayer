@@ -1,7 +1,7 @@
 # Delver Multiplayer
 
-A code mod that adds two-player co-op to **Delver 1.08** (Java 8, libGDX, Steam app 249630): two people in
-the same dungeon, in the same run. This file is the orientation for a new session. The depth is in
+A code mod that adds co-op to **Delver 1.08** (Java 8, libGDX, Steam app 249630): several people in the
+same dungeon, in the same run (two in the released 0.3.5; up to eight, at the host's choice, in 0.4.0). This file is the orientation for a new session. The depth is in
 [README.md](README.md) (what is built, how the code is laid out, what was found along the way),
 [RULES.md](RULES.md) (how a co-op run plays, and which rules are decided) and [CHANGELOG.md](CHANGELOG.md).
 Read the README section you need before changing that part; do not re-research what it already records.
@@ -12,7 +12,8 @@ Read the README section you need before changing that part; do not re-research w
   for that on 2026-12-13). 0.3.5 was uploaded from commit `f0803a7`. The GitHub remote `origin` is private;
   this file is on `master` (before 2026-12-13 it lived only on a local `claude-md` branch, now behind).
 - **Built, not released: 0.4.0, up to eight players, as many as the host chooses (four until it does)**
-  (2026-12-13), on `master` and not on the Workshop (the owner said not yet). Protocol 5: a 0.3.x game and a
+  (2026-12-13), on `master` (pull request 10, merge commit `8e09e6b`) and not on the Workshop (the owner
+  said not yet on 2026-12-13: ask again before any upload). Protocol 5: a 0.3.x game and a
   0.4 game refuse each other. The plan it was built from is `PLAN-more-players.md`; README "More than two
   players" says what was tested (two to four games on one PC by address, the party size with up to eight)
   and what was not (anything over Steam with more than one joiner). Before a
@@ -31,9 +32,10 @@ Read the README section you need before changing that part; do not re-research w
   and a stranger joining a public run have not been played. One Steam account cannot be both players, so
   on this PC a Steam-on pair gets as far as the lobby, the friends list and the public list, and then the
   connection breaks. Say so plainly whenever it matters; do not claim Steam joining works end to end.
-- Current limits, in full: "What it does not do yet" in the README. The main ones: two players only;
-  Windows only; no classes; monsters and loot not tuned for two; the run lives on the host's PC and ends
-  for both when the host leaves; an item can exist twice after a host crash; a partner can still crash
+- Current limits, in full: "What it does not do yet" in the README. The main ones: up to eight players
+  (two in the released version); co-op only, no other way of playing yet; players cannot hurt each other;
+  the whole party is always in one level; Windows only; no classes; monsters and loot not tuned for the
+  number of players; the run lives on the host's PC and ends for all when the host leaves; an item can exist twice after a host crash; a partner can still crash
   your game (memory) or cheat with their own character and drops; public games have no block list or chat,
   and the list shows six runs with no paging.
 
@@ -41,13 +43,15 @@ Read the README section you need before changing that part; do not re-research w
 
 1. The two-PC Steam test (needs a friend or a second account; the owner's call).
 2. Duplicated items after a host crash.
-3. Difficulty for two players.
+3. Difficulty for the number of players.
 4. Downed rough edges (a down player's screen shows 1 health, no pause menu while down, an out player still
    hears from where they fell and holds a plate down).
 5. Partner visuals (the partner is a monster figure, whatever they carry).
-6. More than two players: built as 0.4.0, up to eight at the host's choice (above); not released, not played
-   by people.
+6. More than two players: built as 0.4.0, up to eight at the host's choice (above); merged, not released,
+   not played by people. Releasing it needs the Workshop text and the waiting-room pictures redone.
 7. Removing the F keys.
+8. Game modes and more host settings: reviewed on 2026-12-13, nothing built, nothing chosen (see "Open
+   questions").
 
 Possible follow-ups to public games, not asked for yet: a block list, paging on the public list, chat.
 
@@ -118,13 +122,13 @@ It runs on the game's bundled Java 8, so the mod is compiled with `--release 8`.
   feature each frame. `Link` is a `SocketLink` (address and port, default 47800) or a `PacketLink` over a
   `Carrier`: `SteamCarrier` (Steam P2P) or `StandInCarrier` (tests). Each message is handled on its own:
   one that can't be read is dropped and logged, and 50 in a minute close the connection.
-- `Session` owns the run: who hosts, who may join, which save each game plays, the joiner's character, and
+- `Session` owns the run: who hosts, who may join, which save each game plays, each joiner's character, and
   the waiting room (states `ROOM` for the host, `IN_ROOM` for the joiner). `CoopSave`, `SaveGuard`,
   `Characters` and `Identity` are its helpers. The co-op run is save slot 20 on the host's PC, apart from
   the three single-player slots.
 - Everything else is a `Feature`, on the list in `Main`: `Menus` (first), `Monsters`, `Mirror` (with
   `Fight` and `Ailments`), `Flight`, `Loot`, `Fixtures`, `Echoes`, `PartyStairs`, `Downed`, `Backs`, and in
-  `Main` the other player's `Figure` and `NameTag`. A new piece of shared play is a new `Feature` on that
+  `Main` each other player's `Figure` and `NameTag` (kept in their `Peer`). A new piece of shared play is a new `Feature` on that
   list with message types from a range of its own (`Link`).
 - `Steam` holds the lobby (room for twice the ceiling, sixteen, marked full by its data at the host's party size; `open` and `stage` for public games),
   the friends and public lists, invites and who is let in: a friend in the lobby, or any member when the
@@ -207,12 +211,37 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/upload-workshop.ps1 -C
 
 - **A two-PC test with a friend** of Steam joining, invites and public games. Everything about Steam beyond
   the lobby and the lists is unproven until then.
-- **More players and other ways to play.** Up to eight is built (0.4.0), as many as the host chooses. A large
-  game or players against each other would need what 0.4.0 leaves alone: friendly fire, a host that need
-  not be a player, and sending each game only what is near it (today every game is sent everything).
+- **Game modes and host settings.** The owner asked on 2026-12-13 what would be possible (a free for all,
+  the first X to the stairs going on, play until X players are eliminated) and was given a list; nothing
+  was chosen. What the review found, from reading the code:
+  - Ready to build on: the waiting room already carries the host's choices to every guest and remembers
+    them (party size, Public); the host alone decides when the party takes the stairs (`PartyStairs`, from
+    every player's READY); "out" exists (`Downed`: hidden from the others, the view follows someone still
+    playing); kills, experience and gold are per player on the host; the host decides every pickup and
+    gold split (`Loot`).
+  - Missing: players cannot hurt each other (a player is drawn in the other games as a non-solid sprite
+    that weapons pass through, and `RemotePlayer.hit` drops a hit from a player), so any fighting between
+    players means building hit detection, the message to the victim's game, and who checks it. The game
+    holds one level at a time and every joiner plays in a copy of the host's, so a player who "does not
+    make it" cannot stay on the old floor: they can only be out and watching. The host is always a player.
+    Each game is trusted about its own character and hits, which is weak for competing with strangers.
+  - The options given, cheapest first: a race (first X to the stairs go on); last one standing against the
+    dungeon (no revives); a score run (winner by kills, gold or experience); elimination by floor; then,
+    all needing players to hurt each other: free for all, teams, and a battle royale (which also needs a
+    larger or custom level, sending each game only what is near it, and a host that need not play).
+  - Small host settings on top of what exists: the mode, how many go through the stairs, revive on or off
+    and its time, what happens to out players, gold split or finder keeps, joining after the camp.
+  - The advice given: the race first, with a scoreboard, since it needs no fighting between players and
+    builds the mode choice in the waiting room that later modes would use. To decide before building: what
+    "does not make it" means, and whether a mode's run is kept apart from the saved co-op run.
+- **More players than eight.** No ceiling is decided. Past eight the costs are sending every game everything
+  (a player's position goes to every other twenty times a second) and the room page's rows.
 - **Classes** (the game has unused Rogue, Archer and Wizard definitions) as a step after figure choice.
 - **Removing the F-keys** now that the menu exists. The tests still press them.
-- Old agent worktrees under `.claude\worktrees\`, the local `claude-md` branch, and image tooling outside
+- Old agent worktrees under `.claude\worktrees\` (the six `agent-*` ones from the 0.4.0 work each hold a
+  test copy of the game; local `master` is checked out in `kind-jennings-5089f7`, so it is brought level
+  there with `git merge --ff-only origin/master`), their branches, the pushed branch
+  `claude/sad-wu-b8bea3`, the local `claude-md` branch, and image tooling outside
   the repository can be cleaned up when the owner says so.
 
 ## Things that cost time once
