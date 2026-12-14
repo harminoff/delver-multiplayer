@@ -8,7 +8,7 @@ Read the README section you need before changing that part; do not re-research w
 
 ## Where it stands (2026-12-14)
 
-- **Released: 0.5.1** (2026-12-14, uploaded at 13:26 when the owner asked; 0.5.0 went up the same morning), on the Steam Workshop as item **3855135530**, which is **public** (the
+- **Released: 0.5.2** (2026-12-14, uploaded when the owner asked; 0.5.0 and 0.5.1 went up the same day), on the Steam Workshop as item **3855135530**, which is **public** (the
   owner asked for that on 2026-12-13). 0.3.5 was uploaded from commit `f0803a7`; 0.4.0 and 0.5.0 are the
   commits headed "Release 0.4.0" and "Release 0.5.0", and 0.5.1 is `accaceb` ("Release 0.5.1: ..."). The GitHub remote `origin` is private;
   this file is on `master` (before 2026-12-13 it lived only on a local `claude-md` branch, now behind).
@@ -57,6 +57,12 @@ Read the README section you need before changing that part; do not re-research w
   Still never played: an invite sent and accepted, a friend joining from the friends list, more than one
   joiner over Steam, the joiner's own log. One Steam account cannot be both players, so on this PC a
   Steam-on pair gets as far as the lobby and the lists, and then the connection breaks.
+- **0.5.2** (2026-12-14, the commit headed "Release 0.5.2"): the black and magenta screen. A
+  friend, and then the owner, saw the level behind the main menu and every level drawn flat black and
+  magenta with this mod on and Delver HD off. Cause: Delver HD's setup writes its screen filter into the
+  game's `options.txt`; without Delver HD the game draws through a magenta stand-in shader (its own
+  behaviour). `LostFilter` drops a filter whose files are missing, in memory only, at the start. The
+  mod's own launch line has now been used on the owner's real game (`multiplayer-setup-log.txt` is there).
 - Current limits, in full: "What it does not do yet" in the README. The main ones: up to eight players
   (two in the released version); co-op only, no other way of playing yet; players cannot hurt each other;
   the whole party is always in one level; Windows only; no classes; only monsters' health (and their
@@ -277,16 +283,6 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/upload-workshop.ps1 -C
   - The advice given: the race first, with a scoreboard, since it needs no fighting between players and
     builds the mode choice in the waiting room that later modes would use. To decide before building: what
     "does not make it" means, and whether a mode's run is kept apart from the saved co-op run.
-- **A black and magenta main menu on a friend's PC** (reported 2026-12-14, with a picture). A friend who
-  had this mod without Delver HD saw the level behind the main menu drawn as flat black and magenta; the
-  menu itself and the Multiplayer button were right. With Delver HD installed it was gone. Not reproduced
-  here: this mod alone draws the menu correctly on this PC, the mod makes no graphics calls of its own,
-  and no picture of the game or the mod is magenta. The likeliest reading, unproven: the game's own
-  shaders on that graphics card, which Delver HD replaces. To settle it the friend starts once with
-  Delver HD off, then once with every mod off and no launch line. Offered and declined for now: a line in
-  `multiplayer-log.txt` with the graphics card, driver and any shader that failed to build.
-- **The setup's own launch line on a real Steam install** has still not been run on this PC (Delver starts
-  by Delver HD's line here). `test-setup.ps1` covers it against a stand-in Steam library.
 - **More players than eight.** No ceiling is decided. Past eight the costs are sending every game everything
   (a player's position goes to every other twenty times a second) and the room page's rows.
 - **Classes** (the game has unused Rogue, Archer and Wizard definitions) as a step after figure choice.
@@ -340,6 +336,12 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/upload-workshop.ps1 -C
   own.
 - Steam shows a Workshop description of at most 8000 bytes, not counting `;;` lines; `description.txt` is at
   7978. Anything added there means trimming something else.
+- The test copy's `options.txt` has no post-processing; a player's real game usually has it on. A fault that
+  only shows with `enablePostProcessing` (the black and magenta screen, 0.5.2) was reproduced only after
+  copying the graphics lines of the real `options.txt` into `test\game\save\options.txt`. When a player
+  reports something drawn wrong, compare the options first.
+- The game never says a shader is missing: it hands back a stand-in that paints magenta. Check for the
+  shader's files (`ModManager.findFile`), not for a null.
 - Right after a visibility change, the Workshop page can show "hidden" to a signed-out visitor for a
   minute. Check again before concluding anything.
 - Test joiners that `arena` puts in a level can land on the same tile (joiners 2 and 3 did): a test that

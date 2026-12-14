@@ -17,7 +17,7 @@ ever, and there are as many as ever. A host playing the run alone meets them as 
 
 An early test release: Windows only, and EVERY player needs this mod, on the same version. 0.5 does not
 play with 0.4 or older: if a friend cannot join, check that Steam has updated the mod for both of you.
-0.5.1 plays with 0.5.0, but most of its fixes need 0.5.1 in every game.
+0.5.0, 0.5.1 and 0.5.2 play together, but most of 0.5.1's fixes need 0.5.1 or newer in every game.
 
 SETTING IT UP (every player)
 
@@ -33,6 +33,10 @@ SETTING IT UP (every player)
    launch line, you need nothing more: it puts in the same code mod loader, and the two mods run side by
    side. (Steam takes one launch line. If you later unsubscribe from the mod whose line you use, put the
    other mod's line in its place, or Delver will not start from Steam.)
+
+   If you used Delver HD and then switched it off, its screen filter is still named in the game's options.
+   This mod then draws the game without a filter (without it the game paints everything black and
+   magenta); choose another in Options > Graphics if you like.
 
 Each time you start Delver from Steam, the setup checks in a moment that the game can run code mods (and
 puts that right after a Delver update), then starts the game. What it did last is in

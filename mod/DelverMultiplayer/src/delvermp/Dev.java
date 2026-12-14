@@ -54,6 +54,8 @@ import com.interrupt.dungeoneer.tiles.Tile;
  *   quit=N      close the game N seconds after it starts
  *   small       a 640 by 360 window, so several test games fit on one screen
  *   size=W:H    a window of that size instead (for a picture of the screen worth keeping)
+ *   keepfilter  leave a screen filter in the options that no mod provides (LostFilter), to see the black and
+ *               magenta picture the game then draws (0.5.1 and before)
  *   at=X:Y      where on the screen to put the window
  *   figure=NAME this player's figure (one of Figure.NAMES, an underscore for a space: GOBLIN_WARRIOR), set at
  *               start through the same setter a menu would use, so it is kept in this game's settings file

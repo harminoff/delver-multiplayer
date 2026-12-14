@@ -5,7 +5,7 @@ same dungeon (see [More than two players](#more-than-two-players)). The host's g
 see, fight, pick up and use. The first co-op rules (stairs, downed and revive, shared loot and experience)
 are in. Most of it has been tested with games on one PC; one game has been played between two PCs, over Steam, with two
 players (0.5.0).
-The rules it is being built towards are in [RULES.md](RULES.md). The current release is **0.5.1**, for up to
+The rules it is being built towards are in [RULES.md](RULES.md). The current release is **0.5.2**, for up to
 eight players with a mod check (see [Mods](#mods)), on the Steam Workshop (see [Getting it](#getting-it-steam-workshop)); what changed in each version is in
 [CHANGELOG.md](CHANGELOG.md).
 
@@ -640,6 +640,17 @@ not (they live outside it); a monster or frame they did not cover keeps the pain
 
 ## Found along the way
 
+- A black and magenta screen (0.5.2). The game's options name the filter the finished picture is drawn through
+  (`postProcessFilter`, used while `enablePostProcessing` is on). For a shader whose files it cannot find,
+  `ShaderManager.loadShader` returns a stand-in that paints magenta, so asking the game for a missing shader
+  never answers "none". Delver HD's setup writes `post_filter_HD` into `options.txt`; with Delver HD off or
+  gone, the whole picture (the level behind the main menu, and every level) goes through the stand-in. It is
+  the game's own behaviour and needs no mod of ours, but our players meet it. `LostFilter` looks once at the
+  start: if the filter's files are in no mod that is on, it sets the filter to none in memory, the way the
+  game's Options menu does for "Off" (`enablePostProcessing` stays on only for FXAA), and leaves `options.txt`
+  alone. Tested on the main menu with and without FXAA, in a connected pair, with Delver HD's shader files
+  present (left alone), and with plain options (silent). The test copy's options had no post-processing, so
+  no earlier test could show it.
 - Found after the first game between two PCs (0.5.1):
   - The camp's stairs down are opened by a `ButtonDecal` beside them that names the stairs' id, and
     `Stairs.onTrigger` changes level at once. A Use there lands on the button, never on the stairs, so the stairs

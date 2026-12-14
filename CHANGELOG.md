@@ -3,6 +3,23 @@
 The first `## ` heading is the version `tools\package-workshop.ps1` puts in the Workshop item's `version.txt`.
 For each upload, add a heading here and write the change notes for Steam in `workshop\changenotes.txt`.
 
+## 0.5.2 (2026-12-14)
+
+- No more black and magenta screen for a player who used Delver HD and then switched it off or unsubscribed.
+  Delver HD's setup writes its screen filter (post_filter_HD) into the game's options, and the name stays
+  there when Delver HD goes. The game makes a stand-in that paints magenta for a shader whose files it cannot
+  find, and draws the whole picture through it: the level behind the main menu and every level played came out
+  flat black and magenta. That is the game's own doing, with or without this mod, but it met two players of
+  this mod on the day 0.5.1 came out. Now, when the game starts, if the filter named in the options is in no
+  mod that is on, the game is drawn without a filter for that session (as the game's own "Off" in Options >
+  Graphics), and `multiplayer-log.txt` says so. The options file is not changed, so Delver HD's filter is back
+  when Delver HD is switched on again. Each game needs 0.5.2 for itself; it plays with 0.5.0 and 0.5.1
+  (protocol 6).
+- For testers: the option `keepfilter` leaves the options alone, to see the fault. The test copy's
+  `options.txt` has no post-processing, which is why no test had shown this: put `"enablePostProcessing":
+  true`, `"postProcessFilter": "post_filter_HD"` and `"fxaaEnabled"` into `test\game\save\options.txt` to
+  try it.
+
 ## 0.5.1 (2026-12-14)
 
 Fixes from the first game played between two PCs (over Steam, with a stranger from the public list), and what the
