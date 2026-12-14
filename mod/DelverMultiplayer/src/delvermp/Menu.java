@@ -762,13 +762,13 @@ final class Menu {
             if (picture != null) line.add(new Image(new TextureRegionDrawable(picture))).size(16f).padRight(4f);
             else line.add().size(16f).padRight(4f);
             int longest = removeNumber > 0 ? 10 : 18;
-            String shownName = name.length() > longest ? name.substring(0, longest - 1) + "..." : name;
+            String shownName = name.length() > longest ? name.substring(0, longest - 2) + "..." : name;
             Label who = label(shownName);
             if (figure == null) who.setColor(0.6f, 0.6f, 0.6f, 1f);
             line.add(who).align(8).expandX();
             Label word = label(note);
             word.setColor(lit ? new Color(0.5f, 0.9f, 0.4f, 1f) : new Color(0.6f, 0.6f, 0.6f, 1f));
-            line.add(word).align(16);
+            line.add(word).align(16).padLeft(2f);
             if (removeNumber > 0) {
                 TextButton remove = add(content, "Remove", new Runnable() {
                     @Override
@@ -810,6 +810,7 @@ final class Menu {
             content.row();
             Label run = label(session.roomRunText());
             run.setAlignment(1);
+            run.setWrap(true);   // "The saved co-op run, below the camp" is wider than the window
             run.setColor(0.7f, 0.7f, 0.7f, 1f);
             content.add(run).colspan(3).width(210f).padBottom(2f);
             content.row();
@@ -1122,7 +1123,7 @@ final class Menu {
             chooser.add(before);
             TextureRegion picture = Figure.picture(mine);
             if (picture != null) chooser.add(new Image(new TextureRegionDrawable(picture))).size(28f).padLeft(4f);
-            chooser.add(label(Figure.label(mine))).expandX().align(8).padLeft(4f);
+            chooser.add(label(Figure.label(mine))).expandX().align(8).padLeft(4f).padRight(4f);
             chooser.add(after);
             content.add(chooser).colspan(2).fillX().padTop(4f);
             content.row();
