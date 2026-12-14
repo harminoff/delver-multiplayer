@@ -3,7 +3,7 @@
 The first `## ` heading is the version `tools\package-workshop.ps1` puts in the Workshop item's `version.txt`.
 For each upload, add a heading here and write the change notes for Steam in `workshop\changenotes.txt`.
 
-## 0.5.2 (not released yet)
+## 0.5.2 (2026-12-14)
 
 - No more black and magenta screen for a player who used Delver HD and then switched it off or unsubscribed.
   Delver HD's setup writes its screen filter (post_filter_HD) into the game's options, and the name stays

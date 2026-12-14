@@ -8,7 +8,7 @@ Read the README section you need before changing that part; do not re-research w
 
 ## Where it stands (2026-12-14)
 
-- **Released: 0.5.1** (2026-12-14, uploaded at 13:26 when the owner asked; 0.5.0 went up the same morning), on the Steam Workshop as item **3855135530**, which is **public** (the
+- **Released: 0.5.2** (2026-12-14, uploaded when the owner asked; 0.5.0 and 0.5.1 went up the same day), on the Steam Workshop as item **3855135530**, which is **public** (the
   owner asked for that on 2026-12-13). 0.3.5 was uploaded from commit `f0803a7`; 0.4.0 and 0.5.0 are the
   commits headed "Release 0.4.0" and "Release 0.5.0", and 0.5.1 is `accaceb` ("Release 0.5.1: ..."). The GitHub remote `origin` is private;
   this file is on `master` (before 2026-12-13 it lived only on a local `claude-md` branch, now behind).
@@ -57,7 +57,7 @@ Read the README section you need before changing that part; do not re-research w
   Still never played: an invite sent and accepted, a friend joining from the friends list, more than one
   joiner over Steam, the joiner's own log. One Steam account cannot be both players, so on this PC a
   Steam-on pair gets as far as the lobby and the lists, and then the connection breaks.
-- **Built, not released: 0.5.2** (2026-12-14, on branch `menu-backdrop`): the black and magenta screen. A
+- **0.5.2** (2026-12-14, the commit headed "Release 0.5.2"): the black and magenta screen. A
   friend, and then the owner, saw the level behind the main menu and every level drawn flat black and
   magenta with this mod on and Delver HD off. Cause: Delver HD's setup writes its screen filter into the
   game's `options.txt`; without Delver HD the game draws through a magenta stand-in shader (its own
