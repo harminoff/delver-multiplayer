@@ -263,9 +263,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/upload-workshop.ps1 -C
 - **Removing the F-keys** now that the menu exists. The tests still press them.
 - Local `master` is checked out in the worktree `kind-jennings-5089f7`, so it is brought level there with
   `git merge --ff-only`. The 18 `agent-*` worktrees and their branches were removed on 2026-12-14 (all
-  merged into `master`). Still there, to clean up when the owner says so: the worktree and pushed branch
-  `claude/sad-wu-b8bea3`, the local `claude-md` branch, old local branches already merged, and image
-  tooling outside the repository.
+  merged into `master`), and so were the merged local branches `coop-lobby`, `joiner-effects`, `menus-run`,
+  `party-exit`, `safe-joining` and `claude/kind-jennings-5089f7`. Still there: `claude/sad-wu-b8bea3`
+  (checked out in another session's worktree), `claude-md` (checked out in the main folder, which another
+  session uses; its one commit is an old CLAUDE.md that `master` has replaced), those branches on GitHub,
+  and image tooling outside the repository.
 
 ## Things that cost time once
 
