@@ -28,6 +28,10 @@ final class Settings {
     static final String PUBLIC = "public";
     /** How many players the host's co-op run takes, the host among them (Session.partySize reads it). */
     static final String PLAYERS = "players";
+    /** Quick messages (QuickMessages): "on" (the default) or "off", which neither shows nor sends any. */
+    static final String QUICK = "quickmessages";
+    /** The letter that opens the quick message list (T unless the game uses that key; QuickMessages.key). */
+    static final String QUICK_KEY = "quickkey";
 
     private static Map<String, String> values;
 

@@ -1513,6 +1513,20 @@ final class Menu {
             buttonOrder.add(tags);
             content.add(tags).colspan(3).align(8).padTop(4f);
             content.row();
+            final CheckBox quick = new CheckBox(QuickMessages.menuLabel(), UiSkin.getSkin());
+            quick.setChecked(QuickMessages.on());
+            quick.addListener(new ClickListener() {
+                @Override
+                public void clicked(InputEvent event, float x, float y) {
+                    Settings.set(Settings.QUICK, quick.isChecked());
+                    Main.log("menu: quick messages " + (quick.isChecked() ? "on" : "off"));
+                }
+            });
+            quick.setName("Quick messages");
+            pressable.add(quick);
+            buttonOrder.add(quick);
+            content.add(quick).colspan(3).align(8).padTop(2f);
+            content.row();
         }
 
         private void figure(String chosen) {
