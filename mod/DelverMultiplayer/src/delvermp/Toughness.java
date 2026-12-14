@@ -23,8 +23,8 @@ import java.util.TreeMap;
  * count at that moment. Its experience is multiplied by the same factor, whoever kills it (Fight).
  *
  * Only the host's co-op game does this (the host's game runs the world), every frame it plays the run, whether
- * or not anyone has joined: alone, monsters are given x1, so a monster first seen while the host was alone
- * stays as the game made it. A single-player game, and a joiner's game, are never touched. It runs before the
+ * or not anyone has joined: alone, monsters are left as the game made them and unmarked, so a monster first seen
+ * while the host was alone gets its toughness when someone joins. A single-player game, and a joiner's game, are never touched. It runs before the
  * level or a new monster is sent to anyone, and Mirror asks for any monster that appears in the middle of a
  * frame before sending it, so every joiner's copy has the host's health and maximum health from the start.
  *
@@ -60,6 +60,12 @@ final class Toughness {
         this.main = main;
     }
 
+    /** The host's game is not playing a co-op run: nothing of the last one is kept. */
+    void idle() {
+        level = null;
+        watched.clear();
+    }
+
     // The one answer to "how tough now"
 
     /** The factor for this many players, the host among them: 1 alone, 1.5 for two, 2.5 for four, 4.5 for eight. */
@@ -76,7 +82,13 @@ final class Toughness {
 
     /** The factor a monster was given, in hundredths (150 for x1.5), or 0 if it has not been given one. */
     static int percent(Monster monster) {
-        return (monster.exp & MARK_MASK) == MARK ? monster.exp & FACTOR_MASK : 0;
+        if ((monster.exp & MARK_MASK) != MARK) return 0;
+        // Only a factor this game could have given: anything else is not a mark (and is never paid for).
+        int percent = monster.exp & FACTOR_MASK;
+        for (int players = 2; players <= Session.MAX_PLAYERS; players++) {
+            if (percent == Math.round(factor(players) * 100f)) return percent;
+        }
+        return 0;
     }
 
     /** The factor a monster was given (1 for one that has none). */
@@ -131,7 +143,7 @@ final class Toughness {
                 }
                 if (each != null) {
                     each.append(each.length() == 0 ? ": " : "; ").append(monster.name).append(' ').append(monster.hp).append(" of ").append(monster.maxHp)
-                            .append(" x").append(percent(monster) / 100f).append(had > 0 ? " (before)" : " (now)");
+                            .append(percent(monster) == 0 ? " (as the game made it)" : " x" + percent(monster) / 100f + (had > 0 ? " (before)" : " (now)"));
                 }
             }
         }
@@ -157,6 +169,8 @@ final class Toughness {
     boolean scale(Monster monster) {
         if (!main.hosting() || percent(monster) > 0 || monster.hp <= 0 || !monster.isActive) return false;
         int players = playersNow();
+        // Alone, a monster is left as the game made it and without a mark: it gets its toughness if someone joins.
+        if (players < 2) return false;
         float factor = factor(players);
         int percent = Math.round(factor * 100f);
         int hpWas = monster.hp, maxWas = monster.maxHp;

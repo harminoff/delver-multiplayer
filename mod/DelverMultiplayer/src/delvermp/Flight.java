@@ -407,7 +407,8 @@ final class Flight extends Feature {
         byte[] whole = new byte[body.remaining()];
         body.get(whole);
         Entity entity = EntityBytes.read(whole);
-        if (entity == null) return;
+        // A thing in flight is never a monster: one sent as such would be numbered and counted as a kill.
+        if (entity == null || entity instanceof com.interrupt.dungeoneer.entities.Monster) return;
         IntMap<Copy> theirs = of(from);
         Copy old = theirs.remove(number);
         if (old != null) take(old.entity);

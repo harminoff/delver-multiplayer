@@ -27,7 +27,8 @@ Up to eight players in a run, as many as the host chooses (four until it chooses
   monster first appears. They hit as hard as before and there are as many as before; bosses too. A monster
   keeps its toughness when someone joins or leaves. It is worth its experience times the same number to
   whoever kills it. The numbers are a first guess, to be tuned after play. Single player is unchanged. A
-  co-op run saved before this gives its monsters their toughness once, when each level is next loaded.
+  co-op run saved before this gives its monsters their toughness once, when each level is next played with
+  someone else in the run. A host playing alone meets monsters as in single player.
 - For testers: `toughlog` logs each monster as the host makes it tougher, and every monster of each level it
   enters with whether it had its toughness before (a level come back to, a save loaded again).
 - Doors, buttons, pressure plates, spikes and breakables work for every player, and the level's sounds and

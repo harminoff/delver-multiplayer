@@ -124,7 +124,8 @@ host chooses, from two to eight (four until it chooses): one host and up to seve
   each player beyond the first: x1.5 with two players, x2.5 with four, x4.5 with eight. Its damage and the
   number of monsters stay as the game makes them, and bosses get the same as the rest. The host's game gives a
   monster this once, the first time it sees it, counting everyone in the session at that moment (knocked-down
-  and out players count; the host alone, x1). The monster keeps it: a player joining or leaving later changes
+  and out players count). A host playing alone leaves monsters as the game made them; those get it when
+  someone joins. The monster keeps it: a player joining or leaving later changes
   nothing for monsters already there, and one that appears later gets the count then. It is worth its
   experience times the same number, rounded, to whoever kills it; a kill still counts as one. The 0.5 is a
   first guess, one number in the code (`Toughness.PER_PLAYER`), to be tuned after play. A co-op save made
@@ -932,11 +933,18 @@ not (they live outside it); a monster or frame they did not cover keeps the pain
     at its most whenever it is hurt, so a copy with the old most would have lost more to a hit than the hit
     did, and the joiner's game would have sent too much. The copies get it with the level and with a monster
     sent whole, so nothing new goes over the wire.
-  - A host that hosts with F9 and is joined a few seconds later loads its level alone: monsters first seen then
-    get x1. From the waiting room, everyone is in the session when the level loads.
+  - A host that hosts with F9 loads its level alone a few seconds before anyone joins. Monsters it sees while
+    alone are left as the game made them and unmarked, and are given their toughness in the frame someone
+    joins, before the level is sent to them.
+  - Only a mark with a number the mod could have given (x1.5 to x4.5 in steps of a half) counts as one, and
+    the host no longer shows a monster a joiner's game sends as a thing in flight: a changed joiner game
+    could otherwise have sent a "dead monster" worth any experience to the host's player.
 - Tests of tougher monsters, 2026-12-13, games on one PC by address, no exceptions in any log, the decoy saves
   unchanged:
-  - The host alone (`--solo`): the 27 monsters of a new Dungeon 1 all given x1, health unchanged.
+  - The host alone (`--solo`): the 24 monsters of a new Dungeon 1 all left as the game made them, none
+    marked.
+  - The host alone into Dungeon 1 (26 monsters untouched), the run closed, then continued and joined by a
+    member: all 26 given x1.5 when the joiner came in (a thief 4 to 6), and the joiner's copy matched 26 of 26.
   - Two players: every monster of a new Dungeon 1 x1.5 (a thief 7 to 11, a mage 1 to 2), and a skeleton put
     there by the test 12 to 18. The joiner killed it with a sword: 18 to 12 to 5 to 0 on the host and the same
     in the joiner's copy; the joiner's experience 0 to 6 (the game's 4 times 1.5), the host's stayed 0. The

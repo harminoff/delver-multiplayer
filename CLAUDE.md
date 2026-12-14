@@ -284,6 +284,6 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/upload-workshop.ps1 -C
   for "test: put" before reading anything else; `monster` (Dev) failed the same way there.
 - The "???" level a new run passes through has no stairs down: CoopTest's `stairs=` there only logs "no stairs
   down in ???". Use Dev's `descend=N` (a level change after N seconds of play) or `dungeon` to get below it.
-- A host started by `run-pair.sh` or `run-party.sh` presses F9 and loads its level before anyone joins, so
-  monsters it sees first then get x1 (`Toughness`); a test of the toughness factor needs a level the host
-  enters after everyone is in (a descent, the stairs) or the waiting room's Start.
+- A host alone leaves monsters as the game made them (`Toughness` marks nothing); they get the factor in the
+  frame the first joiner comes in. A test that wants the factor of three or more players needs a level the
+  host enters after everyone is in (a descent, the stairs) or the waiting room's Start.

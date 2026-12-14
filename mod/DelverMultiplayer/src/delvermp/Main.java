@@ -231,6 +231,7 @@ public final class Main implements Runnable {
         // Host: monsters new to the run get their toughness for the number of players, before this frame sends
         // the level or a monster to anyone (and whether or not anyone has joined).
         if (hosting && coop) toughness.frame(game, connected());
+        else toughness.idle();
         // Only the co-op game is ever shared: the host's run, the joiner's scratch game. Never another.
         if (game == null || !connected() || !coop) {
             backs.frame(coop ? game : null, false);
