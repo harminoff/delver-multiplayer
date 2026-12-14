@@ -324,7 +324,12 @@ Delver 1.08 loads only data, art and shaders from mods. This mod is Java, so it 
 from the Delver HD project (two classes added to `delver.jar`). The line runs the mod's setup on the game's
 own Java each time Delver starts. The setup puts the loader in if it is missing, and again after a Delver
 update, keeping the untouched jar as `delver.jar.original`; then it starts the game and writes what it did
-to `multiplayer-setup-log.txt`. A player who already uses Delver HD's launch line needs nothing more.
+to `multiplayer-setup-log.txt`. Delver HD itself is not needed: nothing in this mod's code uses it, the test
+games run with this mod alone, and `test-setup.ps1` starts the real game from an untouched jar with no Delver HD
+anywhere (scenario 1). A player who already uses Delver HD's launch line needs nothing more, and the two run
+side by side (scenario 6). Steam takes one launch line: a player who unsubscribes from the mod whose line they
+use must put the other's in its place. Not yet done: this mod's own line on a real Steam install (the owner's
+PC starts Delver by Delver HD's line).
 `check` says what the setup would do and `uninstall` puts the original jar back. The setup's source is in
 `setup\`; the loader there is a copy of Delver HD's and must stay identical (see `setup\loader\FROM.txt`).
 

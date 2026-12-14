@@ -28,7 +28,10 @@ SETTING IT UP (both players)
    That is for Steam's usual folder. If Delver is in another Steam library (say D:\SteamLibrary), put
    that folder in place of C:\Program Files (x86)\Steam, in both places, and keep the quotes.
 
-   If you already use Delver HD's launch line, you need nothing more: it puts in the same code mod loader.
+   You do not need Delver HD or any other mod: this line is all it takes. If you already use Delver HD's
+   launch line, you need nothing more: it puts in the same code mod loader, and the two mods run side by
+   side. (Steam takes one launch line. If you later unsubscribe from the mod whose line you use, put the
+   other mod's line in its place, or Delver will not start from Steam.)
 
 Each time you start Delver from Steam, the setup checks in a moment that the game can run code mods (and
 puts that right after a Delver update), then starts the game. What it did last is in
