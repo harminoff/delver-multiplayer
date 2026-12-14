@@ -3,7 +3,7 @@
 The first `## ` heading is the version `tools\package-workshop.ps1` puts in the Workshop item's `version.txt`.
 For each upload, add a heading here and write the change notes for Steam in `workshop\changenotes.txt`.
 
-## 0.5.1 (not released yet)
+## 0.5.1 (2026-12-14)
 
 Fixes from the first game played between two PCs (over Steam, with a stranger from the public list), and what the
 players asked for after it: each other on the map, a way to say simple things, the stairs rule holding in the

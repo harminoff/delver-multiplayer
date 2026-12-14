@@ -24,8 +24,9 @@ Read the README section you need before changing that part; do not re-research w
   README "Mods" says how they are told apart and what was tested (by address with stand-in mods) and what was
   not (the Workshop page in Steam's overlay, the lobby's list of mods between two Steam accounts). The mod
   never subscribes to a Workshop item itself: an id from another game could name anything (rule 9's spirit).
-- **Built, not released: 0.5.1** (2026-12-14, on `master`; the owner said not to upload it yet; its
-  `workshop\` texts are not written). Fixes from the first two-PC game: a joiner's Use key now reaches the mod
+- **Ready for the Workshop, not uploaded: 0.5.1** (2026-12-14, on `master`). Its `workshop\` texts (change
+  notes, the page, the players' README) were written that day when the owner asked for the release to be
+  prepared, and the change log is dated; the upload itself still waits for the owner's word. Fixes from the first two-PC game: a joiner's Use key now reaches the mod
   (doors, buttons, levers, Use pickups, stairs), joiners hear the host's monsters (`Voices`, Link 26) and the
   level's music. Still protocol 6: it plays with 0.5.0, but each fix needs 0.5.1 in the game named in
   CHANGELOG.md. Tested with two games on one PC; not yet between two PCs.
@@ -277,6 +278,16 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/upload-workshop.ps1 -C
   - The advice given: the race first, with a scoreboard, since it needs no fighting between players and
     builds the mode choice in the waiting room that later modes would use. To decide before building: what
     "does not make it" means, and whether a mode's run is kept apart from the saved co-op run.
+- **A black and magenta main menu on a friend's PC** (reported 2026-12-14, with a picture). A friend who
+  had this mod without Delver HD saw the level behind the main menu drawn as flat black and magenta; the
+  menu itself and the Multiplayer button were right. With Delver HD installed it was gone. Not reproduced
+  here: this mod alone draws the menu correctly on this PC, the mod makes no graphics calls of its own,
+  and no picture of the game or the mod is magenta. The likeliest reading, unproven: the game's own
+  shaders on that graphics card, which Delver HD replaces. To settle it the friend starts once with
+  Delver HD off, then once with every mod off and no launch line. Offered and declined for now: a line in
+  `multiplayer-log.txt` with the graphics card, driver and any shader that failed to build.
+- **The setup's own launch line on a real Steam install** has still not been run on this PC (Delver starts
+  by Delver HD's line here). `test-setup.ps1` covers it against a stand-in Steam library.
 - **More players than eight.** No ceiling is decided. Past eight the costs are sending every game everything
   (a player's position goes to every other twenty times a second) and the room page's rows.
 - **Classes** (the game has unused Rogue, Archer and Wizard definitions) as a step after figure choice.
@@ -284,7 +295,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/upload-workshop.ps1 -C
 - Local `master` is checked out in the worktree `kind-jennings-5089f7`, so it is brought level there with
   `git merge --ff-only`. The 18 `agent-*` worktrees and their branches were removed on 2026-12-14 (all
   merged into `master`), and so were the merged local branches `coop-lobby`, `joiner-effects`, `menus-run`,
-  `party-exit`, `safe-joining` and `claude/kind-jennings-5089f7`. Still there: `claude/sad-wu-b8bea3`
+  `party-exit`, `safe-joining` and `claude/kind-jennings-5089f7`. Added on 2026-12-14 and still there: the worktree and branch `found-in-play` (merged, pull request 12)
+  and four `agent-*` worktrees of that work. Still there: `claude/sad-wu-b8bea3`
   (checked out in another session's worktree), `claude-md` (checked out in the main folder, which another
   session uses; its one commit is an old CLAUDE.md that `master` has replaced), those branches on GitHub,
   and image tooling outside the repository.

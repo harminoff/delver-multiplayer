@@ -1,11 +1,12 @@
 # Delver Multiplayer
 
-A code mod for [Delver](https://store.steampowered.com/app/249630/Delver/) 1.08 that puts two players in the
-same dungeon (up to four in the version being built, 0.4.0: see [More than two players](#more-than-two-players)). The host's game runs the world: its monsters, items, doors and traps are the ones both players
+A code mod for [Delver](https://store.steampowered.com/app/249630/Delver/) 1.08 that puts two to eight players in the
+same dungeon (see [More than two players](#more-than-two-players)). The host's game runs the world: its monsters, items, doors and traps are the ones both players
 see, fight, pick up and use. The first co-op rules (stairs, downed and revive, shared loot and experience)
-are in. Everything so far has been tested with two games on one PC, not yet by two people over a network.
+are in. Most of it has been tested with games on one PC; one game has been played between two PCs, over Steam, with two
+players (0.5.0).
 The rules it is being built towards are in [RULES.md](RULES.md). The current release is **0.5.0**, for up to
-eight players with a mod check (see [Mods](#mods)), on the Steam Workshop (see [Getting it](#getting-it-steam-workshop)); what changed in each version is in
+eight players with a mod check (see [Mods](#mods)), on the Steam Workshop; **0.5.1** is ready to follow it (see [Getting it](#getting-it-steam-workshop)); what changed in each version is in
 [CHANGELOG.md](CHANGELOG.md).
 
 ## What it does
@@ -306,11 +307,11 @@ looks or sounds are each player's own business.
   and the game subscribes to nothing: it opens a Workshop item's page, and the player subscribes there.
   Opening a Workshop page in Steam's overlay, and the lobby's list of mods between two Steam accounts, have
   not been tried (test games open no page, and one account cannot be both players).
-- Joining through Steam has not yet been played between two PCs. One Steam account cannot be both players,
-  so on this PC only lobby creation and the stand-in for Steam's packets could be tested (see "Found along
-  the way").
-- A stranger's public run has not been joined by a second Steam account: only this PC's one account has
-  seen its own public lobby listed (see the tests below).
+- Joining through Steam has been played between two PCs once (2026-12-14, on 0.5.0): a stranger found the
+  public run in the public list and joined, two players in all. Not yet played: an invite sent and accepted,
+  a friend joining from the friends list, more than one joiner over Steam. One Steam account cannot be both
+  players, so on this PC only lobby creation and the stand-in for Steam's packets can be tested (see "Found
+  along the way").
 
 ## Getting it (Steam Workshop)
 

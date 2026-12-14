@@ -17,8 +17,9 @@ ever, and there are as many as ever. A host playing the run alone meets them as 
 
 An early test release: Windows only, and EVERY player needs this mod, on the same version. 0.5 does not
 play with 0.4 or older: if a friend cannot join, check that Steam has updated the mod for both of you.
+0.5.1 plays with 0.5.0, but most of its fixes need 0.5.1 in every game.
 
-SETTING IT UP (both players)
+SETTING IT UP (every player)
 
 1. Subscribe to the mod on the Steam Workshop.
 2. In Steam: right-click Delver > Properties > General > Launch Options, and paste this one line:
@@ -57,8 +58,8 @@ The main menu and the pause menu each have a Multiplayer button. Everything is d
                          or off before a run (some take effect only when Delver starts again, and the
                          window says so), and those only for you (pictures, sound)
   Your player            the figure the others see you as (nine of the game's own, from the thief to
-                         the skeleton), whether names show over heads, and your name (your Steam name
-                         when Steam is running)
+                         the skeleton), whether names show over heads, whether quick messages are
+                         on, and your name (your Steam name when Steam is running)
 
 The waiting room shows everyone in it, how each looks, and a line such as "3 of 4 players". The host sets
 the number of players with Fewer and More (never fewer than are already in; the choice is remembered), and
@@ -86,6 +87,24 @@ Keys, if you prefer them:
   F11        leave, or end the session     F7         the next figure
 
 If joining fails, send us multiplayer-log.txt and modloader-log.txt from Delver's folder.
+
+IN A RUN
+
+  T, then 1 to 9         says a quick message to everyone: 1 Thanks, 2 Over here, 3 Help, 4 Wait,
+                         5 Let's go, 6 Yes, 7 No, 8 Sorry, 9 Take this. The others see who said it
+                         and where they are. T again closes the list; while it is open the number
+                         keys do not use the hotbar. If T is one of your key bindings another letter
+                         is used: the tick box in Your player says which, and switches quick
+                         messages off. Nothing typed is ever sent.
+  The map                shows the other players, each in a colour of their own: a square on the
+                         small map in the corner, or an arrow at its edge when they are further
+                         off, and a square with their name on the whole map. A knocked-down player
+                         flashes red.
+  The stairs             take the party only when everyone has pressed Use on them and stayed
+                         there. In the camp, press Use on the button beside the stairs. The line
+                         on screen says who is waiting and what to do.
+  Escape                 opens and closes the pause menu as in single player (the world does not
+                         stop for the others), and goes back a page in the Multiplayer window.
 
 SAME MODS FOR EVERYONE
 
@@ -118,15 +137,19 @@ KNOWN LIMITS
 
 - Up to eight players, co-op only: players cannot hurt each other, and the whole party is always on one
   floor. Windows only (the setup line uses the Java that comes with Delver on Windows).
-- Tested with up to eight games on one PC, never yet by people over the internet. More than four players
-  have only stood together at the camp and on the first floor in tests.
-- Joining through Steam has been tested on one PC only so far, and never with more than one joiner; a first
-  try between PCs, or with a stranger's public run, may fail. If it does, send us multiplayer-log.txt and
-  modloader-log.txt from Delver's folder.
+- Tested with up to eight games on one PC. More than four players have only stood together at the camp
+  and on the first floor in tests.
+- Played between two PCs once: a public game over Steam, with two players. An invite, joining from the
+  friends list and more than one joiner over Steam are not yet played, and may fail. If something does,
+  send us multiplayer-log.txt and modloader-log.txt from Delver's folder. What is new in 0.5.1 has been
+  tested on one PC only.
 - How much tougher the monsters get is a first guess. Their numbers and the loot are as in single player.
 - The run is saved on the host's PC. When the host leaves, the session ends for everyone.
 - If the host's game crashes, an item a joiner picked up since the last level change can exist twice.
-- In a public game, Remove keeps a player out of that waiting room only; there is no block list or chat.
+- In a public game, Remove keeps a player out of that waiting room only; there is no block list.
+- There is no typed chat, only the nine quick messages, and no way to mute one player's. A gamepad
+  cannot open the quick message list.
+- A knocked-down or out player has no Escape, map or inventory until they are back.
 - Monsters' back views come with the mod for the game's own art. With a texture mod they are worked out
   from its art instead, so some look rough. There are no side views.
 

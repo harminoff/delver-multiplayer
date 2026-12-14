@@ -1,13 +1,14 @@
-[b]0.5.0[/b]
+[b]0.5.1[/b]
 
-[b]Everyone needs this version.[/b] 0.5 doesn't play with 0.4 or older: if a friend can't join, check that Steam has updated the mod for both of you.
+Fixes from the first game played between two PCs, and what the players asked for after it. It plays with 0.5.0, but [b]every player should update[/b]: most of these need 0.5.1 in every game.
 
 [list]
-[*]A mod check: everyone in a run needs the same mods that change the game (mods with code, items, monsters, levels and the like). Mods that only change pictures or sound don't count, nor does Delver HD.
-[*]If your mods differ, joining is refused and the window shows the host's mods against yours: [b]Open page[/b] for a Workshop mod you lack (you subscribe on its page: the game never subscribes for you), [b]Switch on[/b] or [b]Switch off[/b] for one you have, or ask the host for one that isn't on the Workshop.
-[*]A [b]Mods[/b] button in the Multiplayer window: switch your mods that change the game on or off before a run. Some take effect only when Delver starts again; the window says so, and you can't host or join until then.
-[*]Steam's friends and public lists mark a run that needs other mods.
-[*]The co-op run remembers its mods, and the host is told when it is continued with others.
+[*]A joiner's Use key works: a door, button or lever a joiner uses now opens for everyone and stays open. Before, it opened only in the joiner's own game and shut on them. Picking up by Use and the stairs were caught by the same fault.
+[*]Joiners hear the host's monsters and the level's music.
+[*]The party leaves the camp only together. The camp's stairs are opened by a button, which took whoever pressed it down at once and pulled the others along. Now that player waits, and the party goes when everyone has pressed it. The waiting lines say what to do.
+[*]Players see each other on the map. Each has a colour: a square on the small map (an arrow at its edge when they are further off) and a square with their name on the whole map. A knocked-down player flashes red.
+[*]Quick messages: press T, then a number from 1 to 9, to say Thanks, Over here, Help, Wait, Let's go, Yes, No, Sorry or Take this. The others see who said it and where they are. Nothing typed is ever sent, and [b]Your player[/b] has a tick box to switch them off.
+[*]Escape works while others are connected: it opens and closes the pause menu, and goes back a page in the Multiplayer window.
 [/list]
 
-Tested with games on one PC, with made-up mods; not yet with real Workshop mods or between two PCs.
+Tested with two to five games on one PC. Not yet played between two PCs, over Steam or with a real gamepad.
