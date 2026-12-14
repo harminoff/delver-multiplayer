@@ -315,7 +315,9 @@ final class Mods {
         for (String path : allPaths()) {
             if (gone.contains(path)) continue;
             Installed mod = looked.get(path);
-            if (mod != null && now - mod.checked > LOOK_AGAIN) {
+            // Not while a run is played: walking every mod's folder (a texture pack holds thousands of files) would
+            // stall a frame now and then, and nothing may change the run's mods then anyway.
+            if (mod != null && !live && now - mod.checked > LOOK_AGAIN) {
                 mod.checked = now;
                 if (!stamp(new File(path)).equals(mod.stamp)) mod = null;
             }
