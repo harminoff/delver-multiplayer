@@ -1,16 +1,13 @@
-[b]0.4.0[/b]
+[b]0.5.0[/b]
 
-[b]Everyone needs this version.[/b] 0.4 and 0.3 don't play together: if a friend can't join, check that Steam has updated the mod for both of you.
+[b]Everyone needs this version.[/b] 0.5 doesn't play with 0.4 or older: if a friend can't join, check that Steam has updated the mod for both of you.
 
 [list]
-[*]Up to eight players in a run. The host chooses how many, from two to eight, with Fewer and More in the waiting room (four to begin with), and can change it from the pause menu during a run.
-[*]The waiting room has a row for each player, with Ready for each, and a Remove button for each on the host's page. Start the run brings everyone in together.
-[*]Everyone sees everyone: figures, names over heads, attacks, knock-downs, and every arrow, spell and bomb.
-[*]Monsters go for the nearest player they could notice who is standing.
-[*]Monsters are tougher the more of you there are: half as much health again for each player beyond the first (x1.5 for two, x2.5 for four, x4.5 for eight), and experience to match. They hit as hard as before and there are as many as before. This is a first guess: tell us how it plays.
-[*]Stairs and the way out wait for every player who is not out, and name who is missing. Anyone can revive a knocked-down player.
-[*]Gold is split among the players in the level who are not out.
-[*]One player leaving changes nothing for the rest. The host leaving still ends the session for all.
+[*]A mod check: everyone in a run needs the same mods that change the game (mods with code, items, monsters, levels and the like). Mods that only change pictures or sound don't count, nor does Delver HD.
+[*]If your mods differ, joining is refused and the window shows the host's mods against yours: [b]Open page[/b] for a Workshop mod you lack (you subscribe on its page: the game never subscribes for you), [b]Switch on[/b] or [b]Switch off[/b] for one you have, or ask the host for one that isn't on the Workshop.
+[*]A [b]Mods[/b] button in the Multiplayer window: switch your mods that change the game on or off before a run. Some take effect only when Delver starts again; the window says so, and you can't host or join until then.
+[*]Steam's friends and public lists mark a run that needs other mods.
+[*]The co-op run remembers its mods, and the host is told when it is continued with others.
 [/list]
 
-Tested with up to eight games on one PC; not yet played by people over the internet.
+Tested with games on one PC, with made-up mods; not yet with real Workshop mods or between two PCs.

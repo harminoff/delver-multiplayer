@@ -1,16 +1,16 @@
 # Delver Multiplayer
 
 A code mod that adds co-op to **Delver 1.08** (Java 8, libGDX, Steam app 249630): several people in the
-same dungeon, in the same run (two in the released 0.3.5; up to eight, at the host's choice, in 0.4.0). This file is the orientation for a new session. The depth is in
+same dungeon, in the same run (up to eight, at the host's choice, since 0.4.0). This file is the orientation for a new session. The depth is in
 [README.md](README.md) (what is built, how the code is laid out, what was found along the way),
 [RULES.md](RULES.md) (how a co-op run plays, and which rules are decided) and [CHANGELOG.md](CHANGELOG.md).
 Read the README section you need before changing that part; do not re-research what it already records.
 
 ## Where it stands (2026-12-14)
 
-- **Released: 0.4.0** (2026-12-13), on the Steam Workshop as item **3855135530**, which is **public** (the
-  owner asked for that on 2026-12-13). 0.3.5 was uploaded from commit `f0803a7`; 0.4.0 is the commit headed
-  "Release 0.4.0". The GitHub remote `origin` is private;
+- **Released: 0.5.0** (2026-12-14), on the Steam Workshop as item **3855135530**, which is **public** (the
+  owner asked for that on 2026-12-13). 0.3.5 was uploaded from commit `f0803a7`; 0.4.0 and 0.5.0 are the
+  commits headed "Release 0.4.0" and "Release 0.5.0". The GitHub remote `origin` is private;
   this file is on `master` (before 2026-12-13 it lived only on a local `claude-md` branch, now behind).
 - **0.4.0: up to eight players, as many as the host chooses (four until it does)**, with monsters tougher
   for the number of players. Merged in pull request 10 (merge commit `8e09e6b`), uploaded on 2026-12-13 when
@@ -18,13 +18,13 @@ Read the README section you need before changing that part; do not re-research w
   players" says what was tested (two to four games on one PC by address, the party size with up to eight)
   and what was not (anything over Steam with more than one joiner). The Workshop text and pictures show
   eight players (how they were taken: `workshop\UPLOAD.md`).
-- **Built, not released: 0.5.0, the mod check** (2026-12-14), on branch `claude/suspicious-edison-23dbab`
-  (not merged, not pushed, not on the Workshop; its `workshop\` texts are not written yet). Protocol 6: a 0.4
+- **0.5.0, the mod check** (2026-12-14, uploaded when the owner asked; built on branch
+  `claude/suspicious-edison-23dbab`). Protocol 6: a 0.4
   game and a 0.5 game refuse each other. Everyone in a run must have the same mods that change the game;
   README "Mods" says how they are told apart and what was tested (by address with stand-in mods) and what was
   not (the Workshop page in Steam's overlay, the lobby's list of mods between two Steam accounts). The mod
   never subscribes to a Workshop item itself: an id from another game could name anything (rule 9's spirit).
-- The released wire protocol is `Session.PROTOCOL = 5` (0.4.0); 0.3.0 to 0.3.5 were 4 and play only with each other. An
+- The released wire protocol is `Session.PROTOCOL = 6` (0.5.0); 0.4.0 was 5, 0.3.0 to 0.3.5 were 4, and each plays only with its own. An
   older build ignores message types it does not know. New fields go at the end of a message, which older
   builds never read (the waiting room's HELLO does this).
 - Built and tested with two games on one PC: shared level, monsters, loot, doors and traps, stairs

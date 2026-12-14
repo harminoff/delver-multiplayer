@@ -4,9 +4,9 @@ A code mod for [Delver](https://store.steampowered.com/app/249630/Delver/) 1.08 
 same dungeon (up to four in the version being built, 0.4.0: see [More than two players](#more-than-two-players)). The host's game runs the world: its monsters, items, doors and traps are the ones both players
 see, fight, pick up and use. The first co-op rules (stairs, downed and revive, shared loot and experience)
 are in. Everything so far has been tested with two games on one PC, not yet by two people over a network.
-The rules it is being built towards are in [RULES.md](RULES.md). The current release is **0.4.0**, for up to
-eight players, on the Steam Workshop (see [Getting it](#getting-it-steam-workshop)); what changed in each version is in
-[CHANGELOG.md](CHANGELOG.md). Built and not released yet: **0.5.0**, a mod check (see [Mods](#mods)).
+The rules it is being built towards are in [RULES.md](RULES.md). The current release is **0.5.0**, for up to
+eight players with a mod check (see [Mods](#mods)), on the Steam Workshop (see [Getting it](#getting-it-steam-workshop)); what changed in each version is in
+[CHANGELOG.md](CHANGELOG.md).
 
 ## What it does
 

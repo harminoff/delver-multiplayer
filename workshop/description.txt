@@ -5,19 +5,19 @@
 
 Co-op for Delver, for two to eight players: you and your friends in the same dungeon, in the same run.
 
-[b]An early test release.[/b] Everything works with up to eight games on one PC; it has not yet been played by people over the internet. [b]Every player needs this mod[/b] (subscribe and set it up, below), on the same version: 0.4 and 0.3 don't play together. Tell us what breaks.
+[b]An early test release.[/b] Everything works with up to eight games on one PC; it has not yet been played by people over the internet. [b]Every player needs this mod[/b] (subscribe and set it up, below), on the same version: 0.5 doesn't play with 0.4 or older. Tell us what breaks.
 
 [h2]What you get[/h2]
 [list]
 [*][b]One shared dungeon.[/b] The host's game runs the world. All of you see, fight and use the same monsters, items, doors, buttons, traps and crates.
-[*][b]Monsters go for whoever is nearest[/b], and their swords, arrows, spells and explosions hit that player. Everyone sees every arrow, spell and bomb fly.
+[*][b]Monsters go for whoever is nearest[/b], and their attacks hit that player. Everyone sees every arrow, spell and bomb fly.
 [*][b]Tougher monsters for a bigger party:[/b] half as much health again for each player beyond the first (x1.5 for two, x2.5 for four, x4.5 for eight), and experience to match. They hit as hard as ever.
 [*][b]Shared loot, first come:[/b] what one of you picks up is gone for the others; drop things for each other. Gold is split evenly.
-[*][b]Your own experience:[/b] a kill and its experience go to whoever hurt the monster last. You level up on what you do.
+[*][b]Your own experience:[/b] a kill and its experience go to whoever hurt the monster last.
 [*][b]Stairs together:[/b] the floor changes only when everyone stands at the same stairs and presses Use. The way out of the dungeon too, and the orb counts whoever carries it.
 [*][b]Knocked down, not dead:[/b] at zero health you go down with 16 seconds on the clock (less each further time). You can crawl. Another player stands over you and holds Use for 3 seconds, and you're back with a quarter of your health; the clock stops while they do.
-[*][b]Out of time:[/b] you watch the others until they take the stairs, then you're back beside them on the next floor. When nobody is left standing, the run is over.
-[*][b]No pausing together:[/b] while you play together, menus don't stop the world; alone, they pause the game as always.
+[*][b]Out of time:[/b] you watch the others until they take the stairs, then you're back beside them on the next floor.
+[*][b]No pausing together:[/b] menus don't stop the world while you play together.
 [*][b]Players who move, and monsters with backs:[/b] the others walk and swing, and show their backs when they look away; so does a monster going for someone else.
 [*][b]Choose how you look:[/b] pick one of nine of the game's own figures in the menu. Each player's name floats over their head.
 [*][b]A co-op save of its own,[/b] on the host's PC. Each of you starts the run with a new character, at the camp (the tutorial is skipped); a joiner's character is kept in the host's save, and comes back when they rejoin. You can't hurt each other.
@@ -43,24 +43,24 @@ The main menu and the pause menu each have a [b]Multiplayer[/b] button. Everythi
 [list]
 [*][b]Host a co-op run[/b] opens your waiting room for a new run. Once a run is saved it reads [b]Continue the co-op run[/b], and [b]Host a new run[/b] starts afresh: the saved one is moved aside (to save\coop-old-<date>), not deleted.
 [*][b]The waiting room:[/b] everyone in it, with their figures. [b]Fewer[/b] and [b]More[/b] set how many players the run takes: two to eight, four to begin with. Tick [b]Public[/b] to let anyone on Steam join (they see your Steam name). Invite online Steam friends from it; each guest ticks [b]Ready[/b], and [b]Start the run[/b] starts it in every game at once. The host can also remove a player or close the room.
-[*][b]Join a Steam friend:[/b] lists your Steam friends who are hosting right now. Press Join beside one.
-[*][b]Find a public game:[/b] lists runs anyone can join. Press Join beside one.
+[*][b]Join a Steam friend[/b] and [b]Find a public game[/b] list friends hosting now and runs anyone can join. Press Join beside one.
 [*][b]Join by address:[/b] type the host's address and press Join. It is remembered for next time.
 [*][b]Leave[/b] (joiner) or [b]End the session[/b] (host; the run is saved, and it ends for everyone). While hosting a run, Fewer and More are here too.
 [*][b]Your player:[/b] the figure the others see you as, whether names show over heads, and your name (with Steam: your Steam name).
+[*][b]Mods:[/b] switch your mods that change the game on or off before a run.
 [/list]
-Hosting or joining from inside a single-player game saves and leaves that game first, as Quit does.
-
 [b]Finding each other:[/b] be Steam friends, with Steam running. One of you hosts; the others open Join a Steam friend and pick them: no addresses, no ports. The host can also invite from the waiting room, or from Steam itself (Shift+Tab, the friends list). Unless you tick Public, only your Steam friends can join your run.
 
 [b]Without Steam, or on a LAN:[/b] the joiner types the host's address (and [i]:port[/i] if not 47800) into the window and presses Join.
 
-[b]Keys, if you prefer them:[/b] F9 host, Shift+F9 host a new run, F10 join the newest hosting friend, F11 leave or end the session, F7 next figure.
+[b]Keys:[/b] F9 host, Shift+F9 host a new run, F10 join the newest hosting friend, F11 leave or end the session, F7 next figure.
+
+[b]Same mods for everyone.[/b] Every player needs the same mods that change the game (code, items, monsters, levels); mods that only change pictures or sound don't count. If yours differ, joining is refused and the window shows the host's mods against yours: [b]Open page[/b] for a Workshop mod you lack (you subscribe on its page), [b]Switch on[/b] or [b]Switch off[/b] for one you have, or ask the host for one not on the Workshop. Steam's friends and public lists mark a run that needs other mods.
 
 [b]A new player can join[/b] until the party goes below the camp; someone who was in the run can rejoin at any time and appears beside the host.
 
 [h2]Playing with strangers[/h2]
-Code mods are not sandboxed: every mod you switch on that has a [i]java[/i] folder runs with the same access to your PC as the game. In co-op, what another game sends is loaded only as game things: a stranger's game can't run anything on yours. But another player can still crash your game or cheat, so keep your important runs for friends.
+Code mods are not sandboxed: a mod with a [i]java[/i] folder runs with the same access to your PC as the game, so get only mods you trust. In co-op, what another game sends is loaded only as game things: a stranger's game can't run anything on yours. But another player can still crash your game or cheat, so keep your important runs for friends.
 
 [h2]Known limits[/h2]
 [list]
@@ -68,16 +68,14 @@ Code mods are not sandboxed: every mod you switch on that has a [i]java[/i] fold
 [*]More than four players have only stood together at the camp and on the first floor in tests. Monsters' toughness is a first guess; loot is not tuned for the party.
 [*]When the host leaves, the session ends for everyone.
 [*]Joining through Steam has been tested on one PC only so far, and never with more than one joiner; a first try between PCs may fail. If it does, send us [i]multiplayer-log.txt[/i] and [i]modloader-log.txt[/i] from Delver's folder.
-[*]With a texture mod, monsters' back views are worked out from its art, so some look rough. There are no side views.
 [*]If the host's game crashes, an item a joiner picked up since the last level change can exist twice.
 [/list]
 
 [h2]What the setup changes[/h2]
-This mod is Java, so it needs a [b]code mod loader[/b]: two small files added to delver.jar (the same loader Delver HD uses), with the untouched jar kept beside it as delver.jar.original. None of the game's own code is changed, and no other file of the game is touched. What the setup did last is in [i]multiplayer-setup-log.txt[/i] in Delver's folder; if something goes wrong it says so, and the game starts anyway.
+This mod is Java, so it needs a [b]code mod loader[/b]: two small files added to delver.jar (the same loader Delver HD uses), with the untouched jar kept beside it as delver.jar.original. No other file of the game is touched. What the setup did last is in [i]multiplayer-setup-log.txt[/i] in Delver's folder; if something goes wrong it says so, and the game starts anyway.
 
 [h2]Uninstalling[/h2]
 [olist]
 [*]Take the line out of Delver's launch options, and unsubscribe.
 [*]To take the code mod loader out too: right-click Delver > [i]Properties > Installed Files > Verify integrity of game files[/i], which puts the game's own delver.jar back. (Keep it if you use Delver HD.)
 [/olist]
-The co-op run stays in the host's save folder (save\20, save\game_20.dat, older runs in save\coop-old-...) until you delete it.

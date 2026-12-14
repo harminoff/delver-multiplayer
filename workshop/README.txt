@@ -15,8 +15,8 @@ The more of you there are, the tougher the monsters: half as much health again f
 the first (x1.5 for two, x2.5 for four, x4.5 for eight), and experience to match. They hit as hard as
 ever, and there are as many as ever. A host playing the run alone meets them as in single player.
 
-An early test release: Windows only, and EVERY player needs this mod, on the same version. 0.4 does not
-play with 0.3: if a friend cannot join, check that Steam has updated the mod for both of you.
+An early test release: Windows only, and EVERY player needs this mod, on the same version. 0.5 does not
+play with 0.4 or older: if a friend cannot join, check that Steam has updated the mod for both of you.
 
 SETTING IT UP (both players)
 
@@ -50,6 +50,9 @@ The main menu and the pause menu each have a Multiplayer button. Everything is d
                          everyone and the run is saved; both go back to the main menu
   Fewer / More           host: how many players the run takes, from two to eight (four to begin with);
                          in the waiting room, and on this page from the pause menu while hosting a run
+  Mods                   your mods: those that change the game with a tick box each, to switch them on
+                         or off before a run (some take effect only when Delver starts again, and the
+                         window says so), and those only for you (pictures, sound)
   Your player            the figure the others see you as (nine of the game's own, from the thief to
                          the skeleton), whether names show over heads, and your name (your Steam name
                          when Steam is running)
@@ -80,6 +83,23 @@ Keys, if you prefer them:
   F11        leave, or end the session     F7         the next figure
 
 If joining fails, send us multiplayer-log.txt and modloader-log.txt from Delver's folder.
+
+SAME MODS FOR EVERYONE
+
+Every player needs the same mods that change the game: mods with code, or with items, monsters, levels and
+the like. Mods that only change pictures, textures or sound are only for the player who has them, and so
+are Delver HD and this mod. If your mods differ from the host's, joining is refused and the window shows
+the host's mods against yours, with what to do for each:
+
+  Open page              a Workshop mod you lack, or have another version of: its Workshop page opens in
+                         Steam, where you subscribe if you want it (the game never subscribes for you:
+                         a Workshop mod can run code, so get only mods you trust)
+  Switch on / Switch off  a mod you have switched off that the host uses, or one the host does not use
+  Ask the host           a mod that is not on the Workshop: the host has to give it to you
+
+Then restart Delver if the window says so, and join again. Steam's friends and public lists mark a run
+that needs other mods. A co-op run remembers its mods, and the host is told when it is continued with
+others.
 
 A new player can join until the party goes below the camp; someone who was in the run can rejoin any time.
 The stairs, and the way out, wait for every player who is not out; the line on screen names who is missing.

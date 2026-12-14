@@ -3,7 +3,7 @@
 The first `## ` heading is the version `tools\package-workshop.ps1` puts in the Workshop item's `version.txt`.
 For each upload, add a heading here and write the change notes for Steam in `workshop\changenotes.txt`.
 
-## 0.5.0 (not released yet)
+## 0.5.0 (2026-12-14)
 
 A mod check: everyone in a run needs the same mods that change the game. Everyone needs this version: a game on
 0.4 and a game on 0.5 refuse each other (protocol 6).
@@ -40,6 +40,8 @@ A mod check: everyone in a run needs the same mods that change the game. Everyon
 - For testers: `tools/stand-in-mods.sh` makes small stand-in mods in the test copy; `modsoff=A+B`,
   `modsoffat=T:A+B`, `modsgone=A+B`, `modsgarbage`, `modsquiet` and `protocol=N` are new test options.
 - The log's "mods in use" line names mod folders, not their full paths.
+- The Workshop page, the players' README and three of the page's pictures (the Multiplayer window, the
+  waiting room and the pause menu's page, which now have a Mods button) are up to date.
 
 ## 0.4.0 (2026-12-13)
 
