@@ -507,18 +507,18 @@ public final class Main implements Runnable {
         }
     };
 
-    /** Host: the lowest slot no player has (1 and up), or -1 when the party is full (Session.MAX_PLAYERS). */
+    /** Host: the lowest slot no player has (1 and up), or -1 when the party is full (Session.partySize). */
     int freeSlot() {
-        if (peers.size() + 1 >= Session.MAX_PLAYERS) return -1;
+        if (partyFull()) return -1;
         for (int slot = 1; slot < 256; slot++) {
             if (peer(slot) == null) return slot;
         }
         return -1;
     }
 
-    /** Host: whether no one else can join (Session.MAX_PLAYERS players in the session). */
+    /** Host: whether no one else can join (as many players in the session as the host chose: Session.partySize). */
     boolean partyFull() {
-        return peers.size() + 1 >= Session.MAX_PLAYERS;
+        return peers.size() + 1 >= Session.partySize();
     }
 
     /**

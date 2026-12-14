@@ -8,7 +8,7 @@ import com.interrupt.dungeoneer.game.Game;
  * slot; this game's own player is never in it.
  *
  * Slots: the host is 0; the host gives each joiner the lowest free number from 1 when it welcomes them
- * (Session.MAX_PLAYERS bounds how many there are, nothing here does). A slot is freed when its player goes and
+ * (Session.partySize, at most Session.MAX_PLAYERS, bounds how many there are; nothing here does). A slot is freed when its player goes and
  * may be given to someone else later, so a feature that keeps something about a player keeps it by Peer (the
  * object; a player who leaves and comes back is a new Peer) and forgets it in Feature.left.
  *

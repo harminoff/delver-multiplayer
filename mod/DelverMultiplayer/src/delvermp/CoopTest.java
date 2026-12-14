@@ -19,7 +19,7 @@ import com.interrupt.dungeoneer.tiles.Tile;
 /**
  * Test behaviour for the stairs rule and knocked-down players, for games with nobody at the keyboard. Off
  * unless DELVERMP_TEST names one of these (times are seconds since this game first had another player in its
- * level, or with party=N, N other players):
+ * level, or with others=N, N other players):
  *
  *   stairs=T[:T...]    at each time, stand on the stairs down and press Use (the press goes through the
  *                      game's input, so the stairs rule has to catch it)
@@ -37,7 +37,7 @@ import com.interrupt.dungeoneer.tiles.Tile;
  *   tease=T[@S][:T...] at each time, stand on that player, hold Use for 1.2 seconds and let go
  *   crawl=T[:T...]     at each time, hold the move-forward key (in the game's input) for crawlfor=S seconds
  *                      (3 if not given), turned towards the first other player in the level
- *   party=N            start the clock only once N other players are in this game's level (default 1)
+ *   others=N           start the clock only once N other players are in this game's level (default 1)
  *   deep               start the clock only in a dungeon level (a level named "Dungeon ..."), so the games of a
  *                      party whose host goes down with dungeon start their clocks together
  *   leave=T            leave the session at that time, as F11 does (Session.stopKey, called directly)
@@ -63,7 +63,7 @@ final class CoopTest extends Feature {
     private final float[] downs = times("down"), revives = times("revive"), teases = times("tease"), crawls = times("crawl");
     /** The slot each revive or tease is for (-1: the nearest knocked-down player). */
     private final int[] reviveSlots = slots("revive"), teaseSlots = slots("tease");
-    private final int party = time("party") > 0f ? (int) time("party") : 1;
+    private final int party = time("others") > 0f ? (int) time("others") : 1;
     private final boolean deep = Dev.has("deep");
     /** The player Use is held over, for the revive or tease under way. */
     private Peer holdingOver;

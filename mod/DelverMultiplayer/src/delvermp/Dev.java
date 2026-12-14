@@ -39,7 +39,9 @@ import com.interrupt.dungeoneer.tiles.Tile;
  *   dungeon     keep taking the stairs down, eight seconds a level, until in a dungeon level (the first
  *               levels of a new game are the camp and the way in; never from the game's ending level)
  *   arena       in a dungeon level, stand in a flat, open, straight run of it: the host at its start
- *               (it looks for one), the joiner two tiles along from the host
+ *               (it looks for one), each joiner on a tile of its own by its slot: player 1 two tiles along
+ *               from the host, 2 three, 3 four, 4 one; players 5 to 7 on open tiles beside the run (the run's
+ *               fifth tile is left free for monster)
  *   monster     host: once the other player is shown, put a skeleton three tiles beyond them (with
  *               arena: further along the run)
  *   tough       give the player 200 health, to outlast a test
@@ -59,11 +61,11 @@ import com.interrupt.dungeoneer.tiles.Tile;
  *   tags=on|off the name tags setting (Settings.NAME_TAGS), set at start and kept
  *   name=NAME   this player's name (as the menu's Name field sets it, kept in the identity file), set at start;
  *               test games use invented names (Ava, Ben, Cy, Dee, ...), never a real one
- *   party=N     the waiting room takes N players at most, the host among them (2 up to Session.MAX_PLAYERS; only
- *               ever fewer than MAX_PLAYERS), so a full room can be seen with fewer games (Session.roomSize)
+ *   party=N     host: its room and run take N players at most, the host among them (Session.MIN_PLAYERS to
+ *               MAX_PLAYERS), in place of the player's setting, which is left as it is (Session.partySize)
  *
  * Every two seconds in a game, a "me ..." line says where this player is and where the first other player is
- * shown; while connected, a "players:" line says, for each other player by slot and name, where
+ * shown, and how many frames a second the game draws; while connected, a "players:" line says, for each other player by slot and name, where
  * their game says they are and where this game shows them (or that it does not).
  *
  * The name tag's own test options (tagtour, tagshots) are described in NameTagTest.
@@ -317,7 +319,8 @@ final class Dev {
             Player me = game.player;
             Main.log("me " + me.x + ", " + me.y + ", " + me.z + " in " + game.level.levelName
                     + (other == null ? "; other player not shown" : "; other player shown at " + other[0] + ", " + other[1] + ", " + other[2])
-                    + "; health " + me.hp + "; " + menuState() + ", game clock " + Math.round(game.time) + " (counts only while the game runs)");
+                    + "; health " + me.hp + "; " + menuState() + ", game clock " + Math.round(game.time) + " (counts only while the game runs); "
+                    + Gdx.graphics.getFramesPerSecond() + " frames a second");
             if (!main.peers().isEmpty()) Main.log(players());
             if (spawned != null && other != null) {
                 RemotePlayer seen = main.monsters.remote(first);
@@ -584,10 +587,7 @@ final class Dev {
         }
         if (arena) {
             // The host stands at the start of its run before it sends the level, and runs go up in x.
-            if (inDungeon(game)) {
-                stand(game, (int) game.player.x + 2, (int) game.player.y);
-                Main.log("test helper: standing two tiles along from the host at " + game.player.x + ", " + game.player.y);
-            }
+            if (inDungeon(game)) standInArena(game, main.mySlot());
             return;
         }
         if (!apart) return;
@@ -607,6 +607,37 @@ final class Dev {
             }
         }
         Main.log("test helper: nowhere free to stand apart");
+    }
+
+    /** Along the run from the host, by slot (player 1 two tiles along, 2 three, 3 four, 4 one). */
+    private static final int[] ALONG = {2, 3, 4, 1};
+
+    /**
+     * arena, joiner: a tile of this player's own, so no two test players stand on one. The game stands at the
+     * host's place, the start of its run, when it takes the level. Players 1 to 4 stand along the run (ALONG);
+     * players 5 and up beside it, on the open tiles of the row on one side and then the other, in turn.
+     */
+    private static void standInArena(Game game, int slot) {
+        Level level = game.level;
+        int hx = (int) game.player.x, hy = (int) game.player.y;
+        if (slot >= 1 && slot <= ALONG.length) {
+            stand(game, hx + ALONG[slot - 1], hy);
+            Main.log("test helper: player " + slot + " standing " + ALONG[slot - 1] + " tile(s) along from the host at " + game.player.x + ", " + game.player.y);
+            return;
+        }
+        int beyond = Math.max(0, slot - ALONG.length - 1), row = beyond % 2 == 0 ? 1 : -1, wanted = beyond / 2;
+        float floor = level.getTile(hx, hy).floorHeight;
+        int found = 0;
+        for (int dx = 0; dx <= 5; dx++) {
+            Tile tile = level.getTileOrNull(hx + dx, hy + row);
+            if (tile == null || !tile.IsFree() || tile.isWater() || tile.hide || Math.abs(tile.floorHeight - floor) > 0.26f
+                    || tile.ceilHeight - tile.floorHeight < 1f) continue;
+            if (found++ < wanted) continue;
+            stand(game, hx + dx, hy + row);
+            Main.log("test helper: player " + slot + " standing beside the run at " + game.player.x + ", " + game.player.y);
+            return;
+        }
+        standAt(game, hx + 2, hy + row);
     }
 
     /** spot=DX:DY: on the open tile nearest (x, y), at about the height of the one there. */
@@ -632,7 +663,13 @@ final class Dev {
                 }
             }
         }
-        Main.log("test helper: nowhere open near " + x + ", " + y + " to stand");
+        // Nothing open by the level's tiles: the ground here is a model over them (the wilderness a first run
+        // begins in, whose tiles lie far below it). Stand there at this height; the game settles the player.
+        player.x = x + 0.5f;
+        player.y = y + 0.5f;
+        player.xa = 0f;
+        player.ya = 0f;
+        Main.log("test helper: no open tile near " + x + ", " + y + " by the level's tiles; standing there at this height, " + player.x + ", " + player.y);
     }
 
     private void takeShots(float delta) {

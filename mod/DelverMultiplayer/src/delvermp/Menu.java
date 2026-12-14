@@ -45,7 +45,8 @@ import java.lang.reflect.Field;
  * them. The main menu's row of buttons is a private field of the game's, read by name; if it cannot be read
  * the button is put on the menu's stage instead, in a corner.
  *
- * Hosting from the window opens a waiting room first (Session): the window then shows a row for everyone in
+ * Hosting from the window opens a waiting room first (Session): the window then shows how many players the
+ * room takes (the host has Fewer and More; also on the page while hosting a run), a row for everyone in
  * it (the same rows in every game), how each looks and whether each guest is ready, with the host's Start,
  * a Remove on each guest's row, Close and an invite list of online Steam friends, and a guest's Ready and Leave. A joiner's window opens by itself when they get into a
  * host's room, on the menu or over their game.
@@ -232,7 +233,7 @@ final class Menu {
         int guests = session.roomGuests();
         if (guests == 0) return "Waiting room open";
         String waiting = session.notReady();
-        return "Waiting room: " + (guests + 1) + " of " + Session.roomSize() + " players, "
+        return "Waiting room: " + (guests + 1) + " of " + session.roomSize() + " players, "
                 + (waiting == null ? "everyone is ready" : waiting + " not ready");
     }
 
@@ -329,7 +330,7 @@ final class Menu {
         private final Array<Actor> pressable = new Array<Actor>();
         /** The second page: the player's own name and looks. The third: Steam friends who are hosting. */
         private boolean playerPage, friendsPage, invitePage, publicPage;
-        private String friendsShown = "", roomShown = "";
+        private String friendsShown = "", roomShown = "", partyShown = "";
         /** The invite page: online friends when it was opened, which of them were invited, the page of them shown. */
         private java.util.List<Steam.Friend> online = new java.util.ArrayList<Steam.Friend>();
         private final java.util.Set<Long> invited = new java.util.HashSet<Long>();
@@ -344,7 +345,7 @@ final class Menu {
 
         /**
          * The game's own layout, then shrunk if the page is taller than the screen. A small game window has
-         * little room (the game sizes its windows by the screen), and a waiting room of four players with a
+         * little room (the game sizes its windows by the screen), and a waiting room of up to eight players with a
          * Remove button each, or a long note, would otherwise run off the top and bottom.
          */
         @Override
@@ -403,6 +404,7 @@ final class Menu {
                 makeLayout();
             }
             if (status != null) status.setText(statusText());
+            if (stageTable != null && shown == Session.State.HOSTING && !playerPage && !partyShown.equals(partyNow())) makeLayout();
             if (stageTable != null && main.session.inRoom() && !playerPage && !invitePage && !roomShown.equals(main.session.roomNow())) makeLayout();
             if ((friendsPage || publicPage) && stageTable != null) {
                 lookClock += delta;
@@ -412,6 +414,11 @@ final class Menu {
                 }
                 if (!friendsShown.equals(friendsNow())) makeLayout();
             }
+        }
+
+        /** The hosting page's "N of M players", as one string: the page is drawn again when it changes. */
+        private String partyNow() {
+            return (main.peers().size() + 1) + "/" + Session.partySize();
         }
 
         private String statusText() {
@@ -609,6 +616,10 @@ final class Menu {
                     }
                 })).colspan(3).fillX().padBottom(1f);
                 content.row();
+                if (shown == Session.State.HOSTING) {
+                    partyShown = partyNow();
+                    sizeRow(content, (main.peers().size() + 1) + " of " + Session.partySize() + " players", true);
+                }
             }
 
             Table foot = new Table();
@@ -705,13 +716,49 @@ final class Menu {
         }
 
         /**
+         * How many players the room or run takes, with how many are in it ("3 of 5 players"), and on the host's
+         * page the buttons that change it ("Fewer", "More"; Session.choosePartySize). Every game in a room shows
+         * the host's number.
+         */
+        private void sizeRow(Table content, String text, boolean host) {
+            final Session session = main.session;
+            Table line = new Table();
+            Label said = label(text);
+            said.setColor(0.7f, 0.7f, 0.7f, 1f);
+            line.add(said).align(8).expandX();
+            if (host && session.canChooseSize()) {
+                final int size = Session.partySize();
+                TextButton fewer = add(content, "Fewer", new Runnable() {
+                    @Override
+                    public void run() {
+                        session.choosePartySize(size - 1);
+                        makeLayout();
+                    }
+                });
+                fewer.setName("Fewer players");
+                TextButton more = add(content, "More", new Runnable() {
+                    @Override
+                    public void run() {
+                        session.choosePartySize(size + 1);
+                        makeLayout();
+                    }
+                });
+                more.setName("More players");
+                line.add(fewer).padLeft(4f);
+                line.add(more).padLeft(2f);
+            }
+            content.add(line).colspan(3).fillX().padTop(1f).padBottom(1f);
+            content.row();
+        }
+
+        /**
          * One player in the room: how they look, their name, a word on them, and on the host's page a Remove
          * button for a guest (named "Remove N", N counting the guests from 1 in the order shown).
          */
         private void playerRow(Table content, String figure, String name, String note, boolean lit, final int removeNumber) {
             Table line = new Table();
             TextureRegion picture = figure == null ? null : Figure.picture(figure);
-            // Small enough that four players, each with a Remove, fit the window in a 1280 by 720 game.
+            // Small: eight players, each with a Remove, fit the window in a 1280 by 720 game shrunk to about 85%.
             if (picture != null) line.add(new Image(new TextureRegionDrawable(picture))).size(16f).padRight(4f);
             else line.add().size(16f).padRight(4f);
             int longest = removeNumber > 0 ? 10 : 18;
@@ -743,7 +790,8 @@ final class Menu {
             boolean host = shown == Session.State.ROOM;
             java.util.List<Session.RoomRow> rows = session.roomRows();
             int guests = Math.max(0, rows.size() - 1);
-            boolean full = rows.size() >= Session.roomSize();
+            int size = session.roomSize();
+            boolean full = rows.size() >= size;
             String said;
             if (host) {
                 String waiting = session.notReady();
@@ -765,13 +813,14 @@ final class Menu {
             run.setColor(0.7f, 0.7f, 0.7f, 1f);
             content.add(run).colspan(3).width(210f).padBottom(2f);
             content.row();
+            sizeRow(content, rows.size() + " of " + size + " players", host);
             int number = 0;
             for (Session.RoomRow row : rows) {
                 String note = row.host ? "host" : row.ready ? "ready" : "not ready";
                 String name = row.name + (row.you && !host ? " (you)" : "");
                 playerRow(content, row.figure, name, note, row.host || row.ready, host && !row.host ? ++number : 0);
             }
-            if (!full) playerRow(content, null, "(a free place)", "", false, 0);
+            if (!full) playerRow(content, null, size - rows.size() == 1 ? "(a free place)" : "(" + (size - rows.size()) + " free places)", "", false, 0);
             String back = host ? session.returningGuests() : session.roomReturning() ? "you" : null;
             if (back != null) {
                 Label kept = label(host ? back + (back.contains(" and ") ? " have characters" : " has a character") + " in this run" : "Your character from this run is kept");

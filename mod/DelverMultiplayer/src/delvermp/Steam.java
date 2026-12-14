@@ -436,7 +436,7 @@ final class Steam {
     }
 
     /**
-     * The party is at its size (the waiting room's or the run's; Session.MAX_PLAYERS) or not: the lobby is marked
+     * The party is at its size (the waiting room's or the run's: as many players as the host chose, Session.partySize) or not: the lobby is marked
      * full and not joinable while it is, and joinable again once someone has left.
      */
     void partyFull(boolean full) {

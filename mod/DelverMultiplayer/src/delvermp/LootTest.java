@@ -788,7 +788,7 @@ final class LootTest {
         at(t, g -> putGold(g, 7, 0, hx + 1f));
         at(t + 1.5f, g -> pick(g, n("Test gold 7"), -1f));
         t += 3.5f;
-        final int[] amounts = {11, 10, 13, 9, 8};
+        final int[] amounts = {11, 10, 13, 9, 8, 12, 14};
         for (int k = 0; k < slots.size(); k++) {
             final int slot = slots.get(k), amount = amounts[k % amounts.length];
             at(t, g -> putGold(g, amount, slot, hx + 2f));

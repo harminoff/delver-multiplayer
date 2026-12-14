@@ -58,7 +58,7 @@ import java.util.Set;
  *
  * The waiting room (from 0.3.5; several guests from protocol 5): hosting from the Multiplayer window first
  * opens a room, on the menu or over the game being played, before any run is started. The host listens (and its
- * Steam lobby is made) as for a run, can invite online Steam friends from the window, and up to roomSize() - 1
+ * Steam lobby is made) as for a run, can invite online Steam friends from the window, and up to partySize() - 1
  * players who join are let in by the same rules as a run's (the run's records are read from its save) but not
  * yet welcomed: every game shows the room, who is in it, how each looks and whether each guest is ready
  * (Link.ROOM, both ways: the host lists everyone to every guest). The host can remove any one guest (they are
@@ -80,10 +80,13 @@ final class Session {
      */
     static final int PROTOCOL = 5;
     /**
-     * The most players a session holds, the host among them. The only place the number lives: everything else
-     * goes by the list of players (Main.peers()). A slot is a byte, so it can go to 256.
+     * The most players the mod lets a session hold, the host among them: the ceiling of the host's choice
+     * (partySize). Everything else goes by the list of players (Main.peers()) or by partySize. A slot is a byte,
+     * so it could go to 256.
      */
-    static final int MAX_PLAYERS = 4;
+    static final int MAX_PLAYERS = 8;
+    /** The fewest players a host can choose, and how many a host takes until it chooses (Settings.PLAYERS). */
+    static final int MIN_PLAYERS = 2, DEFAULT_PLAYERS = 4;
     /** The camp's level number. A first run begins above it, in the wilderness (-1); the dungeon is below. */
     private static final int CAMP = 0;
     private static final float ASK_TIMEOUT = 15f, HELLO_TIMEOUT = 10f, CONNECT_TIMEOUT = 60f;
@@ -108,7 +111,7 @@ final class Session {
     private boolean roomFresh;
     /** The run's records, read from its save when the room opened; null for a new run. */
     private CoopSave.Run roomRun;
-    /** The players in the room besides the host, in the order they came (up to roomSize() - 1). */
+    /** The players in the room besides the host, in the order they came (up to partySize() - 1). */
     private final java.util.List<Guest> guests = new java.util.ArrayList<Guest>();
     /** Something the room shows changed: every guest is sent the room again at the end of the frame. */
     private boolean roomDirty;
@@ -164,6 +167,8 @@ final class Session {
     private boolean roomReturning, myReady;
     /** Everyone in the host's room as the host last listed them; empty from a host that sends no list. */
     private java.util.List<RoomRow> roomRows = new java.util.ArrayList<RoomRow>();
+    /** How many players the host's room takes, as the host last said; 0 from a host that does not say. */
+    private int roomSizeSaid;
     /** The room as last written to the log. */
     private String roomSeen = "";
 
@@ -226,20 +231,74 @@ final class Session {
     // What the waiting room shows (Menu)
 
     /**
-     * The most players the waiting room takes, the host among them: MAX_PLAYERS. A test game may ask for fewer
-     * (party=N), to see a full room with fewer games; never more.
+     * How many players this game's session takes when it hosts, the host among them: the host's choice, kept in
+     * its settings (Settings.PLAYERS, MIN_PLAYERS to MAX_PLAYERS, DEFAULT_PLAYERS until chosen). The one answer
+     * for the waiting room and for a run being played alike: who is let in, the refusal, the free places shown and
+     * the Steam lobby's full mark all go by it. A test game may set it with party=N, which wins over the setting.
      */
-    static int roomSize() {
+    static int partySize() {
         String asked = Dev.value("party");
         if (asked != null) {
             try {
                 int wanted = Integer.parseInt(asked.trim());
-                if (wanted >= 2 && wanted < MAX_PLAYERS) return wanted;
+                if (wanted >= MIN_PLAYERS && wanted <= MAX_PLAYERS) return wanted;
             } catch (NumberFormatException notANumber) {
-                // the full size
+                // the setting
             }
         }
-        return MAX_PLAYERS;
+        return Settings.number(Settings.PLAYERS, DEFAULT_PLAYERS, MIN_PLAYERS, MAX_PLAYERS);
+    }
+
+    /** How many players are in this host's session now, the host among them: its room's, or its run's. */
+    private int playersHere() {
+        if (state == State.ROOM) return guests.size() + 1;
+        if (state == State.HOSTING || state == State.STARTING_HOST) return main.peers().size() + 1;
+        return 1;
+    }
+
+    /** Host: whether the room or the run has as many players as it takes. */
+    private boolean partyFull() {
+        return playersHere() >= partySize();
+    }
+
+    /** Host: the Steam lobby says full or not, as the party is now. */
+    private void markFull() {
+        main.steam.partyFull(partyFull());
+    }
+
+    /** The refusal a player is given when the room or the run has as many players as it takes. */
+    private static String fullText() {
+        return "The party is full (" + partySize() + " players)";
+    }
+
+    /** Host: whether this game may change how many players its session takes now (its room or run is open). */
+    boolean canChooseSize() {
+        return state == State.ROOM || state == State.HOSTING;
+    }
+
+    /**
+     * Host: takes this many players from now on, kept in the settings for the next session too. Never fewer than
+     * are here already, nor outside MIN_PLAYERS to MAX_PLAYERS. Takes effect at once: the room's free places in
+     * every game, who is let in, and the Steam lobby's full mark.
+     */
+    void choosePartySize(int wanted) {
+        int size = Math.max(Math.max(MIN_PLAYERS, playersHere()), Math.min(MAX_PLAYERS, wanted));
+        if (Dev.value("party") != null) {
+            Main.log("party size: party=" + Dev.value("party") + " was asked for in this test game; it stays " + partySize());
+            return;
+        }
+        if (size == partySize()) return;
+        Settings.set(Settings.PLAYERS, String.valueOf(size));
+        Main.log("party size: this host's session now takes " + size + " players (" + playersHere() + " here)");
+        main.tell("The party now takes " + size + " players");
+        roomDirty = true;
+        if (canChooseSize()) markFull();
+    }
+
+    /** The size the room or run takes: the host's own choice, or in a host's room what the host said. */
+    int roomSize() {
+        if (state == State.IN_ROOM && roomSizeSaid > 0) return roomSizeSaid;
+        return partySize();
     }
 
     /** Host: how many players are in the room besides the host. */
@@ -311,7 +370,7 @@ final class Session {
     /** Everything the room shows, as one string: the window is drawn again when it changes. */
     String roomNow() {
         if (!inRoom()) return "";
-        StringBuilder now = new StringBuilder(state == State.ROOM ? "room|" : "in|").append(roomRunText()).append('|').append(roomReturning);
+        StringBuilder now = new StringBuilder(state == State.ROOM ? "room|" : "in|").append(roomRunText()).append('|').append(roomReturning).append('|').append(roomSize());
         for (RoomRow row : roomRows()) now.append('|').append(row.name).append(row.figure).append(row.ready).append(row.inRun).append(row.you);
         return now.toString();
     }
@@ -711,7 +770,7 @@ final class Session {
         if (refusal != null) {
             // said below
         } else if (game == null || game.gameOver || game.getSaveSlot() != CoopSave.RUN_SLOT || run == null) refusal = "The host is not playing its co-op run right now";
-        else if (main.peerById(id) == null && main.peerById(alias) == null && main.freeSlot() < 0) refusal = "The party is full (" + MAX_PLAYERS + " players)";
+        else if (main.peerById(id) == null && main.peerById(alias) == null && main.freeSlot() < 0) refusal = fullText();
         else if (run.member(id)) returning = true;
         else if (Identity.isSteam(id) && !Identity.isSteam(alias) && Identity.valid(alias) && run.member(alias)) {
             // In the run under the id of their file (before Steam, or by socket): known by their Steam id from now on.
@@ -732,7 +791,7 @@ final class Session {
         int slot = main.freeSlot();
         if (slot < 0) {
             Main.log("refused " + who + ": no slot is free");
-            send(link, Link.REFUSE, "The party is full (" + MAX_PLAYERS + " players)");
+            send(link, Link.REFUSE, fullText());
             link.finish(1000);
             return;
         }
@@ -810,7 +869,7 @@ final class Session {
         Guest again = guestById(id);
         int others = guests.size() - (again != null ? 1 : 0);
         if (removed.contains(id)) refusal = "The host removed you from this waiting room";
-        else if (others + 1 >= roomSize()) refusal = "The party is full (" + roomSize() + " players)";
+        else if (others + 1 >= partySize()) refusal = fullText();
         else if (!roomAware) refusal = "The host is in a waiting room, which needs version 0.3.5 or later of the multiplayer mod: update it, or join once the run has started";
         else if (roomRun != null && roomRun.member(id)) returning = true;
         else if (roomRun != null && Identity.isSteam(id) && !Identity.isSteam(alias) && Identity.valid(alias) && roomRun.member(alias)) {
@@ -831,10 +890,10 @@ final class Session {
         } else {
             guests.add(guest);
         }
-        main.steam.partyFull(guests.size() + 1 >= roomSize());
+        markFull();
         roomDirty = true;
         Main.log("let " + who + " into the waiting room" + (returning ? ", a player in the run" : ", new to the run") + ", drawn as " + guest.figure
-                + "; " + (guests.size() + 1) + " of " + roomSize() + " players in the room");
+                + "; " + (guests.size() + 1) + " of " + partySize() + " players in the room");
         main.tell(guest.shown() + " is in the waiting room");
     }
 
@@ -851,7 +910,7 @@ final class Session {
      * run already, or there is a free place in it.
      */
     boolean hasRoomFor(String id) {
-        if (state == State.ROOM) return guestById(id) != null || guests.size() + 1 < roomSize();
+        if (state == State.ROOM) return guestById(id) != null || guests.size() + 1 < partySize();
         if (state == State.HOSTING) return main.peerById(id) != null || !main.partyFull();
         return true;
     }
@@ -860,8 +919,9 @@ final class Session {
      * Host: what each guest's game shows of the room. ROOM, host to guest: the host's name and figure, the run, a
      * byte of flags for the guest it is sent to (1 ready, 2 in the run already); then (from protocol 5) a byte
      * count and for each player in the room, the host first and then the guests in the order they came: the name,
-     * the figure, and a byte of flags (ROW_READY, ROW_IN_RUN, ROW_YOU for the guest it is sent to, ROW_HOST).
-     * Names only, never an identity.
+     * the figure, and a byte of flags (ROW_READY, ROW_IN_RUN, ROW_YOU for the guest it is sent to, ROW_HOST);
+     * then (from 0.4.0) a byte: how many players the room takes (partySize), so every game shows the same free
+     * places. Names only, never an identity.
      */
     private void sendRoom() {
         roomDirty = false;
@@ -884,6 +944,7 @@ final class Session {
                     out.writeUTF(guest.figure);
                     out.writeByte((guest.ready ? ROW_READY : 0) | (guest.returning ? ROW_IN_RUN : 0) | (guest == to ? ROW_YOU : 0));
                 }
+                out.writeByte(partySize());
                 to.link.send(Link.ROOM, bytes.toByteArray());
             }
         } catch (IOException impossible) {
@@ -928,7 +989,7 @@ final class Session {
         main.tell(guest.shown() + " left the waiting room");
         guest.link.close();
         guests.remove(guest);
-        main.steam.partyFull(guests.size() + 1 >= roomSize());
+        markFull();
         roomDirty = true;
     }
 
@@ -950,7 +1011,7 @@ final class Session {
         send(guest.link, Link.REFUSE, "The host removed you from the waiting room");
         guest.link.finish(1000);
         guests.remove(guest);
-        main.steam.partyFull(guests.size() + 1 >= roomSize());
+        markFull();
         roomDirty = true;
     }
 
@@ -1021,7 +1082,7 @@ final class Session {
             String shown = guest.name.isEmpty() ? "Player " + slot : guest.name;
             if (slot < 0) {
                 Main.log("refused " + shown + " at the start: no slot is free");
-                send(guest.link, Link.REFUSE, "The party is full (" + MAX_PLAYERS + " players)");
+                send(guest.link, Link.REFUSE, fullText());
                 guest.link.finish(1000);
                 continue;
             }
@@ -1046,6 +1107,7 @@ final class Session {
             roomReturning = (flags & 2) != 0;
             // From protocol 5: everyone in the room, host first.
             java.util.List<RoomRow> rows = new java.util.ArrayList<RoomRow>();
+            int size = 0;
             if (in.available() > 0) {
                 int count = in.readUnsignedByte();
                 for (int i = 0; i < count; i++) {
@@ -1057,14 +1119,18 @@ final class Session {
                     rows.add(new RoomRow(name.isEmpty() ? (host ? "The host" : "A player") : name, figure, host, (said & ROW_READY) != 0, (said & ROW_IN_RUN) != 0,
                             (said & ROW_YOU) != 0));
                 }
+                // From 0.4.0: how many players the room takes, the host's choice.
+                if (in.available() > 0) size = Math.max(MIN_PLAYERS, Math.min(MAX_PLAYERS, in.readUnsignedByte()));
             }
             StringBuilder seen = new StringBuilder();
             for (RoomRow row : rows) seen.append(seen.length() == 0 ? "" : ", ").append(row.name).append(row.host ? " (host)" : row.you ? " (this game)" : "").append(row.ready ? " ready" : "");
+            if (size > 0) seen.append("; takes ").append(size).append(" players");
             if (!seen.toString().equals(roomSeen)) {
                 roomSeen = seen.toString();
                 Main.log("the waiting room now: " + (rows.isEmpty() ? "(no list)" : roomSeen));
             }
             roomRows = rows;
+            roomSizeSaid = size;
         } catch (IOException unreadable) {
             Main.log("an unreadable word from the host's waiting room; ignored");
         }
@@ -1408,6 +1474,7 @@ final class Session {
         }
         roomRows = new java.util.ArrayList<RoomRow>();
         roomSeen = "";
+        roomSizeSaid = 0;
         if (was == State.HOSTING) {
             if (main.connected()) {
                 main.send(Link.END, text(why));

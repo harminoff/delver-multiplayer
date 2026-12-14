@@ -5,7 +5,10 @@
 # a few seconds apart, all from test/game, and waits for every one to close. Give each a quit=N option or they
 # never do. A last argument that is a number is the port (DELVERMP_PORT; ports of their own let several parties
 # run at once). "host" and "join" are added to the options for you (they press F9 and F10 from the menu), and
-# so are "small" and a place on screen.
+# so are "small" and a place on screen. Up to seven joiners each have a place of their own on a 1920 by 1080
+# screen or larger (host and joiners in three rows); an eighth or later shares one. Each game is given an
+# invented name unless its options name one (name=...): the host Ava, the joiners Ben, Cy, Dee, Eve, Fay, Gus,
+# Hal, Ivy, in order. (The name is kept in that game's identity file, as the menu's Name field keeps it.)
 #
 # Each joiner is a player of its own: joiner K uses the identity file multiplayer-id-joinK.txt (joiner 1:
 # multiplayer-id-join.txt, the same one run-pair.sh's joiner uses) and so the settings file
@@ -61,7 +64,10 @@ count=${#args[@]}
 
 # Joiner K's name for its log and process id file, and its identity file.
 name_of() { if [ "$1" -eq 1 ]; then echo join; else echo "join$1"; fi; }
-places=("680:40" "20:420" "680:420" "1340:40" "1340:420" "20:800" "680:800")
+places=("680:40" "1340:40" "20:420" "680:420" "1340:420" "20:800" "680:800" "1340:800")
+names=(Ben Cy Dee Eve Fay Gus Hal Ivy)
+# The options with an invented name added, unless they name one already.
+named() { case ",$1," in *,name=*) echo "$1" ;; *) echo "name=$2,$1" ;; esac; }
 
 # Every joiner log from before, so none from a larger party is mistaken for this one's.
 rm -f "$test/host.log" "$test"/join.log "$test"/join[0-9]*.log "$test"/join-again.log
@@ -78,11 +84,11 @@ kill_game() {
     esac
 }
 
-"$here/run-test.sh" host "host,small,at=20:40,$standin$hostopts" "$port" &
+"$here/run-test.sh" host "host,small,at=20:40,$standin$(named "$hostopts" Ava)" "$port" &
 sleep 8
 for k in $(seq 1 "$count"); do
     name="$(name_of "$k")"
-    opts="${args[$((k-1))]}"
+    opts="$(named "${args[$((k-1))]}" "${names[$(((k-1) % ${#names[@]}))]}")"
     place="${places[$(((k-1) % ${#places[@]}))]}"
     peer=
     [ -n "$standin" ] && peer="peer=$name,"
@@ -104,7 +110,7 @@ for k in $(seq 1 "$count"); do
         if [ -n "$again" ]; then
             sleep "$again"
             echo "run-party: starting $name again"
-            DELVERMP_ID_FILE="multiplayer-id-$name.txt" "$here/run-test.sh" "$name-again" "join,small,at=$place,$standin$peer$againo" "$port"
+            DELVERMP_ID_FILE="multiplayer-id-$name.txt" "$here/run-test.sh" "$name-again" "join,small,at=$place,$standin$peer$(named "$againo" "${names[$(((k-1) % ${#names[@]}))]}")" "$port"
         fi
     ) &
     [ "$k" -lt "$count" ] && [ "$gap" != "0" ] && sleep "$gap"
