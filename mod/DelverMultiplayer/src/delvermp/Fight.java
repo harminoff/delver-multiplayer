@@ -54,6 +54,10 @@ import java.util.IdentityHashMap;
  * again. If a death was over before it could be seen coming (hurt and finished in one of the game's turns),
  * the experience is taken back afterwards.
  *
+ * How much. A monster is worth what the game gives for it times the toughness the host's game gave it for the
+ * number of players (Toughness): the joiner whose kill it is is sent that, and for the host's player's kill the
+ * part the game did not give is added (hostKill).
+ *
  * Kills. A monster that dies on the host dies in the joiner's game too (Link.MIRROR_DIED), through the
  * game's own Monster.die: the death sound, blood and the corpse, but no loot (the host's game drops that).
  * The message says whose kill it was; the joiner's game gives its player the experience and counts the kill
@@ -501,6 +505,7 @@ final class Fight {
         Kill kill = new Kill();
         if (claim == null) {
             kill.by = HOST;
+            hostKill(monster, mine, null);
             return kill;
         }
         // Hurt and finished within one of the game's turns: the last loss was never looked at.
@@ -508,18 +513,47 @@ final class Fight {
         // A joiner who has left since is owed nothing (left() hands their monsters back; this is for one that slipped by).
         boolean theirs = claim.by == JOINER && claim.joiner != null && mirror.main.peers().contains(claim.joiner);
         kill.by = theirs ? JOINER : HOST;
-        if (!theirs) return kill;
+        if (!theirs) {
+            hostKill(monster, mine, claim);
+            return kill;
+        }
         kill.slot = claim.joiner.slot();
         if (claim.taken >= 0) {
             kill.exp = claim.taken;
         } else {
+            // The game gave the host's player its own experience for it; the joiner gets it times the toughness.
             kill.exp = experience(monster);
+            int given = Toughness.gameExperience(monster);
             int had = mine.exp;
-            mine.exp = Math.max(0, mine.exp - kill.exp);
-            if (kill.exp > 0) Main.log("fight: " + monster.name + " was " + claim.joiner + "'s and died before that could be seen coming: the host's player's experience " + had + " back to " + mine.exp);
+            mine.exp = Math.max(0, mine.exp - given);
+            if (given > 0) Main.log("fight: " + monster.name + " was " + claim.joiner + "'s and died before that could be seen coming: the host's player's experience " + had + " back to " + mine.exp);
         }
         mine.history.monstersKilled = Math.max(0, mine.history.monstersKilled - 1);
         return kill;
+    }
+
+    /**
+     * Host: a death that was the host's player's. The game gave them its own experience for it (unless it was
+     * held back for a joiner who has since gone); the rest of what a tougher monster is worth is added here.
+     */
+    private void hostKill(Monster monster, Player mine, Claim claim) {
+        int worth, given;
+        if (monster.givesExp) {
+            worth = experience(monster);
+            given = Toughness.gameExperience(monster);
+        } else if (claim != null && claim.taken >= 0) {
+            // Held back for a joiner who left before left() could hand it back: the game gave nothing.
+            worth = claim.taken;
+            given = 0;
+        } else {
+            return;
+        }
+        int extra = worth - given;
+        if (extra <= 0) return;
+        int had = mine.exp;
+        mine.addExperience(extra);
+        Main.log("fight: " + monster.name + " was the host's player's kill, x" + Toughness.given(monster) + " tough: worth " + worth + " experience ("
+                + given + " from the game, " + extra + " added); " + had + " to " + mine.exp);
     }
 
     /** MIRROR_DIED: level, number, experience, where, whose (NOBODY, HOST, JOINER), then the joiner's slot (0 unless JOINER). */
@@ -531,9 +565,12 @@ final class Fight {
         return body.array();
     }
 
-    /** What Monster.die gives the player in its seat. */
+    /**
+     * What the monster is worth to whoever kills it: what Monster.die gives the player in its seat, times the
+     * toughness the monster was given for the number of players (Toughness).
+     */
     static int experience(Monster monster) {
-        return monster.givesExp ? 3 + monster.level : 0;
+        return Toughness.experience(monster);
     }
 
     // Reflection on the monster's private parts

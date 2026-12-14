@@ -277,6 +277,9 @@ final class Mirror extends Feature {
                     if (!entity.isActive || !KIND.is(entity)) continue;
                     int number = ids.of(entity);
                     if (number == 0) {
+                        // One that appeared earlier this frame (a death's spawn in a monster's turn) is made as
+                        // tough as it is to be before any joiner gets a copy.
+                        if (entity instanceof Monster) main.toughness.scale((Monster) entity);
                         number = ids.assign(entity);
                         spawn(number, entity, tag, "appeared", null);
                     }

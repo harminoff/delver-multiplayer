@@ -63,6 +63,11 @@ import com.interrupt.dungeoneer.tiles.Tile;
  *               test games use invented names (Ava, Ben, Cy, Dee, ...), never a real one
  *   party=N     host: its room and run take N players at most, the host among them (Session.MIN_PLAYERS to
  *               MAX_PLAYERS), in place of the player's setting, which is left as it is (Session.partySize)
+ *   toughlog    host: log each monster as it is given its toughness for the number of players (name, health
+ *               before and after, factor, players, experience), and, on each level it enters, every monster
+ *               there with its health and factor, marked "(before)" if it had its toughness already (a level
+ *               come back to, a co-op save loaded again) or "(now)". Without it the host still logs one line a
+ *               level: how many monsters had their toughness before and how many were given it (Toughness)
  *
  * Every two seconds in a game, a "me ..." line says where this player is and where the first other player is
  * shown, and how many frames a second the game draws; while connected, a "players:" line says, for each other player by slot and name, where

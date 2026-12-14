@@ -101,6 +101,8 @@ public final class Main implements Runnable {
     private boolean wasSwinging;
 
     final Monsters monsters = new Monsters();
+    /** Host: how much tougher monsters are for the number of players, given once to each (not a Feature: it runs alone too). */
+    final Toughness toughness = new Toughness(this);
     /** The host's monsters as the joiner shows them, and the numbers both games know them by. */
     final Mirror mirror = new Mirror();
     /** Who is down (Downed); the stairs rule and the monsters ask it. */
@@ -226,6 +228,9 @@ public final class Main implements Runnable {
 
         Game game = playing();
         boolean coop = game != null && session.isSessionGame(game);
+        // Host: monsters new to the run get their toughness for the number of players, before this frame sends
+        // the level or a monster to anyone (and whether or not anyone has joined).
+        if (hosting && coop) toughness.frame(game, connected());
         // Only the co-op game is ever shared: the host's run, the joiner's scratch game. Never another.
         if (game == null || !connected() || !coop) {
             backs.frame(coop ? game : null, false);
