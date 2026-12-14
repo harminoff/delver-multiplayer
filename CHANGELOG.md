@@ -5,8 +5,9 @@ For each upload, add a heading here and write the change notes for Steam in `wor
 
 ## 0.5.1 (not released yet)
 
-Fixes from the first game played between two PCs (over Steam, with a stranger from the public list). Plays with
-0.5.0 (protocol 6), but each fix needs 0.5.1 where it says.
+Fixes from the first game played between two PCs (over Steam, with a stranger from the public list), and what the
+players asked for after it: each other on the map, a way to say simple things, the stairs rule holding in the
+camp, and Escape. Plays with 0.5.0 (protocol 6), but each fix needs 0.5.1 where it says.
 
 - A joiner opening a door, pressing a button or using a lever now does it in the host's game too. Before, a Use
   press from the keyboard never reached the mod: the game takes in a key press after the mod's frame and acts on
@@ -14,7 +15,44 @@ Fixes from the first game played between two PCs (over Steam, with a stranger fr
   on the joiner. The same held for the stairs and the way to ??? (the game took them alone) and for picking items
   up by Use (they were asked for after the fact). Now, while a shared level is played, a Use key press waits for
   the mod's next frame (a sixtieth of a second) so the mod sees it first. The joiner needs 0.5.1. A mouse button
-  set to Use was never affected. A gamepad's Use may still be (not looked at).
+  set to Use was never affected. A gamepad's Use waits in the same way (its list of button presses is held like
+  the key's; tried through the game's own gamepad code, not with a real gamepad).
+- The party leaves the camp only together. The camp's stairs down are opened by the button beside them, and a Use
+  there lands on the button, not the stairs: the game went down at once, alone, whoever pressed it, and the others
+  were pulled along. A Use on a button that opens stairs now counts as a Use on those stairs: that player waits
+  there, and the party goes when everyone has done it. The host needs 0.5.1, and so does a joiner to be counted
+  as waiting (an older joiner's press is held back and nothing happens: from reading the code, not run).
+- A backstop for the stairs rule: if anything else tries to change floor while others are connected and the
+  party has not agreed to it, the game stays in the level and that player waits at the stairs instead (the log
+  says HELD BACK). The game has by then put the level aside, so its music starts again and torches' flames and
+  sounds in flight stay out until the next floor: this is for what gets past the rule, not the usual way.
+- The waiting lines say what to do. The one waiting sees "The party goes down only when everyone is here"; the
+  others see "Go there and press E: the party goes down together" (with their own Use key). Walking off the
+  stairs says the party will not go without you.
+- Players see each other on the map. Each player has a colour (the host yellow, then cyan, pink, orange, lime,
+  violet, teal, tan), the same in every game. On the small map in the corner a player near by is a square, and
+  one further off is an arrow on the map's edge pointing their way. On the whole map (the map key) each is a
+  square with their name. A knocked-down player flashes red and is named "(down)"; an out player is a grey square
+  where they fell. Players show even in parts of the level you have not seen (the map itself fills in only where
+  you have been). Each game does this for itself: only that game needs 0.5.1.
+- Quick messages: press T, then a number from 1 to 9, to say Thanks, Over here, Help, Wait, Let's go, Yes, No,
+  Sorry or Take this. Everyone else sees who said it and where they are ("Ben: Over here! (to your left, 5
+  tiles)"), the words over that player's head for a few seconds, and hears a sound. It works while knocked down.
+  While the list is open the number keys don't use the hotbar. Only the number is sent, so each game shows its
+  own words and nothing anyone types is ever shown; the host checks each message and how often a player speaks
+  (three at once, then one every two seconds) before passing it on, and every game checks again. If T is one of
+  your key bindings the next free letter is used. "Your player" in the Multiplayer window has a tick box to
+  switch them off. Everyone who is to see them needs 0.5.1, the host too (an older game takes no notice).
+- Escape works again while others are connected. The game looks at whether Escape is held, every tick, to open
+  the pause menu or close the menu on top; since no menu stops the world while others are connected, that
+  check also ran under the pause menu it had just opened and closed it in the next frame, so Escape seemed to do
+  nothing, and a held Escape closed the level-up choice. Now, while Escape is held over a menu, the menu stops
+  the game's own tick as it does alone and the mod runs the world's turn itself, so nothing stops for the others.
+  Each game needs 0.5.1 for its own Escape.
+- In the Multiplayer window, Escape goes back a page, and closes the window from its main page or the waiting
+  room. It never leaves a room or a run. Before, it closed the whole window from any page.
+- Fixed: a joiner's game could fail to take a level whose stairs it listed for the log (two loops over the
+  level's things, one inside the other).
 - Joiners hear the host's monsters: alerted, swinging, calling out and fleeing (the host's game tells the
   joiners, Link.MIRROR_VOICES), and walking for those that have a walking sound. Before, a joiner heard a
   monster only when their own hit made it cry out. Both games need 0.5.1.
@@ -22,6 +60,11 @@ Fixes from the first game played between two PCs (over Steam, with a stranger fr
   host's level. The joiner needs 0.5.1.
 - The tests now press Use the way a player's key does (through the game's own keyDown, after the mod's frame),
   so they would have caught this. `nohold` turns the wait off, to see the old fault.
+- For testers: `tools/test-escape.sh` (Escape everywhere, a pair against a game alone; `--old` shows the fault);
+  MenuTest's `esc`, `key NAME`, `look`, `options`, `levelup`; CoopTest's `padstairs=`, `sneak=`, `stepaway=` and
+  the old faults by `noopeners`, `nogate`, `nopadhold`; `MapMarksTest` (`mapat=`, `mapshots=`, `mapsay=`,
+  `mapgo=`); `QuickTest` (`say=`, `sayburst=`, `sayhold=`, `sayflood=`, `saybad=`, `barkey=`, `quick=`,
+  `sayshots=`).
 
 ## 0.5.0 (2026-12-14)
 

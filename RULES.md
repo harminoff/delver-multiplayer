@@ -23,7 +23,12 @@ The floor changes only when every living player is standing at the stairs. A pla
 the party is waiting for. Players are never on different floors (the game holds one level at a time).
 
 As built: being at the stairs means having pressed Use on them and staying within a tile and a half. Warps
-between levels follow the same rule, and so does the way out of the dungeon (below).
+between levels follow the same rule, and so does the way out of the dungeon (below). A button that opens stairs
+(the camp's stairs down have one beside them) counts as those stairs. The one waiting is told "The party goes
+down only when everyone is here"; the others are told who waits and "Go there and press E: the party goes down
+together"; a player who walks off the stairs is told the party will not go without them. Should the game try to
+change floor in some way the rule did not catch, it is held in the level and that player waits at the stairs
+instead (0.5.1).
 
 ### Death: knocked down, revived, or out until the next floor (built)
 A player who runs out of health is knocked down where they fell, with a short time to be revived: 16 seconds
@@ -105,8 +110,10 @@ Defaults chosen on 2026-12-13 while building; the owner can change any of them.
   mirror the host's, and the host's monsters must see more than one player. The game refers to "the player"
   in 293 places, so the second point was the main technical risk. The spike showed it can be done for
   monsters' own turns; arrows, spells and traps still only know the host's player.
-- **Stairs** needs the game's own stair use held back until the party is ready. The game already has a
-  switch that makes the player ignore stairs.
+- **Stairs** needs the game's own stair use held back until the party is ready. (The game's switch that makes
+  the player ignore stairs does not stop a Use on them, so it is no help: the mod takes the Use press before
+  the game sees it, holds the buttons and warps that change level, and stands at the game's level change screen
+  as a last check.)
 - **Reviving** needs a player's death caught before the game ends the run and deletes the save, which it
   does on the frame after health reaches zero.
 - **Fresh characters** needs a save location of its own. The game's saves are numbered folders, so a co-op
