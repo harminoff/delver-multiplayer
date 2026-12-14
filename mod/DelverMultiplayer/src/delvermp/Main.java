@@ -278,6 +278,8 @@ public final class Main implements Runnable {
         backs.frame(game, together);
         // After Downed has said whether each stand-in shows, and after it has been placed.
         for (Peer peer : peersView) peer.tag.frame(game, peer.standIn, peer.look, peer.name(), downed.knocked(peer));
+        // Last: Escape held over a menu stops the game's tick as alone, and the world's turn is taken here instead.
+        menus.escapeCheck(game);
     }
 
     /**

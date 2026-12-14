@@ -1,11 +1,18 @@
 package delvermp;
 
 import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.Input;
 import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.PixmapIO;
+import com.badlogic.gdx.utils.Array;
 import com.badlogic.gdx.utils.ScreenUtils;
 import com.interrupt.dungeoneer.GameApplication;
+import com.interrupt.dungeoneer.game.Game;
+import com.interrupt.dungeoneer.input.Actions;
+import com.interrupt.dungeoneer.overlays.LevelUpOverlay;
+import com.interrupt.dungeoneer.overlays.OptionsOverlay;
+import com.interrupt.dungeoneer.overlays.Overlay;
 import com.interrupt.dungeoneer.overlays.OverlayManager;
 import com.interrupt.dungeoneer.overlays.PauseOverlay;
 
@@ -19,12 +26,20 @@ import java.io.File;
  *                           tried again each frame for five seconds, then given up with a line in the log.
  *
  * Steps: "mainmenu" (leave the splash screen for the main menu), "open" (press the Multiplayer button of the
- * main menu or of the pause menu, whichever is up), "pause" (open the game's pause menu), "close" (close the
- * menu on top, as Escape does), "address TEXT" and
- * "name TEXT" (type into that field), "shot NAME" (a picture of the screen, ../menu/NAME.png), "room" (log the
- * rows the waiting room shows in this game, in order), and anything else is the text of a button or tick box of
- * the window to press, e.g. "Host a co-op run", "Join address". In the host's waiting room each guest's row has a
- * Remove button: "Remove N" presses the N-th guest's (counted from 1 below the host), "Remove" the first's.
+ * main menu or of the pause menu, whichever is up), "pause" (open the game's pause menu), "options" (open the
+ * game's options as the pause menu's Options button does), "levelup" (open the game's level-up choice, as a new
+ * level does), "close" (close the menu on top, as Escape in most menus does), "address TEXT" and "name TEXT"
+ * (type into that field), "shot NAME" (a picture of the screen, ../menu/NAME.png), "room" (log the rows the
+ * waiting room shows in this game, in order), "esc" (press the Escape key as a player does, for about a tenth of
+ * a second: TestKeys; "esc N" holds it N frames), "key NAME" (press the key bound to the game's action NAME, e.g.
+ * MAP or INVENTORY, or else the key of that name, e.g. I, the same way), "look" (log what is up: the menus open,
+ * bottom first, the Multiplayer window's page, whether the inventory is open, and the game's clock, which stands
+ * still while the game is stopped), and anything else is the text of a button or tick box of the window to press,
+ * e.g. "Host a co-op run", "Join address". In the host's waiting room each guest's row has a Remove button:
+ * "Remove N" presses the N-th guest's (counted from 1 below the host), "Remove" the first's.
+ *
+ * The option noescape leaves out what Menus does for Escape held over a menu in a connected game (0.5.1 and
+ * before), to see the old fault: the pause menu Escape opens is closed again in the next frame.
  */
 final class MenuTest {
     private final Menu menu;
@@ -43,6 +58,7 @@ final class MenuTest {
     }
 
     void frame() {
+        TestKeys.frame();
         float delta = Gdx.graphics.getDeltaTime();
         clock += delta;
         if (next >= steps.length) return;
@@ -80,10 +96,44 @@ final class MenuTest {
             OverlayManager.instance.push(new PauseOverlay());
             return true;
         }
+        if (what.equals("options")) {
+            // As the pause menu's Options button: the pause menu (if up) goes, the game's options open.
+            if (Main.playing() == null || OverlayManager.instance == null) return false;
+            Overlay current = OverlayManager.instance.current();
+            if (current instanceof PauseOverlay) OverlayManager.instance.remove(current);
+            OverlayManager.instance.push(new OptionsOverlay());
+            return true;
+        }
+        if (what.equals("levelup")) {
+            // As a new level (or the game's elixir) does: the level-up choice, a menu with no Escape of its own.
+            Game game = Main.playing();
+            if (game == null || OverlayManager.instance == null) return false;
+            OverlayManager.instance.push(new LevelUpOverlay(game.player));
+            return true;
+        }
         if (what.equals("close")) {
             // As Escape in a menu does: the top one goes.
             if (OverlayManager.instance == null || OverlayManager.instance.current() == null) return false;
             OverlayManager.instance.pop();
+            return true;
+        }
+        if (what.equals("esc") || what.startsWith("esc ")) {
+            int frames = what.length() > 4 ? Integer.parseInt(what.substring(4).trim()) : 6;
+            return TestKeys.press(Input.Keys.ESCAPE, frames);
+        }
+        if (what.startsWith("key ")) {
+            String name = what.substring(4).trim();
+            Integer key = null;
+            for (Actions.Action action : Actions.Action.values()) {
+                if (action.name().equalsIgnoreCase(name)) key = Actions.keyBindings.get(action);
+            }
+            if (key == null) key = Input.Keys.valueOf(name.toUpperCase());
+            if (key == null || key < 0) throw new IllegalArgumentException("no key " + name);
+            return TestKeys.press(key, 6);
+        }
+        if (what.equals("look")) {
+            if (TestKeys.busy()) return false;
+            Main.log("menu test: up: " + lookAround());
             return true;
         }
         if (what.startsWith("address ")) return menu.type("address", what.substring(8).trim());
@@ -103,6 +153,31 @@ final class MenuTest {
             return true;
         }
         return menu.press(what);
+    }
+
+    /** What a player would see is up: the menus, bottom first, the window's page, the inventory, the game's clock. */
+    private String lookAround() {
+        StringBuilder up = new StringBuilder();
+        Array<Overlay> open = Menus.open();
+        if (open == null || open.size == 0) up.append("no menu");
+        else {
+            for (int i = 0; i < open.size; i++) {
+                Overlay overlay = open.get(i);
+                if (i > 0) up.append(", ");
+                up.append(overlay.getClass().getSimpleName());
+                if (!overlay.visible) up.append(" (closing)");
+            }
+        }
+        String page = menu.page();
+        if (page != null) up.append("; the Multiplayer window shows \"").append(page).append('"');
+        Game game = Main.playing();
+        if (game != null) {
+            up.append(game.getShowingMenu() ? "; inventory open" : "; inventory shut");
+            up.append("; game clock ").append(Math.round(game.time * 10f) / 10f);
+        } else {
+            up.append("; no game being played");
+        }
+        return up.toString();
     }
 
     private static void shot(String name) {

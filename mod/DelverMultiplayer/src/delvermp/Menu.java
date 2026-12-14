@@ -314,7 +314,9 @@ final class Menu {
     /** Presses the Multiplayer button of whichever of the game's menus is showing. */
     boolean pressOpen() {
         Overlay current = OverlayManager.instance == null ? null : OverlayManager.instance.current();
-        TextButton target = current instanceof PauseOverlay ? pauseButton : menuButton;
+        Screen screen = GameApplication.instance == null ? null : GameApplication.instance.getScreen();
+        // The main menu's button only on the main menu: one left from before a game would take the game away.
+        TextButton target = current instanceof PauseOverlay ? pauseButton : screen instanceof MainMenuScreen ? menuButton : null;
         return target != null && target.getStage() != null && click(target);
     }
 
@@ -330,6 +332,11 @@ final class Menu {
 
     boolean showing() {
         return open != null;
+    }
+
+    /** The heading of the page the window shows, or null when it is not open. */
+    String page() {
+        return open == null ? null : open.heading;
     }
 
     Main main() {
@@ -368,6 +375,8 @@ final class Menu {
         private final java.util.Set<Long> invited = new java.util.HashSet<Long>();
         private int invitePart;
         private float lookClock;
+        /** The heading of the page shown ("Multiplayer", "Waiting room", "Your player", ...). */
+        private String heading = "";
 
         Window(boolean inGame) {
             this.inGame = inGame;
@@ -433,7 +442,7 @@ final class Menu {
             ui.addListener(new InputListener() {
                 @Override
                 public boolean keyDown(InputEvent event, int keycode) {
-                    if (keycode == 131 || keycode == 4) close();
+                    if (keycode == 131 || keycode == 4) back();
                     return false;
                 }
             });
@@ -481,6 +490,16 @@ final class Menu {
 
         private void close() {
             OverlayManager.instance.remove(this);
+        }
+
+        /**
+         * Escape: what the page's Back button does, a page back (the main page or the room from the others), and
+         * from the main page or the room, the window closes. It never leaves a room or a run.
+         */
+        private void back() {
+            Actor back = find("Back");
+            if (back == null || !click(back)) close();
+            Main.log("menu: Escape: the window " + (open == this ? "shows \"" + heading + "\"" : "is closed"));
         }
 
         /** Closes every menu that is up, then carries the choice out from the main menu or the game. */
@@ -543,6 +562,7 @@ final class Menu {
             if (shown != Session.State.IDLE) publicPage = false;
             Label header = label(modsPage ? (modsHost != null ? "The host's mods" : "Mods") : playerPage ? "Your player" : invitePage ? "Invite a Steam friend" : room ? "Waiting room"
                     : friendsPage && shown == Session.State.IDLE ? "Steam friends hosting" : publicPage ? "Public games" : "Multiplayer");
+            heading = header.getText().toString();
             header.setAlignment(1);
             content.add(header).colspan(3).width(210f).padBottom(2f);
             content.row();
