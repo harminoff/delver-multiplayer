@@ -1,6 +1,7 @@
 package delvermp;
 
 import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.utils.IntArray;
 import com.interrupt.dungeoneer.GameInput;
 import com.interrupt.dungeoneer.entities.Entity;
 import com.interrupt.dungeoneer.entities.Player;
@@ -18,12 +19,97 @@ import java.lang.reflect.Method;
  * something itself (the stairs rule, for one) asks in its frame, which runs before the game's tick,
  * whether Use was newly pressed and on what, and takes the press out of the game's input so the game
  * never acts on it. Features run in the order of Main's list, so the first to take a press has it.
+ *
+ * A key press reaches the game after this mod's frame has run and is acted on and cleared by the game's tick in
+ * the same frame, so the frame would never see it. While a shared level is played, a Use key press is therefore
+ * held back from the game's list of key events (HeldKeys) until the start of the mod's next frame, when it goes
+ * in: the features see it first, and whatever they leave reaches the game's tick a frame late. A mouse button
+ * set to Use needs none of this: the game works out a new mouse press at the end of its tick, which this mod's
+ * next frame sees.
  */
 final class Use {
     private static Method pickEntity;
     private static boolean pickFailed;
+    private static boolean holdLogged;
+    /** Use presses a test asked for, to go in as a real key does: after this mod's frame, before the game's tick. */
+    private static int testPresses;
 
     private Use() {
+    }
+
+    /** The game's key events, holding back a Use key press made between this mod's frames while told to. */
+    private static final class HeldKeys extends IntArray {
+        boolean holding;
+        boolean inFrame;
+        int held;
+
+        HeldKeys(IntArray from) {
+            super(Math.max(16, from.size));
+            addAll(from);
+        }
+
+        @Override
+        public void add(int value) {
+            if (holding && !inFrame) {
+                Integer key = Actions.keyBindings.get(Actions.Action.USE);
+                if (key != null && key == value) {
+                    held++;
+                    return;
+                }
+            }
+            super.add(value);
+        }
+    }
+
+    /** At the start of this mod's frame: a Use key press held back since the last one goes into the game's input. */
+    static void beforeFrame() {
+        HeldKeys keys = keys(false);
+        if (keys == null) return;
+        keys.inFrame = true;
+        Integer key = Actions.keyBindings.get(Actions.Action.USE);
+        while (keys.held > 0) {
+            keys.held--;
+            if (key != null) keys.add(key);
+        }
+    }
+
+    /** At the end of this mod's frame: whether a Use key press is held back until the next (a shared level is played). */
+    static void afterFrame(boolean hold) {
+        if (Dev.has("nohold")) hold = false;   // the test of what happens without the hold
+        HeldKeys keys = keys(hold);
+        if (keys != null) {
+            keys.inFrame = false;
+            keys.holding = hold;
+            if (hold && !holdLogged) {
+                holdLogged = true;
+                Main.log("a Use key press now waits for this mod's next frame, so the shared level's rules see it first");
+            }
+        }
+        if (testPresses > 0) {
+            testPresses = 0;
+            Game game = Game.instance;
+            Integer key = Actions.keyBindings.get(Actions.Action.USE);
+            if (game != null && game.input != null && key != null) {
+                game.input.keyDown(key);
+                game.input.keyUp(key);
+            }
+        }
+    }
+
+    /** Tests: a Use press as a player's key makes it, through the game's own keyDown, after this frame. */
+    static void pressAsAKey() {
+        testPresses++;
+    }
+
+    private static HeldKeys keys(boolean install) {
+        Game game = Game.instance;
+        GameInput input = game == null ? null : game.input;
+        if (input == null || input.keyEvents == null) return null;
+        if (input.keyEvents instanceof HeldKeys) return (HeldKeys) input.keyEvents;
+        if (!install) return null;
+        HeldKeys keys = new HeldKeys(input.keyEvents);
+        input.keyEvents = keys;
+        return keys;
     }
 
     /**

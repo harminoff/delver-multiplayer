@@ -181,8 +181,12 @@ public final class Main implements Runnable {
     private final Runnable everyFrame = new Runnable() {
         @Override
         public void run() {
+            boolean hold = false;
             try {
+                Use.beforeFrame();
+                featuresRan = false;
                 frame();
+                hold = featuresRan;
                 // What this frame queued goes now rather than a frame later.
                 if (packets != null) packets.flush();
                 failures = 0;
@@ -198,10 +202,19 @@ public final class Main implements Runnable {
                     session.reset();
                     failures = 0;
                 }
+            } finally {
+                try {
+                    Use.afterFrame(hold);
+                } catch (Throwable ignored) {
+                    // Never in the way of the next frame.
+                }
             }
             Gdx.app.postRunnable(this);
         }
     };
+
+    /** Whether this frame ran the features (a shared level is played): a Use key press then waits for them. */
+    private boolean featuresRan;
 
     private void frame() {
         if (!closingWatched) watchClosing();
@@ -258,6 +271,7 @@ public final class Main implements Runnable {
             together |= here;
             showStandIn(game, peer, here);
         }
+        featuresRan = true;
         for (Feature feature : features) feature.frame(game, together);
         backs.frame(game, together);
         // After Downed has said whether each stand-in shows, and after it has been placed.
@@ -1028,6 +1042,12 @@ public final class Main implements Runnable {
             player.levelNum = levelNum;
             level.setPlayer(player);
             level.init(Level.Source.LEVEL_LOAD);
+            // The level's music and ambient sound, as the game's own change of level starts them.
+            try {
+                level.initAudio();
+            } catch (Throwable quiet) {
+                log("the host's level's music did not start: " + quiet);
+            }
             player.x = x;
             player.y = y;
             player.z = z;
@@ -1044,7 +1064,7 @@ public final class Main implements Runnable {
             if (dev != null) dev.levelTaken(game, x, y);
             for (Feature feature : features) feature.levelShared(game);
             tell("You are in the host's level");
-            log("took level " + id + " (" + level.levelName + ", " + bytes.length / 1024 + " KB)");
+            log("took level " + id + " (" + level.levelName + ", " + bytes.length / 1024 + " KB); music " + (com.interrupt.dungeoneer.Audio.music != null && com.interrupt.dungeoneer.Audio.music.isPlaying() ? "playing (" + level.music + ")" : "not playing (" + level.music + ")"));
         } catch (Throwable problem) {
             problem.printStackTrace();
             tell("Could not load the host's level: " + problem);

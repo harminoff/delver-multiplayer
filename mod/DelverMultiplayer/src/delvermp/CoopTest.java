@@ -555,8 +555,7 @@ final class CoopTest extends Feature {
         orbFrames++;
         if (orbAim.isActive) lookAt(game.player, orbAim);
         if (orbFrames == 3) {
-            Integer key = Actions.keyBindings.get(Actions.Action.USE);
-            if (key != null && game.input != null) game.input.keyEvents.add(key);
+            Use.pressAsAKey();
             Main.log("coop test: pressing Use on the orb (the game would use " + (Use.picked(game) == orbAim ? "it" : Loot.name(Use.picked(game))) + ")");
         } else if (orbFrames == 30) {
             boolean lies = orbAim.isActive && Ids.listOf(game.level, orbAim) >= 0;
@@ -635,8 +634,7 @@ final class CoopTest extends Feature {
         frames++;
         if (frames == 3) {
             main.stairs.lastCaught = null;
-            Integer key = Actions.keyBindings.get(Actions.Action.USE);
-            if (key != null && game.input != null) game.input.keyEvents.add(key);
+            Use.pressAsAKey();
             Main.log("coop test: pressing Use on the " + PartyStairs.name(standing));
         } else if (frames == 5) {
             if (main.stairs.lastCaught == standing) {

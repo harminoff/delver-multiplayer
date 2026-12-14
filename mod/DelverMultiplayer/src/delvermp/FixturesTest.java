@@ -484,8 +484,7 @@ final class FixturesTest {
             if (frames == 3) {
                 Entity picked = Use.picked(game);
                 fixtures.lastUsed = null;
-                Integer key = Actions.keyBindings.get(Actions.Action.USE);
-                if (key != null && game.input != null) game.input.keyEvents.add(key);
+                Use.pressAsAKey();
                 Main.log("fixtures test: pressing Use on " + Fixtures.name(target) + " " + number + " (the game's pick: "
                         + (picked == target ? "it" : Fixtures.name(picked)) + ")");
             } else if (frames == 30) {

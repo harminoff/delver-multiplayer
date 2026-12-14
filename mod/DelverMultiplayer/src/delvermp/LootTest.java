@@ -1253,8 +1253,7 @@ final class LootTest {
     }
 
     private static void press(Game game) {
-        Integer key = Actions.keyBindings.get(Actions.Action.USE);
-        if (key != null && game.input != null) game.input.keyEvents.add(key);
+        Use.pressAsAKey();
     }
 
     private static void hold(GameInput input, Actions.Action action, boolean down) {

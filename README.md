@@ -593,6 +593,16 @@ not (they live outside it); a monster or frame they did not cover keeps the pain
 
 ## Found along the way
 
+- A key press reaches the game after the mod's frame (libGDX runs posted runnables, then the window's input, then
+  the game's render) and the game's tick acts on it and clears it (`GameInput.tick`) in the same frame, so the
+  mod's frame never sees a key press. Found only in the first game between two PCs (0.5.0): every test had put
+  its Use press straight into the game's key list from inside the mod's frame. `Use` now holds a Use key press
+  back (the game's `keyEvents` list is swapped for a libGDX `IntArray` that holds it) until the mod's next
+  frame, and the tests press keys through the game's own `keyDown` after the frame (`Use.pressAsAKey`). A mouse
+  press is worked out at the end of the game's tick, so the mod's next frame sees it.
+- The game plays a monster's sounds from its own tick, and starts a level's music in its own change of level
+  (`Level.initAudio`): neither runs in a joiner's game, whose copies never tick and whose level comes from
+  the host (0.5.1: `Voices`, and `initAudio` after the host's level is taken).
 - Two games run side by side on one PC without trouble, and neither pauses when its window is not in front.
 - The second game on a PC can't start Steam: steamworks4j unpacks `steam_api64.dll` to one shared temp
   folder and the first game holds it open. Steam P2P will need two PCs (and two Steam accounts) to test.

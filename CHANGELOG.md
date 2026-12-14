@@ -3,6 +3,26 @@
 The first `## ` heading is the version `tools\package-workshop.ps1` puts in the Workshop item's `version.txt`.
 For each upload, add a heading here and write the change notes for Steam in `workshop\changenotes.txt`.
 
+## 0.5.1 (not released yet)
+
+Fixes from the first game played between two PCs (over Steam, with a stranger from the public list). Plays with
+0.5.0 (protocol 6), but each fix needs 0.5.1 where it says.
+
+- A joiner opening a door, pressing a button or using a lever now does it in the host's game too. Before, a Use
+  press from the keyboard never reached the mod: the game takes in a key press after the mod's frame and acts on
+  it in the same frame. So the joiner's own game opened the door, the host's never did, and the door shut again
+  on the joiner. The same held for the stairs and the way to ??? (the game took them alone) and for picking items
+  up by Use (they were asked for after the fact). Now, while a shared level is played, a Use key press waits for
+  the mod's next frame (a sixtieth of a second) so the mod sees it first. The joiner needs 0.5.1. A mouse button
+  set to Use was never affected. A gamepad's Use may still be (not looked at).
+- Joiners hear the host's monsters: alerted, swinging, calling out and fleeing (the host's game tells the
+  joiners, Link.MIRROR_VOICES), and walking for those that have a walking sound. Before, a joiner heard a
+  monster only when their own hit made it cry out. Both games need 0.5.1.
+- Joiners hear the level's music and ambient sound. The joiner's game never started them when it took the
+  host's level. The joiner needs 0.5.1.
+- The tests now press Use the way a player's key does (through the game's own keyDown, after the mod's frame),
+  so they would have caught this. `nohold` turns the wait off, to see the old fault.
+
 ## 0.5.0 (2026-12-14)
 
 A mod check: everyone in a run needs the same mods that change the game. Everyone needs this version: a game on

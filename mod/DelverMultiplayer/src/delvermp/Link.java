@@ -62,6 +62,11 @@ abstract class Link {
      */
     static final byte MIRROR_AILMENTS = 25;
     /**
+     * 26: VOICES, host to joiner (from 0.5.1): the host's monsters were alerted, swung, called out or fled this
+     * frame, so the joiner's copies make the same sound (Voices). A game that does not know it hears none.
+     */
+    static final byte MIRROR_VOICES = 26;
+    /**
      * 48 to 63: the stairs rule (PartyStairs) and knocked-down players (Downed). DOWNED, each game of its own
      * player: up, knocked down or out, the seconds left and allowed, the knock-downs this run, and whether a
      * revive has stopped the countdown. READY, each game: what its player is at (kind, x, y), then (from 0.3.4)
