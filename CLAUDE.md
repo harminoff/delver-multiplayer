@@ -6,7 +6,7 @@ same dungeon, in the same run (two in the released 0.3.5; up to eight, at the ho
 [RULES.md](RULES.md) (how a co-op run plays, and which rules are decided) and [CHANGELOG.md](CHANGELOG.md).
 Read the README section you need before changing that part; do not re-research what it already records.
 
-## Where it stands (2026-12-13)
+## Where it stands (2026-12-14)
 
 - **Released: 0.4.0** (2026-12-13), on the Steam Workshop as item **3855135530**, which is **public** (the
   owner asked for that on 2026-12-13). 0.3.5 was uploaded from commit `f0803a7`; 0.4.0 is the commit headed
@@ -18,6 +18,11 @@ Read the README section you need before changing that part; do not re-research w
   players" says what was tested (two to four games on one PC by address, the party size with up to eight)
   and what was not (anything over Steam with more than one joiner). The Workshop text and pictures show
   eight players (how they were taken: `workshop\UPLOAD.md`).
+- **Built, not released: 0.5.0, the mod check** (2026-12-14), on branch `claude/suspicious-edison-23dbab`
+  (not merged, not pushed, not on the Workshop; its `workshop\` texts are not written yet). Protocol 6: a 0.4
+  game and a 0.5 game refuse each other. Everyone in a run must have the same mods that change the game;
+  README "Mods" says how they are told apart and what was tested (by address with stand-in mods) and what was
+  not (subscribing, the Workshop overlay, the lobby's list of mods between two Steam accounts).
 - The released wire protocol is `Session.PROTOCOL = 5` (0.4.0); 0.3.0 to 0.3.5 were 4 and play only with each other. An
   older build ignores message types it does not know. New fields go at the end of a message, which older
   builds never read (the waiting room's HELLO does this).
@@ -94,7 +99,7 @@ Possible follow-ups to public games, not asked for yet: a block list, paging on 
 
 | Path | What |
 |------|------|
-| `mod\DelverMultiplayer\src\delvermp\` | The mod: about 21,000 lines of Java in one package (54 files) |
+| `mod\DelverMultiplayer\src\delvermp\` | The mod: about 26,000 lines of Java in one package (57 files) |
 | `mod\DelverMultiplayer\java\main.txt` | Names `delvermp.Main`, which the code mod loader starts. Compiled classes land beside it (git-ignored) |
 | `mod\DelverMultiplayer\backs\` | Shipped back-view sheets for the game's monsters, and `backs.txt` |
 | `setup\` | `DelverMultiplayerSetup.jar`: what a subscriber's Steam launch line runs. Puts the code mod loader into `delver.jar`, then starts the game |
@@ -138,9 +143,19 @@ It runs on the game's bundled Java 8, so the mod is compiled with `--release 8`.
   the friends and public lists, invites and who is let in: a friend in the lobby, or any member when the
   host chose Public.
 - `SafeLoad` is the gate on every class named in what the other game sends (rule 10).
+- `Mods` (0.5.0) is the mod check. It looks at every mod folder once a start: a mod "changes the game" if it
+  has a `java` folder or play data (`data` files other than art definitions, `generator`, `levels`, `maps`,
+  stray `.dat`/`.bin`); Delver HD and this mod never count. Each counted mod is its Workshop id (or `local:`
+  and its folder name), a 12-letter hash of the files that count, and a cleaned name; never a path. The
+  joiner sends its list at the end of HELLO, the host answers with `Link.MODS` before ACCEPT/REFUSE and
+  refuses a list that is not the same. `Mods.setOn` switches a mod through the game's `ModManager` and
+  `save/modslist.dat`; a code mod, or a data mod whose art, words or `game.dat` the game reads only at start,
+  waits for a restart (`Mods.waitingForRestart`), and nothing hosts or joins until then. The run's mods are
+  `save\20\delvermp\mods.txt` (`CoopSave`). `Steam` puts the host's list in its lobby (`mods`, `modlist`).
 - `Menu` adds a Multiplayer button to the game's main menu and pause menu and shows a window built on the
   game's own `WindowOverlay`: the main page, the friends list, Find a public game, the waiting room, the
-  invite list and Your player. `Settings` is the player's `multiplayer-settings.txt` (figure, name tags,
+  invite list, Your player and Mods (tick boxes on the host's side, the host's list against yours after a
+  refusal). `Settings` is the player's `multiplayer-settings.txt` (figure, name tags,
   public, the last address). The keys F7, F9, F10 and F11 still do what the menu does, and the tests press
   them.
 - From 0.4.0 there is no single "other player": `Main` keeps a list of `Peer`s (`main.peers()`), each
@@ -287,3 +302,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/upload-workshop.ps1 -C
 - A host alone leaves monsters as the game made them (`Toughness` marks nothing); they get the factor in the
   frame the first joiner comes in. A test that wants the factor of three or more players needs a level the
   host enters after everyone is in (a descent, the stairs) or the waiting room's Start.
+- The game's font draws no `;` (nothing at all, not a question mark): text shown in the game uses full
+  stops and colons. Some older messages still have semicolons and lose them.
+- Every test game shares `test\game\mods`, so the two games of a pair have the same mods. To give them
+  different ones, `tools/stand-in-mods.sh make` and the options `modsoff=` and `modsgone=` (in memory only).
+  A switch made by a menu test (`Switch on N`, a tick box) is written to `test\game\save\modslist.dat`, which
+  the copy did not have before: delete it after the test (`stand-in-mods.sh remove` takes the stand-ins'
+  lines out).

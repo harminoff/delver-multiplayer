@@ -3,6 +3,38 @@
 The first `## ` heading is the version `tools\package-workshop.ps1` puts in the Workshop item's `version.txt`.
 For each upload, add a heading here and write the change notes for Steam in `workshop\changenotes.txt`.
 
+## 0.5.0 (not released yet)
+
+A mod check: everyone in a run needs the same mods that change the game. Everyone needs this version: a game on
+0.4 and a game on 0.5 refuse each other (protocol 6).
+
+- A mod "changes the game" if it has code, or data the game plays by: items, monsters, entities, the game's
+  own settings, the HUD, dungeons, levels, generator themes and chunks. A mod with only pictures, textures,
+  sounds, music, shaders, fonts or words is only for the player who has it and is never checked. Delver HD
+  and this mod are never checked.
+- Joining, a player whose mods that change the game are not the host's (one missing, one the host does not
+  use, or another version of one) is refused, and told which. A player who was in the run is held to the
+  same rule when coming back. The waiting room checks again at Start, in case the host's mods changed.
+- The refused player's Multiplayer window opens on **The host's mods**: each of the host's mods against
+  theirs, with what to do: **Subscribe** for a Workshop item they lack or have another version of (with
+  its Workshop address, to do by hand), **Switch on** for one they have switched off, **Switch off** for
+  one the host does not use, and "ask the host" for one that is not on the Workshop. Mods are never sent
+  from one game to another.
+- **Mods** (on the Multiplayer page and in the waiting room) lists every mod you have: those that change
+  the game with a tick box each, and those only for you. A switch is saved the game's own way
+  (`save\modslist.dat`, as the game's Mods menu does). Switching is done on the main menu, outside a
+  session, or in your waiting room while nobody is in it.
+- A code mod switched on or off, and a data mod switched on that has its own pictures or words, take effect
+  only when Delver starts again: until then the game neither hosts nor joins, and says so. Any other data
+  mod switched on or off counts from the next run.
+- Over Steam, the friends list and the public list mark a run that needs other mods, with a **Mods** button
+  to see which, before joining.
+- The co-op run remembers the mods it was played with (`save\20\delvermp\mods.txt`). Continuing it with
+  other mods shows "This run was played with other mods" in the waiting room, with what changed; it is
+  allowed.
+- For testers: `tools/stand-in-mods.sh` makes small stand-in mods in the test copy; `modsoff=A+B`,
+  `modsgone=A+B`, `modsgarbage` and `protocol=N` are new test options.
+
 ## 0.4.0 (2026-12-13)
 
 Up to eight players in a run, as many as the host chooses (four until it chooses). Everyone needs this version: a game on 0.3.x and a game on 0.4 refuse each other
