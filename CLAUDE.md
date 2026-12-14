@@ -22,7 +22,8 @@ Read the README section you need before changing that part; do not re-research w
   (not merged, not pushed, not on the Workshop; its `workshop\` texts are not written yet). Protocol 6: a 0.4
   game and a 0.5 game refuse each other. Everyone in a run must have the same mods that change the game;
   README "Mods" says how they are told apart and what was tested (by address with stand-in mods) and what was
-  not (subscribing, the Workshop overlay, the lobby's list of mods between two Steam accounts).
+  not (the Workshop page in Steam's overlay, the lobby's list of mods between two Steam accounts). The mod
+  never subscribes to a Workshop item itself: an id from another game could name anything (rule 9's spirit).
 - The released wire protocol is `Session.PROTOCOL = 5` (0.4.0); 0.3.0 to 0.3.5 were 4 and play only with each other. An
   older build ignores message types it does not know. New fields go at the end of a message, which older
   builds never read (the waiting room's HELLO does this).
@@ -143,14 +144,17 @@ It runs on the game's bundled Java 8, so the mod is compiled with `--release 8`.
   the friends and public lists, invites and who is let in: a friend in the lobby, or any member when the
   host chose Public.
 - `SafeLoad` is the gate on every class named in what the other game sends (rule 10).
-- `Mods` (0.5.0) is the mod check. It looks at every mod folder once a start: a mod "changes the game" if it
-  has a `java` folder or play data (`data` files other than art definitions, `generator`, `levels`, `maps`,
-  stray `.dat`/`.bin`); Delver HD and this mod never count. Each counted mod is its Workshop id (or `local:`
+- `Mods` (0.5.0) is the mod check. It looks at every mod folder (again when its files change): a mod
+  "changes the game" if it has code (`java\main.txt`, `.class`, `.jar`) or play data (`data` files other than
+  art definitions, `generator`, `levels`, `maps`, stray `.dat`/`.bin`/`.json`); Delver HD and this mod never
+  count. Each counted mod is its Workshop id (or `local:`
   and its folder name), a 12-letter hash of the files that count, and a cleaned name; never a path. The
   joiner sends its list at the end of HELLO, the host answers with `Link.MODS` before ACCEPT/REFUSE and
   refuses a list that is not the same. `Mods.setOn` switches a mod through the game's `ModManager` and
-  `save/modslist.dat`; a code mod, or a data mod whose art, words or `game.dat` the game reads only at start,
-  waits for a restart (`Mods.waitingForRestart`), and nothing hosts or joins until then. The run's mods are
+  `save/modslist.dat`; what needs a restart is judged against a snapshot taken at the start
+  (`Mods.waitingForRestart`), and nothing hosts or joins until then, nor with more than 64 (`Mods.whyNotNow`).
+  A guest's room messages carry its list again; the host rechecks at Start and the guest on WELCOME. While a
+  run is played here the game's `ModManager.refresh()` is never called (`Mods.live`). The run's mods are
   `save\20\delvermp\mods.txt` (`CoopSave`). `Steam` puts the host's list in its lobby (`mods`, `modlist`).
 - `Menu` adds a Multiplayer button to the game's main menu and pause menu and shows a window built on the
   game's own `WindowOverlay`: the main page, the friends list, Find a public game, the waiting room, the

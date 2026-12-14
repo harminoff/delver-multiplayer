@@ -80,6 +80,8 @@ import com.interrupt.dungeoneer.tiles.Tile;
  *   modsgone=A+B  as modsoff, and this game behaves as if those folders were not there at all
  *   modsgarbage[=short]  joiner: its HELLO carries a broken list of mods (too many lines, or with =short one
  *               bad line); host: its Link.MODS does
+ *   modsoffat=T:A+B  as modsoff, T seconds after the start (a player switching mods in the game's own Mods menu)
+ *   modsquiet   joiner in a waiting room: does not tell the host when its mods change (to see the check on WELCOME)
  *   protocol=N  say protocol N instead of Session.PROTOCOL (5 is 0.4.0's), to see an older or newer game refused
  *
  * Every two seconds in a game, a "me ..." line says where this player is and where the first other player is

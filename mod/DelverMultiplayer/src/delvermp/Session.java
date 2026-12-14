@@ -142,8 +142,13 @@ final class Session {
         final boolean returning;
         String figure;
         boolean ready;
-        /** Their mods as their HELLO said: checked again at Start, in case the host's changed meanwhile. */
+        /**
+         * Their mods as their HELLO said, then as their room messages say (a guest can switch mods in the game's own
+         * Mods menu while in the room): checked again at Start. Null if the last list did not read.
+         */
         java.util.List<Mods.Entry> mods;
+        /** Their game said a mod switch of theirs waits for a restart. */
+        boolean modsWaiting;
 
         Guest(Link link, String id, String name, String knownAs, boolean returning, String figure) {
             this.link = link;
@@ -1007,6 +1012,8 @@ final class Session {
                         DataInputStream in = new DataInputStream(new ByteArrayInputStream(message.body));
                         boolean ready = (in.readByte() & 1) != 0;
                         String figure = shownAs(in.readUTF());
+                        // Since 0.5.0: the guest's mods now, and whether a switch of theirs waits for a restart.
+                        if (in.available() > 0) guestModsSaid(guest, in);
                         if (ready != guest.ready) Main.log(guest.shown() + (ready ? " is ready" : " is not ready"));
                         if (ready != guest.ready || !figure.equals(guest.figure)) roomDirty = true;
                         guest.ready = ready;
@@ -1089,10 +1096,13 @@ final class Session {
         java.util.List<Mods.Entry> hostMods = Mods.counted();
         for (Guest guest : guests) {
             if (!guest.link.open()) continue;
-            String modsNow = guest.mods == null ? null : Mods.refusal(hostMods, guest.mods);
+            // Either side may have switched mods (the game's own Mods menu) while they waited: checked with what the
+            // guest's last room message said, and the guest's game checks its own again when welcomed.
+            String modsNow = guest.mods == null ? "Your game's list of mods could not be read"
+                    : guest.modsWaiting ? "You switched mods: restart Delver, then join again"
+                    : Mods.refusal(hostMods, guest.mods);
             if (modsNow != null) {
-                // The host's mods changed while they waited (the game's own Mods menu): they are told what it has now.
-                Main.log("refused " + guest.shown() + " at the start: the host's mods changed: " + modsNow);
+                Main.log("refused " + guest.shown() + " at the start: " + modsNow);
                 sendMods(guest.link);
                 send(guest.link, Link.REFUSE, modsNow);
                 guest.link.finish(1000);
@@ -1195,15 +1205,21 @@ final class Session {
         }
     }
 
-    /** Joiner: what the host's game shows of this player in its room. */
+    /** Joiner: what the host's game shows of this player in its room, and (since 0.5.0) its mods as they are now. */
     private void sendMine() {
         if (asking == null) return;
         figureSent = Main.myFigure();
+        java.util.List<Mods.Entry> mine = Mods.counted();
+        boolean waiting = Mods.whyNotNow() != null;
+        modsSent = Mods.signature(mine) + (waiting ? "+restart" : "");
         try {
             ByteArrayOutputStream bytes = new ByteArrayOutputStream();
             DataOutputStream out = new DataOutputStream(bytes);
             out.writeByte(myReady ? 1 : 0);
             out.writeUTF(figureSent);
+            String text = Dev.has("modsgarbage") ? Mods.garbage() : Mods.text(mine);
+            out.writeUTF(text.length() > Mods.TEXT_LONGEST ? "" : text);
+            out.writeByte(waiting ? 1 : 0);
             asking.send(Link.ROOM, bytes.toByteArray());
         } catch (IOException impossible) {
             throw new IllegalStateException(impossible);
@@ -1242,6 +1258,40 @@ final class Session {
             return;
         }
         if (!Main.myFigure().equals(figureSent)) sendMine();
+        // The player may switch mods in the game's own Mods menu while in the room: the host hears of it.
+        modsClock += Gdx.graphics.getDeltaTime();
+        if (modsClock > 2f && !Dev.has("modsquiet")) {
+            modsClock = 0f;
+            String now = Mods.signature(Mods.counted()) + (Mods.whyNotNow() != null ? "+restart" : "");
+            if (!now.equals(modsSent)) {
+                Main.log("this game's mods changed in the waiting room: now " + Mods.describe(Mods.counted()) + (Mods.whyNotNow() != null ? ", waiting for a restart" : "") + "; the host is told");
+                sendMine();
+            }
+        }
+    }
+
+    /** Joiner in a room: the mods last told to the host (signature, "+restart" while a switch waits), and a clock for looking again. */
+    private String modsSent = "";
+    private float modsClock;
+
+    /** Host: a guest's room message carried its mods now (since 0.5.0). A list that does not read leaves them unknown. */
+    private void guestModsSaid(Guest guest, DataInputStream in) throws IOException {
+        String text = in.readUTF();
+        boolean waiting = in.available() > 0 && in.readByte() != 0;
+        java.util.List<Mods.Entry> mods;
+        try {
+            mods = Mods.parse(text);
+        } catch (IOException unreadable) {
+            if (guest.mods != null) Main.log("the list of mods in " + guest.shown() + "'s room message does not read: " + unreadable.getMessage());
+            guest.mods = null;
+            return;
+        }
+        if (guest.mods == null || !Mods.same(guest.mods, mods) || waiting != guest.modsWaiting) {
+            Main.log(guest.shown() + "'s mods in the waiting room: " + Mods.describe(mods) + (waiting ? ", waiting for a restart" : "")
+                    + (Mods.refusal(Mods.counted(), mods) == null ? ": the same as the host's" : ": NOT the host's"));
+        }
+        guest.mods = mods;
+        guest.modsWaiting = waiting;
     }
 
     /** Joiner: ready to start, or not; the host sees it. */
@@ -1323,6 +1373,22 @@ final class Session {
     }
 
     private void welcomed(byte[] body) {
+        // The mods may have changed since the host checked them (switched in the game's own Mods menu meanwhile).
+        String modsNow = Mods.whyNotNow();
+        if (modsNow == null && hostMods != null && !Mods.same(hostMods, Mods.counted())) {
+            modsNow = "Your mods changed and are not the host's any more";
+            modsRefused = true;
+        }
+        if (modsNow != null) {
+            Main.log("left as the run started: " + modsNow + " (this game's mods: " + Mods.describe(Mods.counted()) + ")");
+            main.tell(modsNow);
+            asking.send(Link.BYE, new byte[0]);
+            asking.finish(1000);
+            asking = null;
+            state = State.IDLE;
+            main.leave();
+            return;
+        }
         byte[] character = null;
         boolean tutorial;
         String host;
@@ -1598,7 +1664,7 @@ final class Session {
 
     /** True, after telling the player, when a mod switch waits for Delver to restart: no hosting or joining till then. */
     private boolean modsWait() {
-        String wait = Mods.restartText();
+        String wait = Mods.whyNotNow();
         if (wait == null) return false;
         main.tell(wait);
         return true;
@@ -1633,7 +1699,7 @@ final class Session {
             return "Your game's list of mods could not be read";
         }
         helloMods = theirs;
-        if (Mods.restartText() != null) return "The host switched mods and must restart Delver first";
+        if (Mods.whyNotNow() != null) return "The host switched mods and must restart Delver first";
         String refusal = Mods.refusal(Mods.counted(), theirs);
         Main.log("mods of " + who + ": " + Mods.describe(theirs) + (refusal == null ? ": the same as the host's" : ": NOT the host's"));
         return refusal;
@@ -1662,11 +1728,14 @@ final class Session {
         Main.log("refused, and the host's mods are not this game's: the Mods page shows what to do");
     }
 
-    /** Menu: once after a refusal for mods, true (and then false until the next one). */
-    boolean takeModsRefused() {
-        boolean was = modsRefused;
+    /** Menu: a refusal for mods waits to be shown on the Mods page. */
+    boolean modsRefused() {
+        return modsRefused;
+    }
+
+    /** Menu: the Mods page for the last refusal is shown (or there is nothing to show). */
+    void modsPageShown() {
         modsRefused = false;
-        return was;
     }
 
     /** Joiner: the host's mods from its last answer, or null. */
@@ -1674,6 +1743,11 @@ final class Session {
         return hostMods;
     }
 
+
+    /** Whether a co-op run is being played (or started) here, hosted or joined: the Mods page then only reads. */
+    boolean inRun() {
+        return state == State.HOSTING || state == State.STARTING_HOST || state == State.JOINED || state == State.STARTING_JOIN;
+    }
 
     /** Whether the player may switch mods now: null if so, else why not. Only from the main menu, before any session. */
     String whyNoModSwitch() {

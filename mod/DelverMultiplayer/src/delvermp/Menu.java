@@ -53,8 +53,10 @@ import java.lang.reflect.Field;
  *
  * The Mods page (from 0.5.0, Mods): the host's way to switch the mods that change the game on and off before a run
  * ("Changes the game (everyone needs it)", with tick boxes; "Only for you (art, sound)" listed), and a refused
- * joiner's list of the host's mods against its own, each with what to do: Subscribe for a Workshop item it lacks,
- * Switch on or Switch off for one it has, or ask the host for one that is not on the Workshop. It opens by itself
+ * joiner's list of the host's mods against its own, each with what to do: Open page for a Workshop item it lacks
+ * (its Workshop page, where Steam shows the item's real title and the player subscribes if they want it: the mod
+ * never subscribes to an id another game named), Switch on or Switch off for one it has, or ask the host for one
+ * that is not on the Workshop. It opens by itself
  * when a join is refused for mods, from the Mods button of the main page and the room, and from a run in the
  * friends or public list whose lobby says it needs other mods. Switching is only on the main menu, outside a
  * session (or in the host's room with nobody in it), and says when a restart of Delver is needed.
@@ -84,8 +86,6 @@ final class Menu {
     private MenuTest test;
     private boolean testAsked;
     private Session.State lastState = Session.State.IDLE;
-    /** Workshop items the player subscribed to from the Mods page since Delver started. */
-    private final java.util.Set<Long> subscribed = new java.util.HashSet<Long>();
 
     Menu(Main main) {
         this.main = main;
@@ -110,7 +110,8 @@ final class Menu {
         Session.State state = main.session.state();
         if (state == Session.State.IN_ROOM && lastState != Session.State.IN_ROOM && open == null) showRoom(screen);
         lastState = state;
-        if (main.session.takeModsRefused() && main.session.hostMods() != null) showMods(screen, main.session.hostMods());
+        // Kept until the page is shown: the screen may not be one it can open on yet (a level still loading).
+        if (main.session.modsRefused() && (main.session.hostMods() == null || showMods(screen, main.session.hostMods()))) main.session.modsPageShown();
         try {
             if (screen instanceof MainMenuScreen) onMainMenu((MainMenuScreen) screen);
             Overlay current = OverlayManager.instance == null ? null : OverlayManager.instance.current();
@@ -145,7 +146,8 @@ final class Menu {
     }
 
     /** Opens the window on the host's mods against this game's (after a refusal for mods). */
-    private void showMods(Screen screen, java.util.List<Mods.Entry> host) {
+    /** Opens the window on the host's mods; false when this screen cannot show it yet. */
+    private boolean showMods(Screen screen, java.util.List<Mods.Entry> host) {
         if (open != null) {
             open.openMods(host);
         } else if (screen instanceof MainMenuScreen) {
@@ -153,9 +155,10 @@ final class Menu {
         } else if (Main.playing() != null && OverlayManager.instance != null) {
             OverlayManager.instance.push(new Window(true).withMods(host));
         } else {
-            return;
+            return false;
         }
         Main.log("menu: opened the window on the host's mods");
+        return true;
     }
 
     // The game's own menus
@@ -1202,6 +1205,9 @@ final class Menu {
             return name.length() > longest ? name.substring(0, longest - 2).trim() + "..." : name;
         }
 
+        /** The Mods page's first line of each mod, set a little apart from the one before. */
+        private final java.util.Set<Actor> spaced = new java.util.HashSet<Actor>();
+
         /** The wrapped lines note() made, laid out at the window's width. */
         private final java.util.Set<Actor> notes = new java.util.HashSet<Actor>();
 
@@ -1224,7 +1230,7 @@ final class Menu {
             final String why = session.whyNoModSwitch();
             java.util.List<Actor> rows = new java.util.ArrayList<Actor>();
             Color grey = new Color(0.6f, 0.6f, 0.6f, 1f), lit = new Color(0.5f, 0.9f, 0.4f, 1f), warn = new Color(0.93f, 0.55f, 0.19f, 1f);
-            boolean allGood = true, switchable = false, askedSubscribe = false;
+            boolean allGood = true, switchable = false, workshopMissing = false;
             if (modsHost == null) {
                 Label section = label("Changes the game (everyone needs it)");
                 section.setColor(0.93f, 0.79f, 0.19f, 1f);
@@ -1237,12 +1243,11 @@ final class Menu {
                 for (final Mods.Installed mod : Mods.installed()) {
                     if (!mod.counted()) continue;
                     listed++;
-                    // Two folders of one name (a Workshop item and a copy of it in mods/): told apart by their folders.
-                    String shown = twice.contains(mod.name) ? shortName(mod.name, 12) + " - " + shortName(new java.io.File(mod.path).getName(), 18) : shortName(mod.name, 28);
-                    final CheckBox tick = new CheckBox(" " + shown + (mod.code ? " (code)" : ""), UiSkin.getSkin());
+                    final CheckBox tick = new CheckBox(" " + shortName(mod.name, 28) + (mod.code ? " (code)" : ""), UiSkin.getSkin());
                     tick.left();
                     tick.setChecked(mod.on());
-                    tick.setName(twice.contains(mod.name) ? new java.io.File(mod.path).getName() : mod.name);
+                    String folder = new java.io.File(mod.path).getName();
+                    tick.setName(twice.contains(mod.name) ? folder : mod.name);
                     if (why != null) tick.setColor(grey);
                     tick.addListener(new ClickListener() {
                         @Override
@@ -1261,6 +1266,13 @@ final class Menu {
                         }
                     });
                     rows.add(tick);
+                    // Two of one name (a Workshop item and a copy of it in mods, or two versions): told apart by where they are.
+                    if (twice.contains(mod.name)) {
+                        boolean local = mod.path.replace('\\', '/').startsWith("mods/");
+                        Label where = label("      " + (local ? "in the folder mods/" + shortName(folder, 24) : "from the Workshop"));
+                        where.setColor(grey);
+                        rows.add(where);
+                    }
                 }
                 if (listed == 0) rows.add(note("None: your mods change only how things look and sound", grey));
                 Label other = label("Only for you (art, sound)");
@@ -1307,44 +1319,57 @@ final class Menu {
                         case OTHER_VERSION:
                             word = "other version";
                             color = warn;
-                            help = item > 0L ? "Restart Delver from Steam to update it, or ask the host to update theirs. " + Steam.workshopShown(item)
+                            help = item > 0L ? "Workshop item " + item + ". Restart Delver from Steam to update it, or ask the host to update theirs"
                                     : "Ask the host for their copy of " + row.name();
                             break;
                         default:
                             word = "missing";
                             color = warn;
-                            help = item > 0L ? "On the Workshop: " + Steam.workshopShown(item) : "Ask the host for " + row.name() + ": it is not on the Workshop";
+                            help = item > 0L ? "Workshop item " + item : "Ask the host for " + row.name() + ": it is not on the Workshop";
                             break;
                     }
                     if ((row.kind == Mods.Kind.MISSING || row.kind == Mods.Kind.OTHER_VERSION) && item > 0L) {
-                        boolean asked = subscribed.contains(item);
-                        askedSubscribe |= asked;
-                        action = button(asked ? "Asked" : "Subscribe", new Runnable() {
+                        // Never subscribed to from here: the id came from another game and could name anything. The
+                        // page shows Steam's own title, and the player decides there.
+                        workshopMissing = true;
+                        action = button("Open page", new Runnable() {
                             @Override
                             public void run() {
-                                if (main.steam.subscribe(item)) {
-                                    subscribed.add(item);
-                                    say("Subscribed: Steam downloads it. Close Delver and start it again from Steam, then join");
+                                if (main.steam.openWorkshopPage(item)) {
+                                    say("Look at the page Steam opened: subscribe there if it is what you expect, then restart Delver");
                                 } else if (Dev.on()) {
-                                    say("Not done: a test game never subscribes");
-                                } else if (main.steam.openWorkshopPage(item)) {
-                                    say("Steam is not running: subscribe on the page that opened");
+                                    say("Not done: a test game opens no pages");
                                 } else {
-                                    say("Subscribe on its Workshop page");
+                                    say("Open Workshop item " + item + " in Steam");
                                 }
                                 makeLayout();
                             }
                         });
-                        action.setName("Subscribe " + number);
+                        action.setName("Open page " + number);
                     }
-                    Label name = label(shortName(row.name(), action != null ? 14 : 20));
-                    line.add(name).align(8).expandX();
+                    // The name and what it is on one line (a long name wraps rather than being cut), then what to
+                    // do: the help and the button on the line below.
+                    Label name = label(row.name());
+                    name.setWrap(true);
+                    line.add(name).width(150f).align(8).expandX();
                     Label said = label(word);
                     said.setColor(color);
-                    line.add(said).align(16).padLeft(3f);
-                    if (action != null) line.add(action).padLeft(4f);
+                    line.add(said).align(18).padLeft(3f);
                     rows.add(line);
-                    if (help != null) rows.add(note(help, grey));
+                    spaced.add(line);
+                    if (action != null || help != null) {
+                        Table todo = new Table();
+                        if (help != null) {
+                            Label told = label(help);
+                            told.setWrap(true);
+                            told.setColor(grey);
+                            todo.add(told).width(action != null ? 165f : 225f).align(8).padLeft(8f).expandX();
+                        } else {
+                            todo.add().expandX();
+                        }
+                        if (action != null) todo.add(action).align(18).padLeft(4f);
+                        rows.add(todo);
+                    }
                 }
                 if (compared.isEmpty()) rows.add(note("Neither of you has mods that change the game", grey));
             }
@@ -1359,7 +1384,7 @@ final class Menu {
             for (int i = modsPart * perPart; i < Math.min(rows.size(), (modsPart + 1) * perPart); i++) {
                 Actor row = rows.get(i);
                 if (notes.contains(row)) content.add(row).colspan(3).width(210f).padTop(1f);
-                else content.add(row).colspan(3).fillX().align(8).padTop(1f);
+                else content.add(row).colspan(3).fillX().align(8).padTop(spaced.contains(row) && i > modsPart * perPart ? 5f : 1f);
                 content.row();
                 press(row);
             }
@@ -1367,8 +1392,9 @@ final class Menu {
             if (restart != null) {
                 content.add(note(restart + ". Close Delver and start it again from Steam", warn)).colspan(3).width(210f).padTop(4f);
                 content.row();
-            } else if (askedSubscribe) {
-                content.add(note("Close Delver and start it again from Steam, then join", warn)).colspan(3).width(210f).padTop(4f);
+            }
+            if (workshopMissing) {
+                content.add(note("Workshop mods can run code on your PC: get only mods you trust.", warn)).colspan(3).width(210f).padTop(4f);
                 content.row();
             }
             if (why != null && (modsHost == null || switchable)) {

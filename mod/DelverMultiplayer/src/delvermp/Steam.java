@@ -53,10 +53,13 @@ import java.util.concurrent.ConcurrentLinkedQueue;
  *
  * The mod check (from 0.5.0): the lobby's "mods" is a signature of the host's mods that change the game
  * (Mods.signature, "none" for none) and "modlist" the list itself in Mods' text form (left empty when longer than
- * Mods.LOBBY_LONGEST), set when the lobby is made and again when the host switches a mod. The friends and public
- * lists compare the signature with this game's, and the Mods page reads the list (through Mods.parse) to show
- * what to get, before anyone connects. A Workshop item is subscribed to (subscribe) or its page opened
- * (openWorkshopPage) only on the player's own click, and never from a test game.
+ * Mods.LOBBY_LONGEST), set when the lobby is made and again whenever the host's mods change (looked at every few
+ * seconds, so a switch in the game's own Mods menu counts too). The friends and public lists compare the signature
+ * with this game's, and the Mods page reads the list (through Mods.parse) to show what to get, before anyone
+ * connects. The mod never subscribes to anything: an id from another game or a lobby could name any item under
+ * any name, and a Workshop item's code would run at the next start. It only opens the item's page
+ * (openWorkshopPage), on the player's own click and never from a test game, where Steam shows its real title and
+ * the player decides.
  *
  * A test game never writes this player's Steam name into a lobby: it writes "Ava" (or hostname=NAME), as the
  * Workshop pictures do.
@@ -187,6 +190,11 @@ final class Steam {
             failJoin("Steam did not let this game into the host's lobby");
         }
         retryRequests(now);
+        // The host may switch mods in the game's own Mods menu with its room open: the lobby follows, every few seconds.
+        if (hostState == HostState.READY && hosted != null && now - lobbyModsClock > 3000L) {
+            lobbyModsClock = now;
+            if (!Mods.signature(Mods.counted()).equals(lobbyMods)) modsChanged();
+        }
         if (launchLobby != 0L && main.session.state() == Session.State.IDLE && Session.canAct()) {
             long lobby = launchLobby;
             launchLobby = 0L;
@@ -394,11 +402,16 @@ final class Steam {
                 : "Steam lobby ready: a Steam friend can join with F10, or invite one from Steam (Shift+Tab)");
     }
 
+    /** The signature the lobby last said, and when the host's mods were last compared with it. */
+    private String lobbyMods;
+    private long lobbyModsClock;
+
     /** The lobby's word on the host's mods (see the class comment). */
     private boolean setMods(SteamID lobby) {
         java.util.List<Mods.Entry> mods = Mods.counted();
         String list = Mods.text(mods);
-        return matchmaking.setLobbyData(lobby, MODS_KEY, Mods.signature(mods))
+        lobbyMods = Mods.signature(mods);
+        return matchmaking.setLobbyData(lobby, MODS_KEY, lobbyMods)
                 & matchmaking.setLobbyData(lobby, MODLIST_KEY, list.getBytes(Characters.UTF8).length <= Mods.LOBBY_LONGEST ? list : "");
     }
 
@@ -409,31 +422,8 @@ final class Steam {
         Main.log("Steam lobby: its mods are now " + matchmaking.getLobbyData(hosted, MODS_KEY) + (set ? "" : " (NOT all set)"));
     }
 
-    private com.codedisaster.steamworks.SteamUGC workshop;
-
-    /**
-     * Subscribes this player to a Workshop item (Steam then downloads it; Delver finds it when started again).
-     * Only ever on the player's own click; a test game never subscribes to anything.
-     */
-    boolean subscribe(long item) {
-        if (Dev.on()) {
-            Main.log("test game: subscribing to Workshop item " + item + " was asked for and NOT done (test games never subscribe)");
-            return false;
-        }
-        if (!ready || item <= 0L) return false;
-        if (workshop == null) workshop = new com.codedisaster.steamworks.SteamUGC(new WorkshopCallbacks());
-        workshop.subscribeItem(new com.codedisaster.steamworks.SteamPublishedFileID(item));
-        Main.log("asked Steam to subscribe to Workshop item " + item);
-        return true;
-    }
-
     static String workshopPage(long item) {
-        return "https://" + workshopShown(item);
-    }
-
-    /** A Workshop item's page as the Mods page shows it, to type by hand. */
-    static String workshopShown(long item) {
-        return "steamcommunity.com/sharedfiles/filedetails/?id=" + item;
+        return "https://steamcommunity.com/sharedfiles/filedetails/?id=" + item;
     }
 
     /** Opens a Workshop item's page: in Steam's overlay, or without Steam in the browser. Never from a test game. */
@@ -452,70 +442,6 @@ final class Steam {
         }
         Main.log("opened the page of Workshop item " + item);
         return true;
-    }
-
-    /** Steam's word on a subscription (on its callback thread): logged on the game's thread. */
-    private final class WorkshopCallbacks implements com.codedisaster.steamworks.SteamUGCCallback {
-        @Override
-        public void onSubscribeItem(final com.codedisaster.steamworks.SteamPublishedFileID item, final SteamResult result) {
-            events.add(new Runnable() {
-                @Override
-                public void run() {
-                    Main.log("Steam: subscribing to Workshop item " + item.getNativeHandle() + ": " + result);
-                    main.tell(result == SteamResult.OK ? "Subscribed: Steam downloads it. Close Delver and start it again from Steam" : "Steam could not subscribe (" + result + ")");
-                }
-            });
-        }
-
-        @Override
-        public void onUGCQueryCompleted(com.codedisaster.steamworks.SteamUGCQuery query, int numResultsReturned, int totalMatchingResults, boolean isCachedData,
-                SteamResult result) {
-        }
-
-        @Override
-        public void onUnsubscribeItem(com.codedisaster.steamworks.SteamPublishedFileID publishedFileID, SteamResult result) {
-        }
-
-        @Override
-        public void onRequestUGCDetails(com.codedisaster.steamworks.SteamUGCDetails details, SteamResult result) {
-        }
-
-        @Override
-        public void onCreateItem(com.codedisaster.steamworks.SteamPublishedFileID publishedFileID, boolean needsToAcceptWLA, SteamResult result) {
-        }
-
-        @Override
-        public void onSubmitItemUpdate(boolean needsToAcceptWLA, SteamResult result) {
-        }
-
-        @Override
-        public void onDownloadItemResult(int appID, com.codedisaster.steamworks.SteamPublishedFileID publishedFileID, SteamResult result) {
-        }
-
-        @Override
-        public void onUserFavoriteItemsListChanged(com.codedisaster.steamworks.SteamPublishedFileID publishedFileID, boolean wasAddRequest, SteamResult result) {
-        }
-
-        @Override
-        public void onSetUserItemVote(com.codedisaster.steamworks.SteamPublishedFileID publishedFileID, boolean voteUp, SteamResult result) {
-        }
-
-        @Override
-        public void onGetUserItemVote(com.codedisaster.steamworks.SteamPublishedFileID publishedFileID, boolean votedUp, boolean votedDown, boolean voteSkipped,
-                SteamResult result) {
-        }
-
-        @Override
-        public void onStartPlaytimeTracking(SteamResult result) {
-        }
-
-        @Override
-        public void onStopPlaytimeTracking(SteamResult result) {
-        }
-
-        @Override
-        public void onStopPlaytimeTrackingForAllItems(SteamResult result) {
-        }
     }
 
     /** A Steam friend who is online now, for the waiting room's invite list. */

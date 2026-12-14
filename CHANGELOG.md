@@ -14,26 +14,32 @@ A mod check: everyone in a run needs the same mods that change the game. Everyon
   and this mod are never checked.
 - Joining, a player whose mods that change the game are not the host's (one missing, one the host does not
   use, or another version of one) is refused, and told which. A player who was in the run is held to the
-  same rule when coming back. The waiting room checks again at Start, in case the host's mods changed.
+  same rule when coming back. A guest in a waiting room tells the host whenever their mods change, the host
+  checks everyone again at Start, and each guest's game checks its own once more as the run starts.
 - The refused player's Multiplayer window opens on **The host's mods**: each of the host's mods against
-  theirs, with what to do: **Subscribe** for a Workshop item they lack or have another version of (with
-  its Workshop address, to do by hand), **Switch on** for one they have switched off, **Switch off** for
-  one the host does not use, and "ask the host" for one that is not on the Workshop. Mods are never sent
-  from one game to another.
+  theirs, with what to do: **Open page** for a Workshop item they lack or have another version of (its
+  Workshop page in Steam, where they subscribe if they want it: the game never subscribes for them, since
+  another game's list could name any item), **Switch on** for one they have switched off, **Switch off**
+  for one the host does not use, and "ask the host" for one that is not on the Workshop. The page says
+  that Workshop mods can run code. Mods are never sent from one game to another.
 - **Mods** (on the Multiplayer page and in the waiting room) lists every mod you have: those that change
   the game with a tick box each, and those only for you. A switch is saved the game's own way
   (`save\modslist.dat`, as the game's Mods menu does). Switching is done on the main menu, outside a
   session, or in your waiting room while nobody is in it.
-- A code mod switched on or off, and a data mod switched on that has its own pictures or words, take effect
-  only when Delver starts again: until then the game neither hosts nor joins, and says so. Any other data
-  mod switched on or off counts from the next run.
+- A code mod switched on or off, a data mod switched on that has data the game reads only at start (its
+  own settings, tiles, pictures' or words' definitions), and a data mod switched off that has its own
+  settings, tiles or excluded files, take effect only when Delver starts again: until then the game neither
+  hosts nor joins, and says so. A mod that changed, went or arrived on disk since Delver started counts the
+  same way. Any other data mod switched counts from the next run. More than 64 mods that change the game:
+  no hosting or joining.
 - Over Steam, the friends list and the public list mark a run that needs other mods, with a **Mods** button
   to see which, before joining.
 - The co-op run remembers the mods it was played with (`save\20\delvermp\mods.txt`). Continuing it with
   other mods shows "This run was played with other mods" in the waiting room, with what changed; it is
   allowed.
 - For testers: `tools/stand-in-mods.sh` makes small stand-in mods in the test copy; `modsoff=A+B`,
-  `modsgone=A+B`, `modsgarbage` and `protocol=N` are new test options.
+  `modsoffat=T:A+B`, `modsgone=A+B`, `modsgarbage`, `modsquiet` and `protocol=N` are new test options.
+- The log's "mods in use" line names mod folders, not their full paths.
 
 ## 0.4.0 (2026-12-13)
 

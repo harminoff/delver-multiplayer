@@ -207,9 +207,13 @@ public final class Main implements Runnable {
         if (!closingWatched) watchClosing();
         // The mod check's look at every mod (and its test switches) first, so the line below says what is in use.
         Mods.frame();
+        Mods.live(playing() != null || session.inRun());
         if (!modsLogged && Game.modManager != null && Game.modManager.modsFound != null) {
             modsLogged = true;
-            log("mods in use: " + Game.modManager.modsFound);
+            // Folder names only: a Workshop item's full path can hold the Windows user name.
+            java.util.List<String> names = new java.util.ArrayList<String>();
+            for (Object path : Game.modManager.modsFound) names.add(String.valueOf(path).equals(".") ? "." : new java.io.File(String.valueOf(path)).getName());
+            log("mods in use: " + names);
         }
         if (dev != null) dev.everyFrame();
         menu.frame();

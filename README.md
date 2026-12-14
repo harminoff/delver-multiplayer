@@ -173,34 +173,56 @@ host chooses, from two to eight (four until it chooses): one host and up to seve
 From 0.5.0 everyone in a run needs the same mods that change the game; mods that only change how the game
 looks or sounds are each player's own business.
 
-- **Which mods count.** A mod changes the game if it has a `java` folder (code), or files the game plays by:
-  anything under `data` (items, monsters, entities, `game.dat`, the HUD, dungeons, messages, `excludes.dat`)
-  except `spritesheets.dat`, `walltextures.dat`, `shaders.dat`, `strings.dat`, `splash.dat` and pictures;
-  anything under `generator`, `levels` or `maps`; and any `.dat` or `.bin` file elsewhere. A mod with none of
-  these (pictures, textures, sounds, music, shaders, fonts, meshes, words) is "only for you". Delver HD and
-  this mod are never counted. A mod is known by its Workshop id (from its `modInfo.json`, or its Workshop
-  folder's name), else by its folder's name, and its version by a hash of the files that count. Nothing
-  else about it is sent: never a path, which could hold the Windows user name.
+- **Which mods count.** A mod changes the game if it has code (a `java\main.txt`, `.class` or `.jar` file:
+  what the code mod loader uses; an author's sources or build leftovers beside them are not counted), or
+  files the game plays by: anything under `data` (items, monsters, entities, `game.dat`, `tiles.dat`, the HUD,
+  dungeons, messages, `excludes.dat`) except `spritesheets.dat`, `walltextures.dat`, `shaders.dat`,
+  `strings.dat`, `splash.dat` and pictures; anything under `generator`, `levels` or `maps`, except the
+  `*-splash.bin` scenes behind the title, death and win screens; and any `.dat`, `.bin` or `.json` file
+  elsewhere (the game reads levels as `.bin` and `.json`), except `modInfo.json`. A mod with none of these
+  (pictures, textures, sounds, music, shaders, fonts, meshes, words) is "only for you". Delver HD and this mod
+  are never counted: by their Workshop ids, or by the class their `java\main.txt` starts (`hddelver.` or
+  `delvermp.`), so a copy of either that starts another class counts. A mod is known by its Workshop id (from
+  its `modInfo.json`, or its Workshop folder's name), else by its folder's name, and its version by a hash of
+  the files that count. Nothing else about it is sent, and no log line holds a path, which could hold the
+  Windows user name.
 - **Joining.** The joiner's game sends its list; the host's game sends its own back, then refuses a joiner
   whose list is not the same (a mod missing, one the host does not use, another version of one), saying
   which. The refused joiner's window opens on **The host's mods**: each of the host's mods with "you have it",
-  "off" and **Switch on**, "other version" or "missing" and **Subscribe** (Steam's own subscribe, with the
-  Workshop address shown to do it by hand), or "ask the host" for a mod that is not on the Workshop; then each
-  of the joiner's mods the host does not use, with **Switch off**. Mods are never sent between games.
+  "off" and **Switch on**, "other version" or "missing" with "Workshop item N" and **Open page**, or "ask the
+  host" for a mod that is not on the Workshop; then each of the joiner's mods the host does not use, with
+  **Switch off**. The page also says "Workshop mods can run code on your PC: get only mods you trust."
+  Mods are never sent between games.
+- **Never subscribed for the player.** An id in another game's list, or in a lobby, could name any Workshop
+  item under any made-up name, and a new item is switched on, its code run at the next start. So the mod
+  never subscribes to anything: **Open page** opens the item's Workshop page in Steam's overlay (or the
+  browser without Steam), where Steam shows its real title and the player subscribes if they want it.
 - **Mods**, on the Multiplayer page and in the waiting room, lists every mod you have: "Changes the game
-  (everyone needs it)" with a tick box each, and "Only for you (art, sound)". A switch is saved the game's
-  own way, as its Mods menu does (`save\modslist.dat`). Switching works on the main menu, outside a session,
-  or in your waiting room while nobody is in it.
+  (everyone needs it)" with a tick box each, and "Only for you (art, sound)". Two mods of the same name are
+  told apart by a line under each ("from the Workshop", "in the folder mods/..."). A switch is saved the
+  game's own way, as its Mods menu does (`save\modslist.dat`). Switching works on the main menu, outside a
+  session, or in your waiting room while nobody is in it. For a player in someone's room or run, Mods shows
+  the host's list against theirs.
 - **When a switch takes effect.** A code mod is loaded only when Delver starts, and so are a data mod's
-  `game.dat` and its pictures' and words' definitions. So a code mod switched on or off, a data mod switched
-  on that has any of those, and a data mod switched off that has a `game.dat`, wait for Delver to be
-  started again: until then the game neither hosts nor joins and says "Restart Delver first". Any other data
-  mod switched counts from the next run. A Workshop item subscribed to from the game counts as one switched
-  on, once Steam has downloaded it; the page tells the player to start Delver again from Steam, which also
-  lets Steam update an item that is another version.
-- **Before joining.** A host's Steam lobby carries its list (and a short signature of it), so **Join a
-  Steam friend** and **Find a public game** mark a run that "needs other mods", with a **Mods** button.
-- **The saved run** remembers the mods it was last played with (`save\delvermp\mods.txt`). Continuing it
+  `game.dat` and `tiles.dat` and its pictures' and words' definitions; `excludes.dat` adds to a list the game
+  never empties. So a code mod switched on or off, a data mod switched on that has any of the start-only
+  files, and a data mod switched off that has `game.dat`, `tiles.dat` or `excludes.dat`, wait for Delver to be
+  started again: until then the game neither hosts nor joins and says "Restart Delver first: ... since it
+  started". Any other data mod switched counts from the next run. This is judged against what the game
+  started with: a mod that changed on disk since (a Steam update, an edited folder), went away (unsubscribed)
+  or arrived (a finished download) counts as switched, by the same rules, and is logged. A folder is looked
+  at again when its files change (checked every few seconds). While a co-op run is being played the game is
+  never asked to look for its mods again, so a download that finishes then joins nothing.
+- **Changes in the waiting room.** A guest may still switch mods in the game's own Mods menu while in a
+  room. Their game tells the host its list again whenever it changes (with each room message), the host
+  checks every guest's latest list at Start, and a guest's game checks its own list against the host's once
+  more when the run starts, and leaves with "Your mods changed and are not the host's any more" if it is not.
+- **More than 64.** A list holds at most 64 mods that change the game; a game with more neither hosts nor
+  joins, and says so.
+- **Before joining.** A host's Steam lobby carries its list (and a short signature of it), kept up to date
+  every few seconds, so **Join a Steam friend** and **Find a public game** mark a run that "needs other mods",
+  with a **Mods** button.
+- **The saved run** remembers the mods it was last played with (`save\20\delvermp\mods.txt`). Continuing it
   with others shows "This run was played with other mods" in the waiting room, with what changed, and is
   allowed.
 
@@ -260,10 +282,10 @@ looks or sounds are each player's own business.
 - The mod check (0.5.0) goes by where a mod's files are, not by what they do: a mod that keeps play data
   somewhere the game would never read it is counted, and one that changes play only with a picture (a
   level drawn as an image under `textures`, say) is not. A mod not on the Workshop is known by its folder's
-  name, so two players must have it in folders of the same name. The joiner cannot get a mod from the host:
-  only Workshop items can be subscribed to from the game. Subscribing, opening a Workshop page in Steam's
-  overlay, and the lobby's list of mods between two Steam accounts have not been tried (test games never
-  subscribe or open a page, and one account cannot be both players).
+  name, so two players must have it in folders of the same name. The joiner cannot get a mod from the host,
+  and the game subscribes to nothing: it opens a Workshop item's page, and the player subscribes there.
+  Opening a Workshop page in Steam's overlay, and the lobby's list of mods between two Steam accounts, have
+  not been tried (test games open no page, and one account cannot be both players).
 - Joining through Steam has not yet been played between two PCs. One Steam account cannot be both players,
   so on this PC only lobby creation and the stand-in for Steam's packets could be tested (see "Found along
   the way").
@@ -455,7 +477,7 @@ Each feature's own test options are listed at the top of its test class:
 | `NameTagTest` | `tagtour=T`, `tagshots=DIR`, `figurecycle=S` | `--fresh-coop "tough,dungeon,arena,size=960:540,tagtour=4,tagshots=../tagshots,quit=150" "arena,tough,spin,figurecycle=4,at=1000:40,quit=145"` |
 | `SaveTest` | `census`, `mark=N:T`, `checkmarks`, `wear=T`, `win=T`, `restart=T`, `guardcheck` | `--fresh-coop "tough,dungeon,arena,clear,loot,census,mark=2:20,quit=185" "arena,tough,loot,census,quit=175"`, then `"census,checkmarks,quit=50" "census,quit=42"` |
 | `Toughness`, `Dev` | `toughlog` (host: each monster as it is given its toughness, with its health before and after, the factor and the players; and on each level the host enters, every monster there marked "(before)" if it had its toughness already or "(now)"). Without it the host still logs one line a level: how many monsters had it before and how many got it then | `--fresh-coop "tough,dungeon,arena,clear,spawn=SKELETON,toughlog,quit=80" "arena,tough,arm=Iron sword,fight=6,reach,quit=70"`; a level come back to: `"tough,toughlog,stairs=20:60,upstairs=40,quit=95" "tough,stairs=21:61,upstairs=41,quit=90"` from a run already in a dungeon |
-| `Mods`, `Dev` (0.5.0) | `modsoff=A+B` (those mod folders off in this game's memory only, never saved), `modsgone=A+B` (as if not there), `modsgarbage` (joiner: a broken list in its HELLO; host: a broken `MODS`), `protocol=N` (say protocol N: 5 is 0.4.0's). `tools/stand-in-mods.sh make` puts six stand-in mods of made-up text in the test copy (`remove` takes them away): StandInArt (only for you), StandInRules and StandInExtra (local), StandInWorkshop and StandInWorkshopNew (Workshop id 1000000001, two versions), StandInCode (a code mod, with no code) | refused for mods, with the page: `--fresh-coop "modsoff=StandInWorkshopNew+StandInExtra,quit=50" "size=1280:720,modsgone=StandInWorkshop+StandInRules,menu=5:mainmenu+9:open+11:address 127.0.0.1:48722+12:Join address+22:shot mods-joiner-1,quit=30" 48722`; the host's page: `--solo "size=1280:720,modsoff=StandInWorkshopNew,menu=4:mainmenu+8:open+10:Mods+13:shot mods-host-1+14:StandInExtra+16:shot mods-host-2,quit=20" x` |
+| `Mods`, `Dev` (0.5.0) | `modsoff=A+B` (those mod folders off in this game's memory only, never saved), `modsgone=A+B` (as if not there), `modsoffat=T:A+B` (as modsoff, T seconds after the start), `modsquiet` (a guest does not re-send its mods from the room), `modsgarbage` (joiner: a broken list in its HELLO; host: a broken `MODS`), `protocol=N` (say protocol N: 5 is 0.4.0's). `tools/stand-in-mods.sh make` puts six stand-in mods of made-up text in the test copy (`remove` takes them away): StandInArt (only for you), StandInRules and StandInExtra (local), StandInWorkshop and StandInWorkshopNew (Workshop id 1000000001, two versions), StandInCode (a code mod whose `main.txt` starts nothing, with a source file that is not counted) | refused for mods, with the page: `--fresh-coop "modsoff=StandInWorkshopNew+StandInExtra,quit=50" "size=1280:720,modsgone=StandInWorkshop+StandInRules,menu=5:mainmenu+9:open+11:address 127.0.0.1:48722+12:Join address+22:shot mods-joiner-1,quit=30" 48722`; the host's page: `--solo "size=1280:720,modsoff=StandInWorkshopNew,menu=4:mainmenu+8:open+10:Mods+13:shot mods-host-1+14:StandInExtra+16:shot mods-host-2,quit=20" x` |
 | `SafeLoadTest`, `Dev` | `gatecheck` (check the gate on a sword, a `java.util.Date`, this player's character and the same with an item said to be a date); `garbage=T:N` (at T, once connected, send N pairs of broken messages: a short monster state and a level of noise) | `--solo --fresh-coop "tough,gatecheck,quit=30" x`; `--fresh-coop "tough,dungeon,arena,garbage=30:3,quit=55" "arena,tough,quit=50"` |
 
 The joiner's log has a "mirror check" line comparing where it draws each monster with where the host has
@@ -1026,13 +1048,21 @@ not (they live outside it); a monster or frame they did not cover keeps the pain
     and its themes. But `game.dat` is read once (and kept), and `spritesheets.dat`, `walltextures.dat`,
     `shaders.dat` and `strings.dat` when the game starts. That is why a mod switched on with any of those,
     or switched off with a `game.dat`, waits for a restart, and any other switch counts from the next run.
+    `tiles.dat` is read once, when the game's tile list is first used, so it is start-only too; and
+    `excludes.dat` adds to a list of excluded files that the game never empties, so switching off a mod with
+    one waits for a restart. Levels are read as `.bin` or `.json`; the `*-splash.bin` levels are only the
+    scenes behind the title, death and win screens.
   - A Workshop item's `modInfo.json` gives its id and title; one without it is known by its Workshop
     folder's name (the id). Of the Workshop mods looked at, some are only a generator (new dungeon pieces),
-    some only music, some data files at the top of the folder: the check counts `.dat` and `.bin` files
-    anywhere for that reason.
-  - Steam's library in the game (steamworks4j 1.6.0) can subscribe to an item (`SteamUGC.subscribeItem`)
-    and open a web page in Steam's overlay; it has no download progress the mod uses. Neither is done by a
-    test game.
+    some only music, some data files at the top of the folder: the check counts `.dat`, `.bin` and `.json`
+    files anywhere for that reason.
+  - Steam's library in the game (steamworks4j 1.6.0) could subscribe to an item (`SteamUGC.subscribeItem`),
+    but the mod does not: a list from another game or a lobby can name any item under any name, the game
+    switches a new folder on by itself, and its code would run at the next start. The mod only opens the
+    item's page in Steam's overlay (`activateGameOverlayToWebPage`), never from a test game.
+  - The code mod loader puts a mod's `java` folder on the class path and starts the classes its `main.txt`
+    names; `.jar` files are counted too, in case. A `main.txt` of only `#` lines starts nothing (the
+    stand-in code mod is one).
   - The game's font has no `;`: it draws nothing in its place, so a sentence with one reads as if run
     together. The mod's new text uses full stops and colons.
 - Tests of the mod check, 2026-12-14, pairs of games on one PC by address (Steam off), sharing one `mods`
@@ -1044,8 +1074,8 @@ not (they live outside it); a monster or frame they did not cover keeps the pain
     "Your mods match the host's".
   - A stand-in missing, one the host does not use, another version, and all three at once: each refused with
     the reason naming the mod ("Your mods are not the host's. Missing: StandInRules." and so on), and the
-    joiner's window opened on the host's mods with Subscribe, "ask the host" and Switch off where they
-    belong (pictures at 1280x720).
+    joiner's window opened on the host's mods with Open page (first built as Subscribe, see below), "ask the
+    host" and Switch off where they belong (pictures at 1280x720 and in the small window).
   - Only the art-only stand-in different (`modsgone=StandInArt` on the joiner): welcomed.
   - Switched off on the joiner: refused, "Switch on" pressed on the Mods page, the next join welcomed; the
     test copy's `save\modslist.dat` then held only `"mods/StandInRules": true`, and a game started after
@@ -1065,13 +1095,34 @@ not (they live outside it); a monster or frame they did not cover keeps the pain
   - The host's Mods page with a player in the room: a tick box pressed changed nothing and the page said
     "Players are in your room: remove them or close the room first"; `save\modslist.dat` was not written.
   - The refused joiner's page in the small test window: first cut off at both sides (a page was shrunk only
-    for its height); now shrunk for its width too, and shown whole at 65%.
+    for its height); now shrunk for its width too, and shown whole.
   - The stairs, down and revive test, the fight test and the loot test (94 and 94 items, gold 48) passed
     again with no stand-in mods ("mods of Ben: none: the same as the host's"); the decoy saves unchanged.
-  - Not tested: Subscribe and the Workshop page in Steam's overlay (a test game refuses both), a real
-    Workshop item arriving after subscribing, the lobby's list of mods read by another Steam account, the
-    friends and public lists' "needs other mods" (no second account to host), and a real code mod switched
-    by the page (the stand-in has no code).
+- The mod check after a review, 2026-12-14, the same way:
+  - Subscribe is gone: a review pointed out that a list from a stranger can name any Workshop item under any
+    name, and the game switches a new item on, its code run at the next start. Open page pressed in a test
+    game logged that it was asked for and not done; the page shows "Workshop item 1000000001" and the line
+    about Workshop mods running code.
+  - A guest who switched a stand-in off in the room (`modsoffat=20:StandInExtra`): their game told the host
+    within two seconds ("Ben's mods in the waiting room: ...: NOT the host's"), and Start refused them
+    ("refused Ben at the start: Your mods are not the host's. Missing: StandInExtra."), their window then
+    showing the host's mods. With `modsquiet` (the guest tells the host nothing), Start let them in and
+    their own game left as the run started: "left as the run started: Your mods changed and are not the
+    host's any more"; the host logged them gone, and went on.
+  - A code mod's source file edited while the game ran: the folder was looked at again, its hash stayed the
+    same, and hosting went on. Its `main.txt` edited: "StandInCode changed on disk since Delver started",
+    and Host was refused with "Restart Delver first: StandInCode changed since it started".
+  - The stand-ins' `java\src\StandIn.java` and `levels\standin-splash.bin` are not counted (the art-only
+    stand-in stays only for you). Same mods, the art-only difference, and each refusal passed again; the
+    host's page shows the two "Stand-in Workshop Rules" apart by their folders, boxes lined up on the left.
+  - The stairs, down and revive test, the fight test and the loot test (55 and 55 items, gold 48 and 48)
+    passed again; the decoy saves unchanged.
+  - Not tested: the Workshop page in Steam's overlay (a test game opens none), a real Workshop item
+    arriving or updating while Delver runs, the lobby's list of mods read by another Steam account (or kept
+    up to date when the host switches mods in the game's own Mods menu), the friends and public lists'
+    "needs other mods" (no second account to host), a real code mod switched by the page (the stand-in
+    starts nothing), `tiles.dat` and `excludes.dat` in a real mod (the rules for them are from reading the
+    game), and more than 64 mods.
 - Not tested: picking up by mouse click; drops other than the Drop key; spikes and falling floors against
   the joiner; the party going through a warp together; a real keyboard on the co-op keys; a window closed
   by its close button; two PCs with real network delay; how a downed
