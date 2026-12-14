@@ -12,7 +12,7 @@ Read the README section you need before changing that part; do not re-research w
   for that on 2026-12-13). 0.3.5 was uploaded from commit `f0803a7`. The GitHub remote `origin` is private;
   this file is on `master` (before 2026-12-13 it lived only on a local `claude-md` branch, now behind).
 - **Built, not released: 0.4.0, up to eight players, as many as the host chooses (four until it does)**
-  (2026-12-13), on branch `claude/sad-wu-b8bea3` and not yet on `master`. Protocol 5: a 0.3.x game and a
+  (2026-12-13), on `master` and not on the Workshop (the owner said not yet). Protocol 5: a 0.3.x game and a
   0.4 game refuse each other. The plan it was built from is `PLAN-more-players.md`; README "More than two
   players" says what was tested (two to four games on one PC by address, the party size with up to eight)
   and what was not (anything over Steam with more than one joiner). Before a
