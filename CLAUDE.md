@@ -8,9 +8,9 @@ Read the README section you need before changing that part; do not re-research w
 
 ## Where it stands (2026-12-14)
 
-- **Released: 0.5.0** (2026-12-14), on the Steam Workshop as item **3855135530**, which is **public** (the
+- **Released: 0.5.1** (2026-12-14, uploaded at 13:26 when the owner asked; 0.5.0 went up the same morning), on the Steam Workshop as item **3855135530**, which is **public** (the
   owner asked for that on 2026-12-13). 0.3.5 was uploaded from commit `f0803a7`; 0.4.0 and 0.5.0 are the
-  commits headed "Release 0.4.0" and "Release 0.5.0". The GitHub remote `origin` is private;
+  commits headed "Release 0.4.0" and "Release 0.5.0", and 0.5.1 is `accaceb` ("Release 0.5.1: ..."). The GitHub remote `origin` is private;
   this file is on `master` (before 2026-12-13 it lived only on a local `claude-md` branch, now behind).
 - **0.4.0: up to eight players, as many as the host chooses (four until it does)**, with monsters tougher
   for the number of players. Merged in pull request 10 (merge commit `8e09e6b`), uploaded on 2026-12-13 when
@@ -24,9 +24,8 @@ Read the README section you need before changing that part; do not re-research w
   README "Mods" says how they are told apart and what was tested (by address with stand-in mods) and what was
   not (the Workshop page in Steam's overlay, the lobby's list of mods between two Steam accounts). The mod
   never subscribes to a Workshop item itself: an id from another game could name anything (rule 9's spirit).
-- **Ready for the Workshop, not uploaded: 0.5.1** (2026-12-14, on `master`). Its `workshop\` texts (change
-  notes, the page, the players' README) were written that day when the owner asked for the release to be
-  prepared, and the change log is dated; the upload itself still waits for the owner's word. Fixes from the first two-PC game: a joiner's Use key now reaches the mod
+- **0.5.1** (2026-12-14, uploaded when the owner asked, with its change notes, the page text and the same
+  six screenshots; the page's pictures do not yet show the map marks or quick messages). Fixes from the first two-PC game: a joiner's Use key now reaches the mod
   (doors, buttons, levers, Use pickups, stairs), joiners hear the host's monsters (`Voices`, Link 26) and the
   level's music. Still protocol 6: it plays with 0.5.0, but each fix needs 0.5.1 in the game named in
   CHANGELOG.md. Tested with two games on one PC; not yet between two PCs.
