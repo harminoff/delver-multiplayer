@@ -127,6 +127,7 @@ final class MirrorTest {
         if (!went && onwardAt >= 0f && clock > onwardAt) {
             went = true;
             Main.log("mirror test: taking the stairs down");
+            StairsGate.letThrough("the mirror test's own stairs down");
             GameApplication.ShowLevelChangeScreen(new Stairs(Stairs.StairDirection.down));
         }
     }

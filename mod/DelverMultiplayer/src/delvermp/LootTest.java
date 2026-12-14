@@ -251,6 +251,7 @@ final class LootTest {
         steps.add(new Step(85f, g -> summary(g)));
         steps.add(new Step(86f, g -> {
             Main.log("loot test: taking the stairs down");
+            StairsGate.letThrough("the loot test's own stairs down");
             GameApplication.ShowLevelChangeScreen(new Stairs(Stairs.StairDirection.down));
         }));
     }
@@ -850,6 +851,7 @@ final class LootTest {
         at(t + 5f, g -> summary(g));
         at(t + 6f, g -> {
             Main.log("loot test: taking the stairs down");
+            StairsGate.letThrough("the loot test's own stairs down");
             GameApplication.ShowLevelChangeScreen(new Stairs(Stairs.StairDirection.down));
         });
     }
