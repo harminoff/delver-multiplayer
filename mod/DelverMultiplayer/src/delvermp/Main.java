@@ -131,6 +131,7 @@ public final class Main implements Runnable {
         fixtures,
         echoes,   // after Monsters (which runs the traps) and Fixtures (its numbers)
         stairs,
+        new MapMarks(),   // the other players on the maps
         downed,   // last: it must see a fall to zero health from anything above before the game's tick does
     };
     /** Messages received, in order, each with who sent it, waiting for a level to be in play. */
