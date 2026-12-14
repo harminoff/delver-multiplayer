@@ -1,6 +1,7 @@
 package delvermp;
 
 import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.utils.Array;
 import com.badlogic.gdx.utils.IntArray;
 import com.interrupt.dungeoneer.GameInput;
 import com.interrupt.dungeoneer.entities.Entity;
@@ -9,6 +10,9 @@ import com.interrupt.dungeoneer.game.Game;
 import com.interrupt.dungeoneer.game.Level;
 import com.interrupt.dungeoneer.game.Options;
 import com.interrupt.dungeoneer.input.Actions;
+import com.interrupt.dungeoneer.input.ControllerState;
+import com.interrupt.dungeoneer.input.GamepadBinding;
+import com.interrupt.dungeoneer.input.GamepadManager;
 import com.interrupt.dungeoneer.overlays.OverlayManager;
 
 import java.lang.reflect.Field;
@@ -26,15 +30,41 @@ import java.lang.reflect.Method;
  * in: the features see it first, and whatever they leave reaches the game's tick a frame late. A mouse button
  * set to Use needs none of this: the game works out a new mouse press at the end of its tick, which this mod's
  * next frame sees.
+ *
+ * A gamepad's Use is the same: the game's gamepad library reads the pad in a task of its own at the start of
+ * the frame (Ois, through Gdx.app.postRunnable, as this mod's frame is run), which may come before or after
+ * this mod's frame, and the game acts on the button in its tick and clears it after. So the gamepad's list of
+ * button events (ControllerState.buttonEvents) holds back a Use in the same way (HeldButtons).
  */
 final class Use {
     private static Method pickEntity;
     private static boolean pickFailed;
-    private static boolean holdLogged;
+    private static boolean holdLogged, padHoldLogged;
     /** Use presses a test asked for, to go in as a real key does: after this mod's frame, before the game's tick. */
     private static int testPresses;
+    /** The same, as a gamepad's button does (through the game's GamepadManager). */
+    private static int testPadPresses;
 
     private Use() {
+    }
+
+    /**
+     * A look at each key press as it reaches the game's list of key events, outside this mod's frame, while a
+     * shared level is played (that is when HeldKeys is in place): the one way a feature sees a key press of a
+     * key the game also acts on, before the game does. QuickMessages is the one catcher.
+     */
+    interface KeyCatcher {
+        /** A key was pressed; true keeps it from the game (it never reaches the game's tick). */
+        boolean caught(int key);
+    }
+
+    static KeyCatcher catcher;
+    /** Keys a test asked for, to go down (a key) or up (minus the key) as a player's do, after this mod's frame. */
+    private static final IntArray testKeys = new IntArray();
+
+    /** Tests: a key goes down (or up) as a player's key does, through the game's own input, after this frame. */
+    static void keyAsAKey(int key, boolean down) {
+        testKeys.add(down ? key : -key);
     }
 
     /** The game's key events, holding back a Use key press made between this mod's frames while told to. */
@@ -50,6 +80,14 @@ final class Use {
 
         @Override
         public void add(int value) {
+            if (!inFrame && catcher != null) {
+                try {
+                    if (catcher.caught(value)) return;
+                } catch (Throwable problem) {
+                    catcher = null;
+                    Main.log("a key catcher failed, so it sees no more keys: " + problem);
+                }
+            }
             if (holding && !inFrame) {
                 Integer key = Actions.keyBindings.get(Actions.Action.USE);
                 if (key != null && key == value) {
@@ -61,15 +99,45 @@ final class Use {
         }
     }
 
+    /** The gamepad's button events, holding back a Use made between this mod's frames while told to. */
+    private static final class HeldButtons extends Array<Actions.Action> {
+        boolean holding;
+        boolean inFrame;
+        int held;
+
+        HeldButtons(Array<Actions.Action> from) {
+            super(Math.max(16, from.size));
+            addAll(from);
+        }
+
+        @Override
+        public void add(Actions.Action value) {
+            if (holding && !inFrame && value == Actions.Action.USE) {
+                held++;
+                return;
+            }
+            super.add(value);
+        }
+    }
+
     /** At the start of this mod's frame: a Use key press held back since the last one goes into the game's input. */
     static void beforeFrame() {
         HeldKeys keys = keys(false);
-        if (keys == null) return;
-        keys.inFrame = true;
-        Integer key = Actions.keyBindings.get(Actions.Action.USE);
-        while (keys.held > 0) {
-            keys.held--;
-            if (key != null) keys.add(key);
+        if (keys != null) {
+            keys.inFrame = true;
+            Integer key = Actions.keyBindings.get(Actions.Action.USE);
+            while (keys.held > 0) {
+                keys.held--;
+                if (key != null) keys.add(key);
+            }
+        }
+        HeldButtons buttons = buttons(false);
+        if (buttons != null) {
+            buttons.inFrame = true;
+            while (buttons.held > 0) {
+                buttons.held--;
+                buttons.add(Actions.Action.USE);
+            }
         }
     }
 
@@ -85,6 +153,16 @@ final class Use {
                 Main.log("a Use key press now waits for this mod's next frame, so the shared level's rules see it first");
             }
         }
+        boolean padHold = hold && !Dev.has("nopadhold");   // nopadhold: the gamepad as 0.5.1 left it
+        HeldButtons buttons = buttons(padHold);
+        if (buttons != null) {
+            buttons.inFrame = false;
+            buttons.holding = padHold;
+            if (padHold && !padHoldLogged) {
+                padHoldLogged = true;
+                Main.log("a gamepad's Use now waits for this mod's next frame too");
+            }
+        }
         if (testPresses > 0) {
             testPresses = 0;
             Game game = Game.instance;
@@ -94,11 +172,70 @@ final class Use {
                 game.input.keyUp(key);
             }
         }
+        if (testKeys.size > 0) {
+            Game game = Game.instance;
+            if (game != null && game.input != null) {
+                for (int i = 0; i < testKeys.size; i++) {
+                    int key = testKeys.get(i);
+                    if (key > 0) game.input.keyDown(key);
+                    else game.input.keyUp(-key);
+                }
+            }
+            testKeys.clear();
+        }
+        if (testPadPresses > 0) {
+            testPadPresses = 0;
+            pressPad();
+        }
     }
 
     /** Tests: a Use press as a player's key makes it, through the game's own keyDown, after this frame. */
     static void pressAsAKey() {
         testPresses++;
+    }
+
+    /** Tests: a Use press as a gamepad's button makes it, through the game's own GamepadManager, after this frame. */
+    static void pressAsAPad() {
+        testPadPresses++;
+    }
+
+    /**
+     * The game's gamepad code for a press and release of the button bound to Use (GamepadManager.buttonDown and
+     * buttonUp, as the pad library calls them). With no pad attached the game has no binding for Use; one is lent
+     * for the press (in memory only) and taken away again.
+     */
+    private static void pressPad() {
+        GamepadManager pad = Game.gamepadManager;
+        if (pad == null || pad.controllerState == null) {
+            Main.log("test helper: the game has no gamepad manager; no gamepad press made");
+            return;
+        }
+        GamepadBinding binding = Actions.gamepadBindings.get(Actions.Action.USE);
+        boolean lent = binding == null || binding.type != GamepadBinding.GamepadInputType.BUTTON;
+        GamepadBinding before = binding;
+        if (lent) {
+            binding = new GamepadBinding(0, GamepadBinding.GamepadInputType.BUTTON);
+            Actions.gamepadBindings.put(Actions.Action.USE, binding);
+        }
+        try {
+            pad.buttonDown(null, binding.number);
+            pad.buttonUp(null, binding.number);
+        } finally {
+            if (lent && before == null) Actions.gamepadBindings.remove(Actions.Action.USE);
+            else if (lent) Actions.gamepadBindings.put(Actions.Action.USE, before);
+        }
+        Main.log("test helper: pressed the gamepad's Use (button " + binding.number + (lent ? ", lent for the press" : "") + ")");
+    }
+
+    private static HeldButtons buttons(boolean install) {
+        GamepadManager pad = Game.gamepadManager;
+        ControllerState state = pad == null ? null : pad.controllerState;
+        if (state == null || state.buttonEvents == null) return null;
+        if (state.buttonEvents instanceof HeldButtons) return (HeldButtons) state.buttonEvents;
+        if (!install) return null;
+        HeldButtons buttons = new HeldButtons(state.buttonEvents);
+        state.buttonEvents = buttons;
+        return buttons;
     }
 
     private static HeldKeys keys(boolean install) {

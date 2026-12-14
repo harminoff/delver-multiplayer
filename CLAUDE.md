@@ -28,7 +28,17 @@ Read the README section you need before changing that part; do not re-research w
   `workshop\` texts are not written). Fixes from the first two-PC game: a joiner's Use key now reaches the mod
   (doors, buttons, levers, Use pickups, stairs), joiners hear the host's monsters (`Voices`, Link 26) and the
   level's music. Still protocol 6: it plays with 0.5.0, but each fix needs 0.5.1 in the game named in
-  CHANGELOG.md. Tested with two games on one PC; not yet between two PCs; a gamepad's Use not looked at.
+  CHANGELOG.md. Tested with two games on one PC; not yet between two PCs.
+- **Added to 0.5.1 on 2026-12-14, from what the two players reported after that game** (branch
+  `found-in-play`, four agents' work merged; see CHANGELOG.md): the other players on both maps (`MapMarks`,
+  no messages); quick messages, T then a number (`QuickMessages`, Link 32 and 33, a number and never text);
+  the stairs rule in the camp, where a Use lands on the button that opens the stairs and took the host down
+  alone (`PartyStairs.opens`), a gamepad's Use held like the key's, and a backstop at the game's level change
+  screen (`StairsGate`); Escape, which the game's own check closed again a frame after it opened the pause
+  menu (`Menus.escapeCheck`), and which now goes back a page in the Multiplayer window. Tested with two to
+  five games on one PC by address; not between two PCs, not over Steam, not with a real gamepad. Left for the
+  owner: typed chat (advice: only together with a per-player mute and a host "chat off"), name tags in the
+  map colours, whether out players show on the map, Escape for a knocked-down player.
 - The released wire protocol is `Session.PROTOCOL = 6` (0.5.0); 0.4.0 was 5, 0.3.0 to 0.3.5 were 4, and each plays only with its own. An
   older build ignores message types it does not know. New fields go at the end of a message, which older
   builds never read (the waiting room's HELLO does this).
@@ -109,7 +119,7 @@ Possible follow-ups to public games, not asked for yet: a block list, paging on 
 
 | Path | What |
 |------|------|
-| `mod\DelverMultiplayer\src\delvermp\` | The mod: about 26,000 lines of Java in one package (57 files) |
+| `mod\DelverMultiplayer\src\delvermp\` | The mod: about 29,000 lines of Java in one package (64 files) |
 | `mod\DelverMultiplayer\java\main.txt` | Names `delvermp.Main`, which the code mod loader starts. Compiled classes land beside it (git-ignored) |
 | `mod\DelverMultiplayer\backs\` | Shipped back-view sheets for the game's monsters, and `backs.txt` |
 | `setup\` | `DelverMultiplayerSetup.jar`: what a subscriber's Steam launch line runs. Puts the code mod loader into `delver.jar`, then starts the game |
@@ -144,7 +154,8 @@ It runs on the game's bundled Java 8, so the mod is compiled with `--release 8`.
   `Characters` and `Identity` are its helpers. The co-op run is save slot 20 on the host's PC, apart from
   the three single-player slots.
 - Everything else is a `Feature`, on the list in `Main`: `Menus` (first), `Monsters`, `Mirror` (with
-  `Fight` and `Ailments`), `Flight`, `Loot`, `Fixtures`, `Echoes`, `PartyStairs`, `Downed`, `Backs`, and in
+  `Fight` and `Ailments`), `Flight`, `Loot`, `Fixtures`, `Echoes`, `PartyStairs`, `MapMarks`, `QuickMessages`,
+  `Downed`, `Backs`, and in
   `Main` each other player's `Figure` and `NameTag` (kept in their `Peer`). `Toughness` (0.4.0, not a
   `Feature`: `Main` calls it every frame the host plays the run, joined or not) makes monsters tougher for the
   number of players and marks each in its unused `Actor.exp` so it is done once. A new piece of shared play is a new `Feature` on that
@@ -280,6 +291,19 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/upload-workshop.ps1 -C
 
 ## Things that cost time once
 
+- A Use in the camp lands on the button beside the stairs down, not on the stairs. Anything about "Use on the
+  stairs" has to think of buttons and triggers that open stairs too (`PartyStairs.opens`).
+- The game's own checks that read `Gdx.input.isKeyPressed` (Escape is one) are not reached by a key put into
+  `GameInput`: a test presses those through LWJGL's own buffers (`TestKeys`, MenuTest's `esc` and `key NAME`).
+  For a key the game takes through `keyDown`, `Use.keyAsAKey(key, down)` presses it after the mod's frame, and a
+  feature that wants to see such a key first is a `Use.KeyCatcher`.
+- A libGDX `Array`'s iterator cannot be nested: a `for (Entity e : entities)` that calls another one over the
+  same kind of list throws ("#iterator() cannot be used nested"). Use index loops over a level's entities.
+- A new co-op run with `dungeon` can go below the camp before the joiner arrives when the PC is busy (several
+  test pairs at once), and the joiner is refused. Run it again.
+- An agent's worktree is cut from the main folder's checkout, which is the old `claude-md` branch: an agent
+  starts with `git reset --hard master`, builds its own `test\game` there (`make-test-copy.ps1`, then
+  `decoys.sh make` and `record`) and uses ports of its own.
 - The mod's frame runs before the game takes in that frame's keys, and the game acts on a key and clears it in
   the same frame: a feature never sees a key press from a player. A test that puts a key into
   `game.input.keyEvents` from inside the frame hides that. Press keys in tests with `Use.pressAsAKey` (through

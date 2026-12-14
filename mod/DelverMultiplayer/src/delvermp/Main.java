@@ -131,6 +131,8 @@ public final class Main implements Runnable {
         fixtures,
         echoes,   // after Monsters (which runs the traps) and Fixtures (its numbers)
         stairs,
+        new MapMarks(),   // the other players on the maps
+        new QuickMessages(),   // quick messages: the quick key, then a number
         downed,   // last: it must see a fall to zero health from anything above before the game's tick does
     };
     /** Messages received, in order, each with who sent it, waiting for a level to be in play. */
@@ -276,6 +278,8 @@ public final class Main implements Runnable {
         backs.frame(game, together);
         // After Downed has said whether each stand-in shows, and after it has been placed.
         for (Peer peer : peersView) peer.tag.frame(game, peer.standIn, peer.look, peer.name(), downed.knocked(peer));
+        // Last: Escape held over a menu stops the game's tick as alone, and the world's turn is taken here instead.
+        menus.escapeCheck(game);
     }
 
     /**

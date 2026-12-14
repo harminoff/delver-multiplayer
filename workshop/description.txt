@@ -36,7 +36,7 @@ Then start Delver as usual. Each time, the setup checks that the game can run co
 
 That line is for Steam's usual folder. If Delver is in another Steam library (say D:\SteamLibrary), put that folder in place of [i]C:\Program Files (x86)\Steam[/i], in both places. Right-click Delver > [i]Manage > Browse local files[/i] shows where it is. Keep the quotes.
 
-[b]Already using Delver HD's launch line?[/b] Then you need nothing more: it puts in the same code mod loader. Just subscribe.
+[b]Delver HD is not needed.[/b] If you already use its launch line, you need nothing more: it puts in the same code mod loader. Just subscribe.
 
 [h2]Playing[/h2]
 The main menu and the pause menu each have a [b]Multiplayer[/b] button. Everything is done from its window:

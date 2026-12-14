@@ -67,6 +67,15 @@ abstract class Link {
      */
     static final byte MIRROR_VOICES = 26;
     /**
+     * 32 to 35: quick messages (QuickMessages), a number from a short fixed list, never text: each game shows its
+     * own words for it. SAY, joiner to host: this player says number N (a byte). SAID, host to joiners: the
+     * player in slot S says N (two bytes; S 0 for the host's own player). The host takes a joiner's SAY, checks
+     * the number and how often that player speaks, and passes it on as SAID to every other joiner: never
+     * through relayed(), so the limit holds before anything goes on. 34 and 35 are kept for quick messages
+     * too. A game that does not know these takes no notice.
+     */
+    static final byte SAY = 32, SAID = 33;
+    /**
      * 48 to 63: the stairs rule (PartyStairs) and knocked-down players (Downed). DOWNED, each game of its own
      * player: up, knocked down or out, the seconds left and allowed, the knock-downs this run, and whether a
      * revive has stopped the countdown. READY, each game: what its player is at (kind, x, y), then (from 0.3.4)

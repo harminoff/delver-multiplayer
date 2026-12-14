@@ -13,6 +13,8 @@ import com.interrupt.dungeoneer.entities.triggers.Trigger;
 import com.interrupt.dungeoneer.entities.triggers.TriggeredWarp;
 import com.interrupt.dungeoneer.game.Game;
 import com.interrupt.dungeoneer.game.Level;
+import com.interrupt.dungeoneer.input.Actions;
+import com.interrupt.dungeoneer.input.ReadableKeys;
 import com.interrupt.managers.StringManager;
 
 import java.lang.reflect.Field;
@@ -97,6 +99,8 @@ final class PartyStairs extends Feature {
 
     /** The level this game was last given or sent; a change that is not one is the game going alone. */
     private Level knownLevel;
+    /** The game knownLevel was in: a new game (a new run begun) is not a change of level. */
+    private Game knownGame;
     private boolean askedAgain;
 
     private float sayClock, showClock;
@@ -107,8 +111,13 @@ final class PartyStairs extends Feature {
     Entity lastCaught;
     /** The last warp that fired and was held back, so the log says it once. */
     private TriggeredWarp heldBack;
-    /** For each warp of the level in hand, the triggers that set it off (straight, or through other triggers). */
-    private final java.util.IdentityHashMap<TriggeredWarp, Trigger[]> setOffBy = new java.util.IdentityHashMap<TriggeredWarp, Trigger[]>();
+    /**
+     * For each warp (and stairs with an id) of the level in hand, the triggers that set it off (straight, or through
+     * other triggers).
+     */
+    private final java.util.IdentityHashMap<Entity, Trigger[]> setOffBy = new java.util.IdentityHashMap<Entity, Trigger[]>();
+    /** The last trigger that opens stairs held back once it had been set off, so the log says it once. */
+    private Trigger heldOpener;
     private Level setOffLevel;
     /** The warps that have fired (and were held back) in the level in hand. */
     private final java.util.IdentityHashMap<TriggeredWarp, Boolean> firedHere = new java.util.IdentityHashMap<TriggeredWarp, Boolean>();
@@ -166,6 +175,7 @@ final class PartyStairs extends Feature {
         Player player = game.player;
         Level level = game.level;
         if (player == null || level == null) return;   // between levels, or just left for the menu
+        StairsGate.install(this);
         boolean host = main.hosting();
 
         if (!host && knownLevel != null && level != knownLevel && !askedAgain) {
@@ -198,7 +208,13 @@ final class PartyStairs extends Feature {
         catchUse(game);
 
         if (mine != null && (main.downed.meDown() || !mine.isActive || !inLevel(level, mine) || !near(player.x, player.y, mine, player))) {
+            boolean walkedOff = !main.downed.meDown() && mine.isActive && inLevel(level, mine);
             Main.log("left the " + name(mine) + (main.downed.meDown() ? " (down)" : ""));
+            // Said on screen too: the waiting line just stopping would not tell a player why.
+            if (walkedOff && main.connected()) {
+                Game.ShowMessage("You left the " + name(mine) + ": the party will not go without you\nPress " + useKey() + " on them again to wait there", SHOW_EVERY + 1f);
+                showClock = -1f;   // this stays up a little longer than a waiting line would
+            }
             mine = null;
         }
         if (mine != null && wayOut(game, mine) && !orbInParty(player)) {
@@ -341,9 +357,16 @@ final class PartyStairs extends Feature {
 
     @Override
     void levelShared(Game game) {
-        if (main.hosting() && knownLevel != null && game.level != knownLevel && goingThrough == null) {
-            Main.log("this game changed level without the party (not through the stairs rule)");
+        String test = StairsGate.tookTestChange();
+        if (test != null && knownLevel != null && game.level != knownLevel) {
+            Main.log("this game changed level by " + test + " (a test helper's, let through)");
+        } else if (main.hosting() && knownLevel != null && game.level != knownLevel && goingThrough == null && game == knownGame) {
+            // Every way the game has between levels is held by the rule or by StairsGate; one that was not, was
+            // new to this mod: loud, so a log shows it.
+            Main.log("WARNING: this game changed level without the party (not through the stairs rule), from " + knownLevel.levelName + " to "
+                    + game.level.levelName + "; the other players are brought along");
         }
+        knownGame = game;
         if (game.level != knownLevel) {
             mine = null;
             toldToGo = -1f;
@@ -390,9 +413,35 @@ final class PartyStairs extends Feature {
         theirHeld.clear();
         firedHere.clear();
         knownLevel = null;
+        knownGame = null;
+        StairsGate.uninstall();
         askedAgain = false;
         saidKind = -1;
         lastStatus = "";
+    }
+
+    /**
+     * StairsGate: the game is about to change level through these stairs (or this warp); null lets it, anything
+     * else is why not. Only while other players are connected to this co-op game, and only for the stairs (or
+     * warp) the host's game is taking the party through (go). A player who was near them waits there instead.
+     */
+    String refuse(Stairs stairs, TriggeredWarp warp) {
+        Game game = Game.instance;
+        if (game == null || game.player == null || game.level == null || !main.connected() || !main.session.isSessionGame(game)) return null;
+        Entity through = stairs != null ? stairs : warp;
+        if (through != null && through == goingThrough) return null;
+        String what = through == null ? "nothing named" : "the " + name(through) + " at " + through.x + ", " + through.y;
+        if (main.hosting() && goingThrough != null) return what + ", while the party goes through the " + name(goingThrough);
+        Player player = game.player;
+        if (through == null || !inLevel(game.level, through) || main.downed.meDown()) return what + (through != null && !inLevel(game.level, through) ? ", not in this level" : "");
+        if (!near(player.x, player.y, through, player)) return what + ", " + Math.round(distance(player, through) * 10f) / 10f + " tiles from this player";
+        if (wayOut(game, through) && !orbInParty(player)) {
+            cannotLeave("the game went to take it on its own");
+            return what + ", and no one carries the orb";
+        }
+        if (warp != null) setWaiting(warp);
+        ready(through, "the game went to take it on its own; it waits for the party");
+        return what + "; this player waits there instead";
     }
 
     /** Host: everyone standing is here. Takes the stairs (or warp) the game's own way. */
@@ -439,8 +488,59 @@ final class PartyStairs extends Feature {
             for (int i = 0; i < entities.size; i++) {
                 Entity entity = entities.get(i);
                 if (entity instanceof TriggeredWarp && entity.isActive) holdWarp((TriggeredWarp) entity, player);
+                else if (entity instanceof Stairs && entity.isActive && entity.id != null && !entity.id.isEmpty()) holdOpeners((Stairs) entity, player);
             }
         }
+    }
+
+    /**
+     * Stairs that a trigger sets off (the camp's stairs down open by the button beside them, a ButtonDecal: the
+     * trigger names their id and Stairs.onTrigger changes level at once). Such a trigger does not tick (so a touch
+     * or a press of it does nothing) unless the party is going down those stairs; one that was set off anyway goes
+     * back to waiting, and the player near it or the stairs is at the stairs, as a Use on them does.
+     */
+    private void holdOpeners(Stairs stairs, Player player) {
+        if (Dev.has("noopeners")) return;   // the test of what happens without it (with opens)
+        // Held even while the party goes down these stairs: go() takes them itself, and a trigger let tick then
+        // would take them a second time.
+        for (Trigger opener : setOffBy(stairs)) {
+            if (!opener.isActive || opener.getTriggerStatus() == Trigger.TriggerStatus.DESTROYED) continue;
+            opener.skipTick = true;
+            boolean setOff = opener.getTriggerStatus() == Trigger.TriggerStatus.TRIGGERED;
+            if (setOff) {
+                setWaiting(opener);
+                if (opener != heldOpener) Main.log("held back the " + opener.getClass().getSimpleName() + " that opens the " + name(stairs) + ", which had been set off");
+                heldOpener = opener;
+            }
+            if (main.downed.meDown() || mine == stairs || toldToGo >= 0f || stairs == goingThrough) continue;
+            if (setOff) {
+                if (near(player.x, player.y, stairs, player)) ready(stairs, "set off the " + opener.getClass().getSimpleName() + " that opens them");
+            } else if (touching(player.x, player.y, player, opener)) {
+                ready(stairs, "walked into the " + opener.getClass().getSimpleName() + " that opens them");
+            }
+        }
+    }
+
+    /** For the test helper: the triggers of the level in hand that open these stairs (none for stairs without an id). */
+    Trigger[] openers(Stairs stairs) {
+        Game game = Game.instance;
+        if (stairs == null || stairs.id == null || stairs.id.isEmpty() || game == null || game.level != setOffLevel) return new Trigger[0];
+        return setOffBy(stairs);
+    }
+
+    /** The stairs this trigger opens (it is among those that set them off), or null. Fixtures leaves a Use on it to this. */
+    Stairs opens(Entity entity) {
+        if (Dev.has("noopeners")) return null;   // the test of what happens without it
+        Game game = Game.instance;
+        if (!(entity instanceof Trigger) || entity instanceof TriggeredWarp || game == null || game.level == null || game.level != setOffLevel) return null;
+        for (Array<Entity> entities : lists(game.level)) {
+            for (int i = 0; i < entities.size; i++) {
+                Entity at = entities.get(i);
+                if (!(at instanceof Stairs) || !at.isActive || at.id == null || at.id.isEmpty()) continue;
+                for (Trigger opener : setOffBy(at)) if (opener == entity) return (Stairs) at;
+            }
+        }
+        return null;
     }
 
     private void holdWarp(TriggeredWarp warp, Player player) {
@@ -475,18 +575,18 @@ final class PartyStairs extends Feature {
                 && Math.abs(y - trigger.y) < trigger.collision.y + player.collision.y && Math.abs(player.z - trigger.z) < 1f;
     }
 
-    /** At the stairs or warp: within reach of them, or for a warp, within reach of or in a trigger that sets it off. */
+    /** At the stairs or warp: within reach of them, or within reach of or in a trigger that sets them off. */
     private boolean near(float x, float y, Entity at, Player player) {
         if (Math.hypot(x - at.x, y - at.y) <= REACH) return true;
-        if (!(at instanceof TriggeredWarp)) return false;
-        for (Trigger trigger : setOffBy((TriggeredWarp) at)) {
+        if (!(at instanceof TriggeredWarp) && !(at instanceof Stairs)) return false;
+        for (Trigger trigger : setOffBy(at)) {
             if (trigger.isActive && (Math.hypot(x - trigger.x, y - trigger.y) <= REACH || touching(x, y, player, trigger))) return true;
         }
         return false;
     }
 
-    /** The level's triggers that set the warp off: those naming it, and (three deep at most) those naming them. */
-    private Trigger[] setOffBy(TriggeredWarp warp) {
+    /** The level's triggers that set the warp (or stairs) off: those naming it, and (three deep at most) those naming them. */
+    private Trigger[] setOffBy(Entity warp) {
         Trigger[] known = setOffBy.get(warp);
         if (known != null) return known;
         java.util.ArrayList<Trigger> found = new java.util.ArrayList<Trigger>();
@@ -527,6 +627,19 @@ final class PartyStairs extends Feature {
         Entity centered = Use.picked(game);
         boolean stairs = centered instanceof Stairs && distance(player, centered) <= USE_REACH;
         boolean warp = centered instanceof TriggeredWarp && centered.isActive;
+        // A trigger that opens stairs (the camp's button beside its stairs down) is those stairs.
+        Stairs opened = stairs || warp ? null : opens(centered);
+        if (opened != null) {
+            Use.consume(game);
+            lastCaught = opened;
+            Main.log("Use on the " + centered.getClass().getSimpleName() + " that opens the " + name(opened) + ": it is those stairs");
+            if (wayOut(game, opened) && !orbInParty(player)) {
+                cannotLeave("Use on it, and no one carries the orb");
+                return;
+            }
+            ready(opened, "Use on the " + centered.getClass().getSimpleName() + " that opens them");
+            return;
+        }
         if (!stairs && !warp) return;
         Use.consume(game);
         lastCaught = centered;
@@ -608,7 +721,7 @@ final class PartyStairs extends Feature {
     }
 
     /** A fired warp goes back to waiting, so it does not go when it next ticks. */
-    private void setWaiting(TriggeredWarp warp) {
+    private void setWaiting(Trigger warp) {
         try {
             if (triggerStatus == null) {
                 triggerStatus = Trigger.class.getDeclaredField("triggerStatus");
@@ -636,9 +749,13 @@ final class PartyStairs extends Feature {
         main.send(Link.READY, body.array());
     }
 
-    /** Tells this player who the party is waiting for. */
+    /**
+     * Tells this player who the party is waiting for, and on a second line what to do: a player who has never read
+     * the rules learns it from these (a waiting player, that the party goes only together; the others, where to
+     * go and which key to press).
+     */
     private void status(Downed downed) {
-        String text = "";
+        String text = "", hint = "";
         List<Peer> peers = main.peers();
         if (mine != null) {
             List<Peer> arriving = new ArrayList<Peer>(), knocked = new ArrayList<Peer>(), notThere = new ArrayList<Peer>();
@@ -649,11 +766,20 @@ final class PartyStairs extends Feature {
                 else if (downed.knocked(peer)) knocked.add(peer);
                 else if (!same(mine, peer)) notThere.add(peer);
             }
-            if (!arriving.isEmpty()) text = "Waiting at the " + name(mine) + " for " + names(arriving) + " to arrive";
-            else if (!knocked.isEmpty()) text = "The stairs stay shut while " + names(knocked) + (knocked.size() > 1 ? " are" : " is") + " down: revive them first";
-            else if (!notThere.isEmpty()) text = "Waiting at the " + name(mine) + " for " + names(notThere);
-            else if (anyOut) text = "Everyone standing is at the " + name(mine);
-            else text = "Everyone is at the " + name(mine);
+            String together = "The party " + verb(mine) + " only when everyone is here";
+            if (!arriving.isEmpty()) {
+                text = "Waiting at the " + name(mine) + " for " + names(arriving) + " to arrive";
+                hint = together;
+            } else if (!knocked.isEmpty()) {
+                text = "The stairs stay shut while " + names(knocked) + (knocked.size() > 1 ? " are" : " is") + " down: revive them first";
+            } else if (!notThere.isEmpty()) {
+                text = "Waiting at the " + name(mine) + " for " + names(notThere);
+                hint = together;
+            } else if (anyOut) {
+                text = "Everyone standing is at the " + name(mine);
+            } else {
+                text = "Everyone is at the " + name(mine);
+            }
         } else if (!downed.meDown()) {
             List<Peer> there = new ArrayList<Peer>();
             byte kind = NONE;
@@ -665,19 +791,39 @@ final class PartyStairs extends Feature {
             }
             if (!there.isEmpty()) {
                 text = (peers.size() > 1 ? names(there) : "The other player") + (there.size() > 1 ? " are" : " is") + " waiting at the " + label(kind);
+                String verb = kind == UP && wayOutHere(Game.instance) ? "leaves" : verb(kind);
+                hint = "Go there and press " + useKey() + ": the party " + verb + " together";
             }
         }
         showClock += Gdx.graphics.getDeltaTime();
         if (!text.equals(lastStatus)) {
             lastStatus = text;
-            if (!text.isEmpty()) Main.log(text);
+            if (!text.isEmpty()) Main.log(text + (hint.isEmpty() ? "" : " (on screen also: " + hint + ")"));
             showClock = SHOW_EVERY;
         }
         // Downed's line (time left, a revive) is the one on screen while it has one.
         if (!text.isEmpty() && showClock >= SHOW_EVERY && !downed.showing()) {
             showClock = 0f;
-            Game.ShowMessage(text, SHOW_EVERY + 0.5f);
+            Game.ShowMessage(hint.isEmpty() ? text : text + "\n" + hint, SHOW_EVERY + 0.5f);
         }
+    }
+
+    /** What the party does through these stairs (or warp): "goes down", "leaves", ... */
+    private static String verb(Entity at) {
+        return wayOut(Game.instance, at) ? "leaves" : verb(kind(at));
+    }
+
+    private static String verb(byte kind) {
+        return kind == DOWN ? "goes down" : kind == UP ? "goes up" : "goes through";
+    }
+
+    /** The name of the key the game uses for Use, as the game shows it ("E"); "Use" with a gamepad or none. */
+    private static String useKey() {
+        Game game = Game.instance;
+        if (game != null && game.input != null && game.input.usingGamepad) return "Use";
+        Integer key = Actions.keyBindings.get(Actions.Action.USE);
+        String name = key == null ? null : ReadableKeys.keyNames.get(key);
+        return name == null || name.isEmpty() || name.startsWith("input.") ? "Use" : name;
     }
 
     /** Players' names in a row: "Ben", "Ben and Cy", "Ben, Cy and Di". */
@@ -705,13 +851,37 @@ final class PartyStairs extends Feature {
         StringBuilder out = new StringBuilder();
         for (Array<Entity> entities : lists(level)) for (Entity entity : entities) {
             // The joiner's game learns whether the stairs up are the way out from the host's next READY.
-            if (entity instanceof Stairs) out.append("; ").append(main.hosting() ? name(entity) : label(kind(entity))).append(" at ").append(entity.x).append(", ").append(entity.y);
+            if (entity instanceof Stairs) {
+                out.append("; ").append(main.hosting() ? name(entity) : label(kind(entity))).append(" at ").append(entity.x).append(", ").append(entity.y);
+                // Stairs a trigger sets off (Stairs.onTrigger changes level at once): StairsGate holds those.
+                String setOff = setOffNames(level, entity.id);
+                if (entity.id != null && !entity.id.isEmpty()) out.append(" (id ").append(entity.id).append(setOff.isEmpty() ? "" : ", set off by " + setOff).append(')');
+            }
             if (entity instanceof TriggeredWarp) {
                 TriggeredWarp warp = (TriggeredWarp) entity;
                 out.append("; warp to ").append(warp.levelName).append(" (").append(warp.triggerType).append(warp.isExit ? ", a way back" : "").append(") at ").append(warp.x).append(", ").append(warp.y);
             }
         }
         Main.log("ways out of " + level.levelName + (out.length() == 0 ? ": none found" : out.toString()));
+    }
+
+    /** For the log: the triggers of the level that name this id (none for an empty id). */
+    private static String setOffNames(Level level, String id) {
+        if (id == null || id.isEmpty()) return "";
+        StringBuilder out = new StringBuilder();
+        // By index: describe() is iterating these same lists (a libGDX Array's iterator cannot be nested).
+        for (Array<Entity> entities : lists(level)) for (int i = 0; i < entities.size; i++) {
+            Entity entity = entities.get(i);
+            if (!(entity instanceof Trigger)) continue;
+            Trigger trigger = (Trigger) entity;
+            if (trigger.triggersId == null) continue;
+            for (String target : trigger.triggersId.split(",")) {
+                if (!target.trim().equals(id)) continue;
+                out.append(out.length() == 0 ? "" : ", ").append(trigger.getClass().getSimpleName()).append(" (").append(trigger.triggerType).append(") at ").append(trigger.x).append(", ").append(trigger.y);
+                break;
+            }
+        }
+        return out.toString();
     }
 
     private static boolean inLevel(Level level, Entity entity) {

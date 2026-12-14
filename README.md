@@ -31,7 +31,22 @@ eight players with a mod check (see [Mods](#mods)), on the Steam Workshop (see [
   and a half. Warps between levels wait the same way; where a warp is set off by
   another trigger (the portal in the place a new game begins in), standing at that trigger once the warp has
   fired is being at the warp. The host's game then takes the stairs and the joiner
-  comes along.
+  comes along. A button that opens stairs (the camp's stairs down have one beside them, and a Use there lands
+  on the button) counts as those stairs (0.5.1). Waiting lines say what to do: "Go there and press E: the
+  party goes down together". As a last check the mod stands at the game's level change screen: a change of
+  floor the party has not agreed to is held back, and that player waits at the stairs instead.
+- Players see each other on the map (0.5.1), each in a colour of their own, the same in every game. On the
+  small map in the corner a player near by is a square, and one further off is an arrow on the map's edge
+  pointing their way. On the whole map (the map key) each is a square with their name. A knocked-down player
+  flashes red and is named "(down)"; an out player is a grey square where they fell. Players show in parts of
+  the level this game has not seen too; the map itself fills in only where its own player has been.
+- Quick messages (0.5.1): T, then a number from 1 to 9, says Thanks, Over here, Help, Wait, Let's go, Yes,
+  No, Sorry or Take this. Everyone else sees who said it and where they are from them ("Ben: Over here! (to
+  your left, 5 tiles)"), the words over that player's head for a few seconds, and hears a sound. Only the
+  number is sent: each game shows its own words, and nothing anyone types is ever shown. The host checks each
+  message and how often a player speaks before passing it on, and every game checks again.
+- Escape works as alone while others are connected (0.5.1): it opens and closes the pause menu and closes the
+  menu on top, and the world goes on. In the Multiplayer window it goes back a page.
 - The way out of the dungeon (the stairs up from Dungeon 1, as the game has it) waits for the party like any
   stairs, and the orb counts in either player's pack. Without it, a Use on the way out shows the game's own
   "cannot leave without the orb" in that player's game and nobody waits there. With it, the party goes out
@@ -228,6 +243,11 @@ looks or sounds are each player's own business.
 
 ## What it does not do yet
 
+- From 0.5.1's additions: there is no typed chat, only the nine quick messages, and no way to mute one player's.
+  A gamepad cannot open the quick message list. A knocked-down or out player gets no Escape, map or inventory
+  (the game skips them for a dead player). The small map shows the other players by colour only, and with six
+  or more some colours are close. None of 0.5.1's additions has been played between two PCs or with a real
+  gamepad. A change of floor the backstop holds back leaves that level without torch flames until the next.
 - A copy of something in flight is drawn where its own game last said it was, carried on along its speed:
   for an instant an arrow can be drawn up to about a tile off. A sound something makes in flight or on
   hitting (an arrow striking a wall) plays only in its own game; a burst or an explosion makes its sound in
@@ -304,7 +324,12 @@ Delver 1.08 loads only data, art and shaders from mods. This mod is Java, so it 
 from the Delver HD project (two classes added to `delver.jar`). The line runs the mod's setup on the game's
 own Java each time Delver starts. The setup puts the loader in if it is missing, and again after a Delver
 update, keeping the untouched jar as `delver.jar.original`; then it starts the game and writes what it did
-to `multiplayer-setup-log.txt`. A player who already uses Delver HD's launch line needs nothing more.
+to `multiplayer-setup-log.txt`. Delver HD itself is not needed: nothing in this mod's code uses it, the test
+games run with this mod alone, and `test-setup.ps1` starts the real game from an untouched jar with no Delver HD
+anywhere (scenario 1). A player who already uses Delver HD's launch line needs nothing more, and the two run
+side by side (scenario 6). Steam takes one launch line: a player who unsubscribes from the mod whose line they
+use must put the other's in its place. Not yet done: this mod's own line on a real Steam install (the owner's
+PC starts Delver by Delver HD's line).
 `check` says what the setup would do and `uninstall` puts the original jar back. The setup's source is in
 `setup\`; the loader there is a copy of Delver HD's and must stay identical (see `setup\loader\FROM.txt`).
 
@@ -337,7 +362,22 @@ own menu parts, with everything the keys below do and what used to be set in tex
 - Or type the host's address and press **Join**. The address is remembered.
 - **End the session** (host) or **Leave** (joiner), once a session is on.
 - **Your player**: your name (when Steam does not give one), the figure your partner sees you as, with its
-  picture, and whether names are shown over heads.
+  picture, whether names are shown over heads, and whether quick messages are on (0.5.1).
+
+Escape in the window goes back a page, and closes the window from its main page or the waiting room (0.5.1).
+It never leaves a room or a run.
+
+**In a run** (0.5.1):
+
+- **T, then 1 to 9** says a quick message to everyone: 1 Thanks, 2 Over here, 3 Help, 4 Wait, 5 Let's go,
+  6 Yes, 7 No, 8 Sorry, 9 Take this. T again closes the list. While the list is open the number keys don't
+  use the hotbar. If T is one of your key bindings, the next free letter of Y, G, H, B, N, U, Z, X, V is used
+  (the tick box in **Your player** says which); `quickkey` in `multiplayer-settings.txt` names another.
+- **The map** shows the other players: squares and edge arrows on the small map in the corner, squares with
+  names on the whole map.
+- **The stairs** take the party only when everyone has pressed Use on them (in the camp, on the button beside
+  them) and stayed there.
+
 - **Mods** (0.5.0): your mods, those that change the game with a tick box each (see [Mods](#mods)). After a
   join refused for mods the window opens by itself on **The host's mods**, with what to do for each.
 
@@ -474,6 +514,10 @@ Each feature's own test options are listed at the top of its test class:
 | `BacksTest` | `backart=DIR`, `backhash`, `look`, `watch`, `shift=T:D`, `shiftturn=A`, `snap=DIR` | `"tough,dungeon,arena,clear,spawn=SKELETON,spawntoward,look,backart=../backart,snap=../snaps,quit=85" "arena,tough,beside=5,look,shift=28:4,snap=../snaps,quit=78"` |
 | `Dev` (figures) | `figure=NAME` (`_` for a space), `figurekey=T[:S]`, `mainmenu=T`, `tags=on\|off`; host `plaza` (stands at the edge of an open floor; joiners with `spot=DX:DY` stand in view: the Workshop's party picture, see `workshop\UPLOAD.md`) | `--fresh-coop "tough,dungeon,arena,figure=GOBLIN_WARRIOR,quit=75" "arena,tough,figure=MAGE,figurekey=55,quit=67"` |
 | `MenuTest` | `menu=T:STEP+T:STEP...`: at T seconds do STEP, as a player's clicks would. Steps: `mainmenu`, `open`, `pause`, `close`, `address TEXT`, `name TEXT`, `shot NAME` (a picture in `test\menu`), or the text of a button or tick box (`Host a co-op run`, `Join address`, `Your player`, `Next figure`, `Names over heads`, `Leave`, `Back`; in the waiting room `Start the run`, `Remove`, `Close the room`, `Invite a Steam friend`, `Ready`, `Leave the room`). A host given menu steps is not sent F9 either. `oldhello` (joiner): say only what 0.3.4 says on joining | `tools/run-test.sh host "size=1280:720,menu=4:mainmenu+6:open+8:Host a co-op run,quit=60" 47805` (started by hand: `run-pair.sh` presses the keys; a joiner given `menu=` steps is not sent F10, so `run-pair.sh --steam "steamself,lobby=invisible,quit=66" "steamself,size=1280:720,menu=6:mainmenu+24:open+25:Join a Steam friend+29:shot friends+30:Join friend 1,quit=46"` shows the friends list with the host in it) |
+| `MapMarksTest` (0.5.1) | `mapat=T:T...` (open the whole map as the map key does, for 5 s), `mapshots=DIR` (pictures of the small map before and the whole map after), `mapsay=S`, `mapgo=T:D` (stand about D tiles away, on a tile the player could walk to) | `"tough,dungeon,arena,clear,deep,size=1280:720,mapat=12:22,mapshots=../mapshots2,quit=85" "arena,tough,deep,mapgo=5:16,down=15,size=1280:720,mapat=13:23,mapshots=../mapshots2,quit=80"` |
+| `QuickTest` (0.5.1) | `say=T:N[+T:N]`, `sayburst=T:N:K`, `sayhold=T:N:S`, `sayflood=T:N`, `saybad=T`, `barkey=T:N`, `quick=on\|off`, `sayshots=DIR` | `--fresh-coop "face=0,size=960:540,sayshots=../quick,say=6:1+14:2,quit=62" "spot=2:0,face=180,size=960:540,sayshots=../quick,say=9:3+20:9,sayburst=26:4:6,quit=54"` |
+| `CoopTest` (stairs, 0.5.1) | `padstairs=T` (Use as a gamepad's button), `sneak=T` (the stairs set off as a trigger does), `stepaway=T`; the old faults by `noopeners`, `nogate`, `nopadhold`. At the camp `stairs=` aims at the button | `--fresh-coop "tough,warp=12,stairs=30,quit=80" "tough,warp=16,stairs=48,quit=74"` |
+| `MenuTest` (Escape, 0.5.1) | steps `esc` (`esc N` holds it N frames), `key NAME`, `look`, `options`, `levelup`; the option `noescape` (the old fault); keys are pressed through LWJGL's own buffers (`TestKeys`) | `tools/test-escape.sh [--old] [port]` |
 | `NameTagTest` | `tagtour=T`, `tagshots=DIR`, `figurecycle=S` | `--fresh-coop "tough,dungeon,arena,size=960:540,tagtour=4,tagshots=../tagshots,quit=150" "arena,tough,spin,figurecycle=4,at=1000:40,quit=145"` |
 | `SaveTest` | `census`, `mark=N:T`, `checkmarks`, `wear=T`, `win=T`, `restart=T`, `guardcheck` | `--fresh-coop "tough,dungeon,arena,clear,loot,census,mark=2:20,quit=185" "arena,tough,loot,census,quit=175"`, then `"census,checkmarks,quit=50" "census,quit=42"` |
 | `Toughness`, `Dev` | `toughlog` (host: each monster as it is given its toughness, with its health before and after, the factor and the players; and on each level the host enters, every monster there marked "(before)" if it had its toughness already or "(now)"). Without it the host still logs one line a level: how many monsters had it before and how many got it then | `--fresh-coop "tough,dungeon,arena,clear,spawn=SKELETON,toughlog,quit=80" "arena,tough,arm=Iron sword,fight=6,reach,quit=70"`; a level come back to: `"tough,toughlog,stairs=20:60,upstairs=40,quit=95" "tough,stairs=21:61,upstairs=41,quit=90"` from a run already in a dungeon |
@@ -507,10 +551,12 @@ play is a new `Feature` on the list in `Main`, with message types from a range o
 | `Loot` | the items lying in the level are the host's: pickups, drops, gold |
 | `Fixtures` | doors, buttons, triggers, movers, spikes and breakables are the host's |
 | `Echoes` | joiner: the sounds and messages of the host's buttons, triggers, movers and traps, and the lights and emitters a trigger switches |
-| `PartyStairs` | the stairs rule, the way out of the dungeon and the orb |
+| `PartyStairs` (with `StairsGate`) | the stairs rule, the way out of the dungeon and the orb; a Use on a button that opens stairs is a Use on the stairs; `StairsGate` is the game's level change screen with one question first (a subclass put in `GameApplication.levelChangeScreen` while a session is on) |
+| `MapMarks` | the other players on the small map (an Actor first in the game's HUD stage, drawn in the small map's own coordinates) and on the whole map (an Actor in `MapOverlay`'s stage); no messages of its own |
+| `QuickMessages` | quick messages: the quick key and a number, caught as they reach the game's key list (`Use.KeyCatcher`); `Link.SAY` to the host, `Link.SAID` from it; lines and the list are Labels on the game's HUD stage |
 | `Figure` (in `Main`) | how the other player looks: the monster they chose (sent as `Link.FIGURE`), with the game's own frames for standing, walking, winding up, attacking and lying |
 | `NameTag` (in `Main`) | the other player's name over their head: the game's own `Text`, turned to this game's camera every frame |
-| `Menus` | open menus don't stop the game while connected (`Overlay.pausesGame` cleared, and put back when the connection ends); first on the list |
+| `Menus` | open menus don't stop the game while connected (`Overlay.pausesGame` cleared, and put back when the connection ends); first on the list. While Escape is held over a menu the flag goes back for that frame and `Menus.escapeCheck` (last in `Main`'s frame) runs the world's turn itself |
 | `Flight` | things in flight: each game sends what its own side has flying, the other shows a harmless copy; the joiner's arrows that land become drops |
 | `Downed` | knocked down, crawling, revive, out until the next floor; last on the list, so it sees a fall to zero health before the game does |
 | `Backs` (with `ShippedBacks` and `BackPainter`; not on the list: `Main` calls it every frame of the co-op game, joined or not) | monsters seen from behind: a back sheet for each monster sheet (the shipped one, else painted), which way each monster faces, front or back in each game |
@@ -593,6 +639,36 @@ not (they live outside it); a monster or frame they did not cover keeps the pain
 
 ## Found along the way
 
+- Found after the first game between two PCs (0.5.1):
+  - The camp's stairs down are opened by a `ButtonDecal` beside them that names the stairs' id, and
+    `Stairs.onTrigger` changes level at once. A Use there lands on the button, never on the stairs, so the stairs
+    rule did not see it and the host's game went down alone. The owner's log of that game says "changed level
+    without the party" at every descent: from the camp by this button, and in the dungeon by the Use key fault
+    below.
+  - The game's `ignoreStairs` does not stop `Stairs.use`. Nearly every change of level goes through
+    `GameApplication.levelChangeScreen` (a public field, read each time), so a subclass there can refuse one. By
+    then the game has put the level aside (`GameScreen.hide`: the music stops and the level's passing effects are
+    cleared), so a refusal leaves torches without flames until the next level. A warp without a loading screen,
+    the way out with the orb and the stairs up out of a warped-to level do not use that screen.
+  - The gamepad library reads the pad in a task of its own at the start of the frame, before or after the mod's
+    frame, so a gamepad's Use needs the same holding back as the key's (`ControllerState.buttonEvents`).
+  - A libGDX `Array`'s iterator cannot be used nested: a loop over a level's entities that calls into another
+    such loop throws. Use index loops.
+  - The game's Escape check (`GameManager.tick`) looks at whether Escape is held, every tick: it opens the pause
+    menu when no menu is up and closes the menu on top when one is. It only works because a menu stops that tick.
+    With `Menus` keeping the tick going it closed the pause menu it had just opened. The same tick runs Steam's
+    callbacks, so the mod's stand-in turn runs them too. The main menu quits Delver on Escape without asking. A
+    knocked-down player gets no Escape, map or inventory, because the game skips them for a dead player.
+  - The small map is drawn by `GlRenderer.drawUI` with nothing to hook: 20 tiles across, centred on the player,
+    top right, `175 * Options.uiSize * Game.getDynamicUiScale()` in size. The game draws its HUD stage (`Game.ui`,
+    public) right after it and clears that stage when it rebuilds the HUD, so an Actor of the mod's is put back
+    each frame if missing. The whole map is `MapOverlay`: its stage, the level's picture `mapImage` and the
+    player's arrow `markerImage` (item sprite 62) are read by reflection. The picture is 4 pixels a tile, only
+    seen tiles filled in, tile y running down the screen. `renderer.showMap` is unused.
+  - The game's skin font is a pixel font of 11-pixel lines with colour markup on (`[#RRGGBB]...[]`), so `[` in a
+    player's name is doubled before it is shown in a Label.
+  - A key press can be caught, and kept from the game, as `GameInput.keyDown` adds it to `keyEvents`
+    (`Use.HeldKeys.add`). A key already down is not added again, so a held key is one press.
 - A key press reaches the game after the mod's frame (libGDX runs posted runnables, then the window's input, then
   the game's render) and the game's tick acts on it and clears it (`GameInput.tick`) in the same frame, so the
   mod's frame never sees a key press. Found only in the first game between two PCs (0.5.0): every test had put

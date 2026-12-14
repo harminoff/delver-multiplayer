@@ -25,6 +25,16 @@ import com.interrupt.dungeoneer.tiles.Tile;
  *                      game's input, so the stairs rule has to catch it)
  *   upstairs=T[:T...]  the same with the stairs up
  *   warp=T[:T...]      the same with the level's warp (the game's other way between levels)
+ *   padstairs=T[:T...] stand on the stairs down and press Use as a gamepad's button does (through the game's
+ *                      GamepadManager, after this mod's frame, as the pad library may)
+ *   sneak=T            stand on the stairs down and set them off as a trigger naming them does (Stairs.onTrigger,
+ *                      which changes level at once, with no Use press): the backstop (StairsGate) has to hold it
+ *   stepaway=T         step three tiles away from the stairs (or warp) this player waits at
+ *   (Stairs a button opens, as the camp's stairs down: stairs= and padstairs= look at the button, and the press
+ *   goes to it, as a player's does.) To see the faults these guard against, switch off a guard: nohold (the
+ *   Use key's hold, Use), nopadhold (the gamepad's), noopeners (buttons that open stairs, PartyStairs), nogate
+ *   (the level change screen's question, StairsGate). noopeners,nogate with stairs= at the camp is how 0.5.1
+ *   behaved there: the host's press of the button takes the host's game down alone.
  *   portal=T           stand in the trigger that sets the level's warp off (the portal of the level a new
  *                      game begins in), with no Use press: walking into it is what the game asks for
  *   firewarp=T         fire the level's warp from where the player stands, as the game's own Use on it
@@ -59,7 +69,12 @@ import com.interrupt.dungeoneer.tiles.Tile;
  * out) and what they wait at; the down report has the same for each.
  */
 final class CoopTest extends Feature {
-    private final float[] downStairs = times("stairs"), upStairs = times("upstairs"), warps = times("warp");
+    private final float[] downStairs = times("stairs"), upStairs = times("upstairs"), warps = times("warp"), padStairs = times("padstairs");
+    private final float sneakAt = time("sneak"), stepAwayAt = time("stepaway");
+    private boolean sneakDone, stepAwayDone;
+    private int padDone;
+    /** The Use press on the stairs stood on goes in as a gamepad's (padstairs), not a key's. */
+    private boolean byPad;
     private final float[] downs = times("down"), revives = times("revive"), teases = times("tease"), crawls = times("crawl");
     /** The slot each revive or tease is for (-1: the nearest knocked-down player). */
     private final int[] reviveSlots = slots("revive"), teaseSlots = slots("tease");
@@ -81,7 +96,7 @@ final class CoopTest extends Feature {
     /** The orb stood beside, waiting for the camera to catch up before Use is pressed; then checked. */
     private Item orbAim;
     private int orbFrames;
-    private final boolean on = Dev.has("coop") || pauses.length > 0 || wayOut || layOrbAt >= 0f || takeOrbAt >= 0f || endAt >= 0f || downStairs.length > 0 || upStairs.length > 0 || warps.length > 0 || downs.length > 0
+    private final boolean on = Dev.has("coop") || pauses.length > 0 || wayOut || layOrbAt >= 0f || takeOrbAt >= 0f || endAt >= 0f || downStairs.length > 0 || upStairs.length > 0 || warps.length > 0 || padStairs.length > 0 || sneakAt >= 0f || stepAwayAt >= 0f || downs.length > 0
             || revives.length > 0 || teases.length > 0 || crawls.length > 0 || fireAt >= 0f || leaveAt >= 0f || downCount >= 0 || portalAt >= 0f;
 
     private float clock = -1f, reportClock, downReportClock;
@@ -150,6 +165,18 @@ final class CoopTest extends Feature {
         } else if (warpDone < warps.length && clock >= warps[warpDone]) {
             warpDone++;
             standOnWarp(game);
+        } else if (padDone < padStairs.length && clock >= padStairs[padDone]) {
+            padDone++;
+            stand(game, Stairs.StairDirection.down);
+            byPad = standing != null;
+        }
+        if (!sneakDone && sneakAt >= 0f && clock >= sneakAt) {
+            sneakDone = true;
+            sneak(game);
+        }
+        if (!stepAwayDone && stepAwayAt >= 0f && clock >= stepAwayAt) {
+            stepAwayDone = true;
+            stepAway(game);
         }
         if (!portalDone && portalAt >= 0f && clock >= portalAt) {
             portalDone = true;
@@ -425,6 +452,16 @@ final class CoopTest extends Feature {
         standingIn = level;
         frames = 0;
         Main.log("coop test: standing on the stairs " + direction + " at " + stairs.x + ", " + stairs.y + " in " + level.levelName);
+        // Stairs a button opens (the camp's): a player presses the button, so the press aims at it.
+        for (com.interrupt.dungeoneer.entities.triggers.Trigger opener : main.stairs.openers(stairs)) {
+            if (!opener.isActive || opener.triggerType != com.interrupt.dungeoneer.entities.triggers.Trigger.TriggerType.USE) continue;
+            float h = (float) Math.hypot(opener.x - player.x, opener.y - player.y);
+            player.rot = (float) Math.atan2(opener.x - player.x, opener.y - player.y);
+            player.yrot = -(float) Math.atan2(player.z + player.eyeHeight - opener.z, Math.max(h, 0.05f));
+            Main.log("coop test: looking at the " + opener.getClass().getSimpleName() + " at " + round(opener.x) + ", " + round(opener.y) + ", height " + round(opener.z)
+                    + ", which opens them");
+            break;
+        }
     }
 
     /** In the game's ending level: its triggers and people, and where this player stands. */
@@ -634,8 +671,11 @@ final class CoopTest extends Feature {
         frames++;
         if (frames == 3) {
             main.stairs.lastCaught = null;
-            Use.pressAsAKey();
-            Main.log("coop test: pressing Use on the " + PartyStairs.name(standing));
+            if (byPad) Use.pressAsAPad();
+            else Use.pressAsAKey();
+            Entity aimed = Use.picked(game);
+            Main.log("coop test: pressing Use on the " + PartyStairs.name(standing) + (byPad ? " with the gamepad" : "") + " (the game would use "
+                    + (aimed == null ? "nothing" : aimed == standing ? "them" : aimed.getClass().getSimpleName() + " at " + round(aimed.x) + ", " + round(aimed.y)) + ")");
         } else if (frames == 5) {
             if (main.stairs.lastCaught == standing) {
                 Main.log("coop test: the Use press put this player at the " + PartyStairs.name(standing));
@@ -644,7 +684,52 @@ final class CoopTest extends Feature {
                 main.stairs.ready(standing, "test helper");
             }
             standing = null;
+            byPad = false;
         }
+    }
+
+    /** sneak: on the stairs down, set off as a trigger naming them would (no Use press at all). */
+    private void sneak(Game game) {
+        Level level = game.level;
+        Stairs stairs = level.down;
+        if (stairs == null) {
+            Main.log("coop test: no stairs down to set off in " + level.levelName);
+            return;
+        }
+        Player player = game.player;
+        player.x = stairs.x;
+        player.y = stairs.y + 0.05f;
+        player.z = level.getTile((int) stairs.x, (int) stairs.y).floorHeight + 0.5f;
+        player.xa = 0f;
+        player.ya = 0f;
+        Main.log("coop test: setting off the stairs down in " + level.levelName + " as a trigger naming them would (Stairs.onTrigger), with no Use press");
+        stairs.onTrigger(null, null);
+        Main.log("coop test: after setting off the stairs, the screen is " + (com.interrupt.dungeoneer.GameApplication.instance.getScreen() == com.interrupt.dungeoneer.GameApplication.instance.mainScreen ? "the level's" : "another (" + com.interrupt.dungeoneer.GameApplication.instance.getScreen().getClass().getSimpleName() + ")")
+                + "; this player waits at " + (main.stairs.mine() == null ? "nothing" : "the " + PartyStairs.name(main.stairs.mine())));
+    }
+
+    /** stepaway: three tiles from what this player waits at, on a free tile at the same height. */
+    private void stepAway(Game game) {
+        Entity at = main.stairs.mine();
+        Player player = game.player;
+        float fromX = at != null ? at.x : player.x, fromY = at != null ? at.y : player.y;
+        Level level = game.level;
+        Tile here = level.getTileOrNull((int) player.x, (int) player.y);
+        int[][] ways = {{3, 0}, {-3, 0}, {0, 3}, {0, -3}, {2, 2}, {-2, 2}, {2, -2}, {-2, -2}};
+        for (int[] way : ways) {
+            float x = fromX + way[0], y = fromY + way[1];
+            Tile tile = level.getTileOrNull((int) Math.floor(x), (int) Math.floor(y));
+            if (tile == null || !tile.IsFree() || (here != null && Math.abs(tile.floorHeight - here.floorHeight) > 0.3f)) continue;
+            player.x = (int) Math.floor(x) + 0.5f;
+            player.y = (int) Math.floor(y) + 0.5f;
+            player.z = tile.getFloorHeight(player.x, player.y) + 0.5f;
+            player.xa = 0f;
+            player.ya = 0f;
+            Main.log("coop test: stepped away to " + round(player.x) + ", " + round(player.y) + ", " + round((float) Math.hypot(player.x - fromX, player.y - fromY))
+                    + " tiles from " + (at == null ? "where it stood (it waited at nothing)" : "the " + PartyStairs.name(at)));
+            return;
+        }
+        Main.log("coop test: nowhere free three tiles from the " + (at == null ? "player" : PartyStairs.name(at)) + " to step to");
     }
 
     /** Holds a key down (or lets it go) in the game's own input, as a key held on the keyboard does. */
