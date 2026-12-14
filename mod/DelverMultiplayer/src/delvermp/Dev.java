@@ -402,6 +402,7 @@ final class Dev {
             descendAfter = -1f;
             levelClock = 0f;
             Main.log("test helper: taking the stairs down");
+            StairsGate.letThrough("the test helper's own stairs down");
             GameApplication.ShowLevelChangeScreen(new Stairs(Stairs.StairDirection.down));
             return;
         }

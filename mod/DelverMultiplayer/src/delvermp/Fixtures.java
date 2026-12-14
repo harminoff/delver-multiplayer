@@ -1219,6 +1219,7 @@ final class Fixtures extends Feature {
         if (main.downed.meDown() || main.downed.reviveInReach() || !Use.pressed(game)) return;
         Entity centered = Use.picked(game);
         if (centered == null || !usable(centered)) return;
+        if (main.stairs.opens(centered) != null) return;   // a button that opens stairs is the stairs rule's (PartyStairs)
         int number = ids.of(centered);
         if (number == 0) return;
         Use.consume(game);
