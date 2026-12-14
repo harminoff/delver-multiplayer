@@ -1,13 +1,16 @@
-[b]0.3.5[/b]
+[b]0.4.0[/b]
+
+[b]Everyone needs this version.[/b] 0.4 and 0.3 don't play together: if a friend can't join, check that Steam has updated the mod for both of you.
 
 [list]
-[*]A waiting room: hosting opens a room first, where you both see who is in and how each looks. Invite an online Steam friend from it; they tick Ready, and Start the run starts it in both games at once. The host can also remove the player or close the room.
-[*]Public games: tick Public in your waiting room and anyone on Steam can find your run under Find a public game and join it.
-[*]Safer joining: what the other game sends is loaded only as game things (levels, items, characters), a message that can't be read no longer ends the session, and a stranger sitting in a host's Steam lobby no longer keeps a friend out.
-[*]Menus no longer freeze the world for both of you. While you play together, neither game stops when one of you opens the pause menu, the map, a level-up or the options: the monsters keep coming. Alone, the menus pause the game as before.
-[*]The joiner now feels the host's world: monsters knock you back, explosions push you, slow or poison you, and teleport traps work for you too.
-[*]The joiner sees monsters burning, poisoned, paralysed, slowed or invisible, as the host does.
-[*]The joiner hears the level: buttons and triggers make their sounds and show their messages, gates and platforms rumble, traps click, and the level's lights go on and off for both of you, whatever switched them.
+[*]Up to eight players in a run. The host chooses how many, from two to eight, with Fewer and More in the waiting room (four to begin with), and can change it from the pause menu during a run.
+[*]The waiting room has a row for each player, with Ready for each, and a Remove button for each on the host's page. Start the run brings everyone in together.
+[*]Everyone sees everyone: figures, names over heads, attacks, knock-downs, and every arrow, spell and bomb.
+[*]Monsters go for the nearest player they could notice who is standing.
+[*]Monsters are tougher the more of you there are: half as much health again for each player beyond the first (x1.5 for two, x2.5 for four, x4.5 for eight), and experience to match. They hit as hard as before and there are as many as before. This is a first guess: tell us how it plays.
+[*]Stairs and the way out wait for every player who is not out, and name who is missing. Anyone can revive a knocked-down player.
+[*]Gold is split among the players in the level who are not out.
+[*]One player leaving changes nothing for the rest. The host leaving still ends the session for all.
 [/list]
 
-Works with 0.3.0 to 0.3.4: you can play together while one of you is still on an older one (the joiner then misses the new things above, and joins once the run has started, not in the waiting room).
+Tested with up to eight games on one PC; not yet played by people over the internet.

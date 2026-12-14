@@ -4,8 +4,8 @@ A code mod for [Delver](https://store.steampowered.com/app/249630/Delver/) 1.08 
 same dungeon (up to four in the version being built, 0.4.0: see [More than two players](#more-than-two-players)). The host's game runs the world: its monsters, items, doors and traps are the ones both players
 see, fight, pick up and use. The first co-op rules (stairs, downed and revive, shared loot and experience)
 are in. Everything so far has been tested with two games on one PC, not yet by two people over a network.
-The rules it is being built towards are in [RULES.md](RULES.md). The current release is **0.3.5**, on the
-Steam Workshop (see [Getting it](#getting-it-steam-workshop)); what changed in each version is in
+The rules it is being built towards are in [RULES.md](RULES.md). The current release is **0.4.0**, for up to
+eight players, on the Steam Workshop (see [Getting it](#getting-it-steam-workshop)); what changed in each version is in
 [CHANGELOG.md](CHANGELOG.md).
 
 ## What it does
@@ -102,7 +102,7 @@ Steam Workshop (see [Getting it](#getting-it-steam-workshop)); what changed in e
 
 ## More than two players
 
-Version 0.4.0, built on 2026-12-13 and not released yet, takes a run from two players to as many as the
+Version 0.4.0, released on 2026-12-13, takes a run from two players to as many as the
 host chooses, from two to eight (four until it chooses): one host and up to seven who join. The rest of this file still describes play between two ("the other player",
 "the joiner"); read it as "each other player" and "each joiner". What is different with more than two:
 
@@ -205,14 +205,15 @@ host chooses, from two to eight (four until it chooses): one host and up to seve
   But a hostile or broken partner can still make your game use a lot of memory or stop (a level that says
   it holds a huge list), and can cheat: their own character, and the items they drop into the host's
   level, are theirs to make up.
-- Two players in the released version (0.3.5); in 0.4.0 as many as the host chooses, up to eight, but only
-  up to four have played past the camp (in tests). Windows only (the setup line runs
-  the Java that comes with Delver on Windows), and both players need the mod. Everyone plays the game's one
+- As many players as the host chooses, up to eight, but only up to four have played past the camp in tests
+  of shared play (eight have stood together on the first floor, for the Workshop picture). Windows only (the setup line runs
+  the Java that comes with Delver on Windows), and every player needs the mod, on 0.4 (0.3 and 0.4 refuse
+  each other). Everyone plays the game's one
   character; its unused classes (rogue, archer, wizard) are not offered.
-- In 0.4.0 only monsters' health (and so their experience) goes up with the number of players, by a first
-  guess nobody has played with yet (x1.5 for two). Their damage, their numbers and the loot are as in single
-  player. In the released version (0.3.5) nothing is tuned for two players.
-- The run lives on the host's PC. When the host leaves or their game closes, the session ends for both and
+- Only monsters' health (and so their experience) goes up with the number of players, by a first guess
+  nobody has played with yet (x1.5 for two). Their damage, their numbers and the loot are as in single
+  player.
+- The run lives on the host's PC. When the host leaves or their game closes, the session ends for all and
   the run is saved there; the joiner cannot go on with it alone, and nobody takes over as host.
 - Public games, as built: a stranger is known only by the name their lobby gives; Remove keeps a player out
   of that waiting room only, and there is no block list and no chat. The public list shows the first six
@@ -404,7 +405,7 @@ Each feature's own test options are listed at the top of its test class:
 | `LootTest` | `loot` (a scripted run of pickups, drops, races and a level change, in both games) | `"tough,dungeon,arena,clear,loot,quit=185" "arena,tough,loot,quit=175"` |
 | `FixturesTest` | `opendoor=T`, `watchdoor=T`, `gate` (with sounds and a linked light), `lock`, `key=T`, `press=T`, `smash=T`, `plate=T` | `"tough,dungeon,arena,clear,opendoor=6,gate,lock,press=24,smash=30,onward=60,quit=95" "arena,tough,watchdoor=3,opendoor=12:21,key=16,press=17,smash=38,plate=46,quit=90"` |
 | `BacksTest` | `backart=DIR`, `backhash`, `look`, `watch`, `shift=T:D`, `shiftturn=A`, `snap=DIR` | `"tough,dungeon,arena,clear,spawn=SKELETON,spawntoward,look,backart=../backart,snap=../snaps,quit=85" "arena,tough,beside=5,look,shift=28:4,snap=../snaps,quit=78"` |
-| `Dev` (figures) | `figure=NAME` (`_` for a space), `figurekey=T[:S]`, `mainmenu=T`, `tags=on\|off` | `--fresh-coop "tough,dungeon,arena,figure=GOBLIN_WARRIOR,quit=75" "arena,tough,figure=MAGE,figurekey=55,quit=67"` |
+| `Dev` (figures) | `figure=NAME` (`_` for a space), `figurekey=T[:S]`, `mainmenu=T`, `tags=on\|off`; host `plaza` (stands at the edge of an open floor; joiners with `spot=DX:DY` stand in view: the Workshop's party picture, see `workshop\UPLOAD.md`) | `--fresh-coop "tough,dungeon,arena,figure=GOBLIN_WARRIOR,quit=75" "arena,tough,figure=MAGE,figurekey=55,quit=67"` |
 | `MenuTest` | `menu=T:STEP+T:STEP...`: at T seconds do STEP, as a player's clicks would. Steps: `mainmenu`, `open`, `pause`, `close`, `address TEXT`, `name TEXT`, `shot NAME` (a picture in `test\menu`), or the text of a button or tick box (`Host a co-op run`, `Join address`, `Your player`, `Next figure`, `Names over heads`, `Leave`, `Back`; in the waiting room `Start the run`, `Remove`, `Close the room`, `Invite a Steam friend`, `Ready`, `Leave the room`). A host given menu steps is not sent F9 either. `oldhello` (joiner): say only what 0.3.4 says on joining | `tools/run-test.sh host "size=1280:720,menu=4:mainmenu+6:open+8:Host a co-op run,quit=60" 47805` (started by hand: `run-pair.sh` presses the keys; a joiner given `menu=` steps is not sent F10, so `run-pair.sh --steam "steamself,lobby=invisible,quit=66" "steamself,size=1280:720,menu=6:mainmenu+24:open+25:Join a Steam friend+29:shot friends+30:Join friend 1,quit=46"` shows the friends list with the host in it) |
 | `NameTagTest` | `tagtour=T`, `tagshots=DIR`, `figurecycle=S` | `--fresh-coop "tough,dungeon,arena,size=960:540,tagtour=4,tagshots=../tagshots,quit=150" "arena,tough,spin,figurecycle=4,at=1000:40,quit=145"` |
 | `SaveTest` | `census`, `mark=N:T`, `checkmarks`, `wear=T`, `win=T`, `restart=T`, `guardcheck` | `--fresh-coop "tough,dungeon,arena,clear,loot,census,mark=2:20,quit=185" "arena,tough,loot,census,quit=175"`, then `"census,checkmarks,quit=50" "census,quit=42"` |

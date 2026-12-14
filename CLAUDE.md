@@ -8,17 +8,17 @@ Read the README section you need before changing that part; do not re-research w
 
 ## Where it stands (2026-12-13)
 
-- **Released: 0.3.5**, on the Steam Workshop as item **3855135530**, which is **public** (the owner asked
-  for that on 2026-12-13). 0.3.5 was uploaded from commit `f0803a7`. The GitHub remote `origin` is private;
+- **Released: 0.4.0** (2026-12-13), on the Steam Workshop as item **3855135530**, which is **public** (the
+  owner asked for that on 2026-12-13). 0.3.5 was uploaded from commit `f0803a7`; 0.4.0 is the commit headed
+  "Release 0.4.0". The GitHub remote `origin` is private;
   this file is on `master` (before 2026-12-13 it lived only on a local `claude-md` branch, now behind).
-- **Built, not released: 0.4.0, up to eight players, as many as the host chooses (four until it does)**
-  (2026-12-13), on `master` (pull request 10, merge commit `8e09e6b`) and not on the Workshop (the owner
-  said not yet on 2026-12-13: ask again before any upload). Protocol 5: a 0.3.x game and a
-  0.4 game refuse each other. The plan it was built from is `PLAN-more-players.md`; README "More than two
+- **0.4.0: up to eight players, as many as the host chooses (four until it does)**, with monsters tougher
+  for the number of players. Merged in pull request 10 (merge commit `8e09e6b`), uploaded on 2026-12-13 when
+  the owner asked. Protocol 5: a 0.3.x game and a 0.4 game refuse each other. The plan it was built from is `PLAN-more-players.md`; README "More than two
   players" says what was tested (two to four games on one PC by address, the party size with up to eight)
-  and what was not (anything over Steam with more than one joiner). Before a
-  release: retake the Workshop pictures of the waiting room and update `workshop\` text.
-- The released wire protocol is `Session.PROTOCOL = 4`, unchanged since 0.3.0: 0.3.0 to 0.3.5 play together, and an
+  and what was not (anything over Steam with more than one joiner). The Workshop text and pictures show
+  eight players (how they were taken: `workshop\UPLOAD.md`).
+- The released wire protocol is `Session.PROTOCOL = 5` (0.4.0); 0.3.0 to 0.3.5 were 4 and play only with each other. An
   older build ignores message types it does not know. New fields go at the end of a message, which older
   builds never read (the waiting room's HELLO does this).
 - Built and tested with two games on one PC: shared level, monsters, loot, doors and traps, stairs
@@ -49,8 +49,8 @@ Read the README section you need before changing that part; do not re-research w
 4. Downed rough edges (a down player's screen shows 1 health, no pause menu while down, an out player still
    hears from where they fell and holds a plate down).
 5. Partner visuals (the partner is a monster figure, whatever they carry).
-6. More than two players: built as 0.4.0, up to eight at the host's choice (above); merged, not released,
-   not played by people. Releasing it needs the Workshop text and the waiting-room pictures redone.
+6. More than two players: released as 0.4.0, up to eight at the host's choice (above); not played by
+   people.
 7. Removing the F keys.
 8. Game modes and more host settings: reviewed on 2026-12-13, nothing built, nothing chosen (see "Open
    questions").

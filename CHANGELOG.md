@@ -3,7 +3,7 @@
 The first `## ` heading is the version `tools\package-workshop.ps1` puts in the Workshop item's `version.txt`.
 For each upload, add a heading here and write the change notes for Steam in `workshop\changenotes.txt`.
 
-## 0.4.0 (not released yet)
+## 0.4.0 (2026-12-13)
 
 Up to eight players in a run, as many as the host chooses (four until it chooses). Everyone needs this version: a game on 0.3.x and a game on 0.4 refuse each other
 (protocol 5).
@@ -50,7 +50,10 @@ Up to eight players in a run, as many as the host chooses (four until it chooses
   invented name (Ava, Ben, Cy, Dee, Eve, Fay, Gus, Hal) and a window of its own. `party=N` sets the host's
   party size for a test game; CoopTest's "wait for N other players" option is now `others=N`. With `arena`,
   each joiner stands on a tile of its own; `spot=` works in the wilderness a first run begins in. The test
-  line every two seconds says the frame rate.
+  line every two seconds says the frame rate. `plaza` stands the host at the edge of an open floor in a
+  dungeon level, so joiners given `spot=` stand in view of it: a picture of the whole party.
+- The Workshop page, the players' README and the page's pictures describe up to eight players: the waiting
+  room with eight, eight players together on the first floor, and the pause menu's page while hosting eight.
 
 Tested with two, three and four games on one PC, by address; the party size with up to eight games: the
 control in the host's and a guest's room, sizes two and three refusing the next player in the room and in the

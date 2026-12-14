@@ -24,13 +24,21 @@ The preview is `workshop\modPreview.png`: the title picture, 800 by 800: two pla
 
 The pictures beside the preview on the item's page are `workshop\screenshots\screenshot-*.png`, in name order:
 the main menu with its Multiplayer button, the Multiplayer window (with Find a public game), the host's waiting
-room with Ben ready, the Your player page, a partner with their name over their head, and the window opened
-from the pause menu. Every upload takes off the ones an earlier
+room with eight players ready, the Your player page, eight players together on the first floor with their
+names over their heads, and the window opened from the pause menu while hosting eight. Every upload takes off the ones an earlier
 upload put there and adds these, so the page shows exactly this folder. They are taken in the test copy with
 `MenuTest`'s `shot` step at `size=1280:720`, with invented player names (Ava and Ben) and Steam off: no Steam
 name, address or id is in them. Keep it that way: a picture of the friends list shows real Steam names and does
 not belong here. The game's Steam library (steamworks4j 1.6.0) has no call for these pictures, so the uploader
 makes that one call straight to the `steam_api64.dll` the library loads; it needs Java 22 or later.
+
+The three eight-player pictures (0.4.0) came from `tools/run-party.sh` with Steam off, each joiner joining
+through the menu and ticking Ready, and the host given `party=8,size=1280:720,plaza,clear,face=0,shot=DIR`
+with `menu=` steps for `Host a co-op run`, `shot`, `Start the run`, then `pause`, `open`, `shot`. Each joiner
+had `figure=NAME,spot=DX:DY,face=180`: a row at DX 2 and 3 (DY -1, 0, 1) and two further back at DX 4 to 6,
+so that every one of the seven shows. Run once with `--fresh-coop` and `descend=55` on the host to go down to
+Dungeon 1, then again without either to continue the run there, moving joiners until nobody hides anybody.
+The party picture is one of the host's `DIR` pictures.
 
 The item is public since 0.3.3 (`-Visibility public`); an upload without `-Visibility` leaves it as it is.
 

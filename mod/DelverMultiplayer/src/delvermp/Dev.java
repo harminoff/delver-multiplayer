@@ -42,6 +42,11 @@ import com.interrupt.dungeoneer.tiles.Tile;
  *               (it looks for one), each joiner on a tile of its own by its slot: player 1 two tiles along
  *               from the host, 2 three, 3 four, 4 one; players 5 to 7 on open tiles beside the run (the run's
  *               fifth tile is left free for monster)
+ *   plaza       host: in a dungeon level, stand at the middle of one side of an open, flat floor six tiles
+ *               long and five wide (with nothing standing on it, if the level has such a floor; three wide if
+ *               it has none five wide; the log says which), looking along it with face=0; joiners given
+ *               spot=DX:DY (DX 2 to 5, DY -2 to 2) then stand in view on tiles of their own, for a picture
+ *               of the whole party (a row of five at DX 3 and two more at 5:-1 and 5:1 shows all seven)
  *   monster     host: once the other player is shown, put a skeleton three tiles beyond them (with
  *               arena: further along the run)
  *   tough       give the player 200 health, to outlast a test
@@ -92,7 +97,8 @@ final class Dev {
     private String[] garbageAt;
     private boolean garbageSent;
     private int slot = -1;
-    private boolean host, join, apart, spin, walk, monster, tough, dungeon, arena;
+    private boolean host, join, apart, spin, walk, monster, tough, dungeon, arena, plaza;
+    private Level plazaLevel;
     private Level arenaLevel;
     private int[] run;
     private Level lastLevel;
@@ -177,6 +183,7 @@ final class Dev {
             else if (word.equals("monster")) monster = true;
             else if (word.equals("dungeon")) dungeon = true;
             else if (word.equals("arena")) arena = true;
+            else if (word.equals("plaza")) plaza = true;
             else if (word.equals("tough")) tough = true;
             else if (word.startsWith("descend=")) descendAfter = Float.parseFloat(word.substring(8));
             else if (word.startsWith("spot=") && word.contains(":")) {
@@ -346,6 +353,15 @@ final class Dev {
             run = run(game);
             if (run != null) stand(game, run[0], run[1]);
             Main.log("test helper: " + (run == null ? "no flat run in this level" : "flat run from " + run[0] + ", " + run[1]));
+        }
+        if (plaza && main.hosting() && plazaLevel != game.level && inDungeon(game)) {
+            plazaLevel = game.level;
+            int[] found = plaza(game, 2, true);
+            if (found == null) found = plaza(game, 2, false);
+            if (found == null) found = plaza(game, 1, true);
+            if (found == null) found = plaza(game, 1, false);
+            if (found != null) stand(game, found[0], found[1]);
+            Main.log("test helper: " + (found == null ? "no open floor in this level" : "open floor from " + found[0] + ", " + found[1] + ", " + found[2] + " tile(s) to each side"));
         }
         Peer first = main.firstPeer();
         if (monster && arrived && descendAfter < 0f && first != null && first.standInAt() != null && reportClock == 0f) {
@@ -529,6 +545,27 @@ final class Dev {
                 if (good && level.canSee(x + 0.5f, y + 0.5f, x + 5.5f, y + 0.5f) && level.canSee(x + 5.5f, y + 0.5f, x + 0.5f, y + 0.5f)) {
                     return new int[] {x, y};
                 }
+            }
+        }
+        return null;
+    }
+
+    /** plaza: the middle of the low-x side of an open, flat floor six tiles along x and 2 x half + 1 wide. */
+    private static int[] plaza(Game game, int half, boolean empty) {
+        Level level = game.level;
+        for (int y = 1 + half; y < level.height - 1 - half; y++) {
+            for (int x = 1; x < level.width - 6; x++) {
+                float floor = level.getTile(x, y).floorHeight;
+                boolean good = true;
+                for (int i = 0; i < 6 && good; i++) {
+                    for (int j = -half; j <= half && good; j++) {
+                        Tile tile = level.getTile(x + i, y + j);
+                        good = tile.IsFree() && !tile.isWater() && !tile.hide && tile.tileSpaceType == Tile.TileSpaceType.EMPTY
+                                && Math.abs(tile.floorHeight - floor) < 0.26f && tile.ceilHeight - tile.floorHeight >= 1f
+                                && (!empty || level.checkEntityCollision(x + i + 0.5f, y + j + 0.5f, tile.floorHeight + 0.5f, 0.3f) == null);
+                    }
+                }
+                if (good) return new int[] {x, y, half};
             }
         }
         return null;
