@@ -9,11 +9,11 @@ import com.interrupt.dungeoneer.entities.items.Weapon;
 import com.interrupt.dungeoneer.statuseffects.StatusEffect;
 
 /**
- * The other player, as the host's monsters see them. It is never in a level's entity lists and never
- * saved. The host puts it in the game's "player" seat for the length of one monster's turn (see Monsters),
- * so that monster looks for, chases and swings at this player instead of the host's own; and in the
- * level's spatial hash (JoinerHash) for the length of the turns Monsters runs, so monsters bump into it
- * and their arrows, spells and explosions hit it.
+ * One other player, as the host's monsters see them (the host has one for each joiner). It is never in a
+ * level's entity lists and never saved. The host puts it in the game's "player" seat for the length of one
+ * monster's turn taken against that player (see Monsters), so that monster looks for, chases and swings at
+ * them instead of the host's own; and in the level's spatial hash (JoinerHash) for the length of the turns
+ * Monsters runs, so monsters bump into it and their arrows, spells and explosions hit it.
  *
  * It takes no damage itself. What is done to it is written down, and sent to the game the real player is
  * in, which works out the damage with that player's own armour and luck. So is what moves it (a monster's
@@ -66,8 +66,15 @@ final class RemotePlayer extends Player {
     String turnOf = "";
     /** The host's own player, who gets the experience for a monster that dies in a turn taken against this one. */
     Player credit;
+    /** The player this stands in for (null for one that stands in for nobody in particular, as Fixtures' user). */
+    final Peer peer;
 
     RemotePlayer() {
+        this(null);
+    }
+
+    RemotePlayer(Peer peer) {
+        this.peer = peer;
         maxHp = 100;
         hp = maxHp;
         visiblityMod = 1f;

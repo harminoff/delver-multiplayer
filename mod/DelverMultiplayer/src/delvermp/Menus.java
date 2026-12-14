@@ -10,7 +10,7 @@ import java.util.IdentityHashMap;
 import java.util.Map;
 
 /**
- * No menu stops the world while two games are connected.
+ * No menu stops the world while anyone else is connected (one other player or several: the same in every game).
  *
  * Alone, the game stops while most of its menus are open: GameScreen skips the game's tick whenever the menu
  * on top has Overlay.pausesGame set (the pause menu, the map, a level-up, a message, the options, the mod's
@@ -21,7 +21,7 @@ import java.util.Map;
  *
  * A menu still takes the keys as alone: one that takes input clears the game's held keys when it opens and
  * has them to itself, so the player stands still (and can be hurt) while it is open. When the connection
- * ends, each menu still open gets its flag back.
+ * ends (for the host: the last other player has gone), each menu still open gets its flag back.
  */
 final class Menus extends Feature {
     private static Field overlaysField;
@@ -41,7 +41,8 @@ final class Menus extends Feature {
             overlay.pausesGame = false;
             if (cleared.put(overlay, Boolean.TRUE) == null) {
                 clearedCount++;
-                Main.log("menus: " + overlay.getClass().getSimpleName() + " is open; the game goes on under it (the other player is connected)");
+                Main.log("menus: " + overlay.getClass().getSimpleName() + " is open; the game goes on under it ("
+                        + (main.peers().size() > 1 ? main.peers().size() + " other players are" : "the other player is") + " connected)");
             }
         }
         // Menus closed since are the game's to forget.
@@ -50,6 +51,11 @@ final class Menus extends Feature {
                 if (!open.contains(it.next(), true)) it.remove();
             }
         }
+    }
+
+    /** One player going changes nothing while anyone else is still connected; stopped() is for the session's end. */
+    @Override
+    void left(Peer peer) {
     }
 
     @Override

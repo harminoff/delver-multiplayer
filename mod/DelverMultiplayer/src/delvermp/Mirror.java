@@ -32,6 +32,12 @@ import java.nio.ByteBuffer;
  *
  * Built for monsters, but nothing below is particular to them except KIND and the sprite frame: items,
  * doors and projectiles can widen KIND and add what else they need to the state record.
+ *
+ * More than two players (protocol 5). The numbers are the host's, the same in every game. A new level (or the
+ * level sent to everyone again) is numbered afresh and its list goes to every joiner. A player sent the level
+ * alone (one who joins late, or whose game asked for it again) is sent the list of the numbers as they are now,
+ * to that player only: nobody else's numbering changes. Each joiner's report, and a monster it asks for, is
+ * answered to that joiner alone. The state, a new monster, a monster gone and a death go to every joiner.
  */
 final class Mirror extends Feature {
     /** What is mirrored. */
@@ -127,7 +133,10 @@ final class Mirror extends Feature {
             byte[] manifest = ids.numberAndDescribe(level, KIND, epoch);
             manifestTop = ids.size();
             main.send(Link.MIRROR_MANIFEST, manifest);
-            Main.log("mirror: level " + epoch + " (" + level.levelName + ") has " + ids.size() + " monster(s), numbered 1 to " + ids.size());
+            listedTo.clear();
+            listedTo.addAll(main.peers());
+            Main.log("mirror: level " + epoch + " (" + level.levelName + ") has " + ids.size() + " monster(s), numbered 1 to " + ids.size()
+                    + "; the list went to " + main.peers().size() + " joiner(s)");
         } else {
             ids.clear();
             epoch = 0;
@@ -137,6 +146,76 @@ final class Mirror extends Feature {
         }
         if (test != null) test.levelShared(game);
         if (fightTest != null) fightTest.levelShared(game);
+    }
+
+    /**
+     * Host: the level went to this player alone (they joined late, or their game asked again); everyone else
+     * keeps the numbers they have. The player is sent the list as it stands, numbered as it is now.
+     */
+    @Override
+    void levelSentTo(Game game, Peer peer) {
+        if (!main.hosting()) return;
+        if (level == null || game.level != level) {
+            // Nobody had this level's numbers (everyone else had gone, and the feature started over): number it now.
+            levelShared(game);
+            return;
+        }
+        byte[] manifest = describe();
+        main.sendTo(peer, Link.MIRROR_MANIFEST, manifest);
+        listedTo.add(peer);
+        // A whole state and the whole list of effects at the next chance, so the newcomer is in step at once.
+        allClock = ALL_EVERY;
+        ailments.sendAllSoon();
+        Main.log("mirror: sent the list of level " + epoch + "'s " + ByteBuffer.wrap(manifest, 4, 4).getInt() + " monster(s), numbered as they are now, to "
+                + peer + " alone");
+    }
+
+    /**
+     * Host: the manifest of the numbers as they are now (Ids' format, read by Ids.claim), without numbering
+     * anything again: what persists, is active and is of the kind, in the order the level is packed. One with
+     * no number yet (it appeared this frame) is left out; it is numbered and sent to everyone whole as usual.
+     */
+    private byte[] describe() {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream(1024);
+        DataOutputStream out = new DataOutputStream(bytes);
+        int count = 0;
+        try {
+            Array<Entity>[] lists = Ids.lists(level);
+            for (int tag = 0; tag < lists.length; tag++) {
+                if (lists[tag] == null) continue;
+                for (Entity entity : lists[tag]) {
+                    if (!entity.persists || !entity.isActive || !KIND.is(entity)) continue;
+                    int number = ids.of(entity);
+                    if (number == 0) continue;
+                    byte[] name = entity.getClass().getName().getBytes(Characters.UTF8);
+                    out.writeInt(number);
+                    out.writeByte(tag);
+                    out.writeShort(name.length);
+                    out.write(name);
+                    out.writeFloat(entity.x);
+                    out.writeFloat(entity.y);
+                    out.writeFloat(entity.z);
+                    count++;
+                }
+            }
+        } catch (IOException impossible) {
+            throw new IllegalStateException(impossible);
+        }
+        ByteBuffer body = ByteBuffer.allocate(8 + bytes.size());
+        body.putInt(epoch).putInt(count).put(bytes.toByteArray());
+        return body.array();
+    }
+
+    @Override
+    void joined(Peer peer) {
+        // The host's catch-up for a newcomer is levelSentTo, once the level has gone to them.
+    }
+
+    @Override
+    void left(Peer peer) {
+        // Host: one joiner gone; the numbers, and everyone else's copies, stay as they are.
+        listedTo.remove(peer);
+        fight.left(peer);
     }
 
     @Override
@@ -151,6 +230,7 @@ final class Mirror extends Feature {
         level = null;
         ready = false;
         awaitingManifest = false;
+        listedTo.clear();
     }
 
     @Override
@@ -198,7 +278,7 @@ final class Mirror extends Feature {
                     int number = ids.of(entity);
                     if (number == 0) {
                         number = ids.assign(entity);
-                        spawn(number, entity, tag, "appeared");
+                        spawn(number, entity, tag, "appeared", null);
                     }
                     present.add(number);
                     if (!all && !changed(number, entity)) continue;
@@ -226,13 +306,13 @@ final class Mirror extends Feature {
             Entity gone = ids.forget(number);
             sent.remove(number);
             if (gone instanceof Monster && !((Monster) gone).isAlive()) {
-                // Died, the game's own way: the joiner's copy dies too, and the player whose kill it was gets
+                // Died, the game's own way: every joiner's copy dies too, and the player whose kill it was gets
                 // the experience.
                 Fight.Kill kill = fight.hostDied((Monster) gone, Game.instance.player);
                 main.send(Link.MIRROR_DIED, Fight.deathMessage(epoch, number, (Monster) gone, kill));
                 Main.log("mirror: " + Ids.describe(gone) + " " + number + " died in the host's level (health " + ((Monster) gone).hp
-                        + "), the kill of " + Fight.whose(kill.by)
-                        + (kill.by == Fight.JOINER ? "; worth " + kill.exp + " experience to them" : ""));
+                        + "), the kill of " + fight.whose(kill.by, kill.slot)
+                        + (kill.by == Fight.JOINER ? "; worth " + kill.exp + " experience to them" : "") + "; told " + main.peers().size() + " joiner(s)");
                 continue;
             }
             ByteBuffer body = ByteBuffer.allocate(8);
@@ -300,43 +380,48 @@ final class Mirror extends Feature {
         return entity instanceof Actor ? ((Actor) entity).hp : 0;
     }
 
-    /** Sends the whole entity, as a save would hold it, for the joiner to put in its level. */
-    private void spawn(int number, Entity entity, int tag, String why) {
+    /** Sends the whole entity, as a save would hold it, for joiners to put in their level: to every joiner (to null) or to one. */
+    private void spawn(int number, Entity entity, int tag, String why, Peer to) {
         byte[] whole = EntityBytes.write(entity);
         if (whole == null) return;
         ByteBuffer body = ByteBuffer.allocate(9 + whole.length);
         body.putInt(epoch).putInt(number).put((byte) tag).put(whole);
-        main.send(Link.MIRROR_SPAWN, body.array());
+        if (to == null) main.send(Link.MIRROR_SPAWN, body.array());
+        else main.sendTo(to, Link.MIRROR_SPAWN, body.array());
         Main.log("mirror: sent " + Ids.describe(entity) + " " + number + " (" + why + ") at " + round(entity.x) + ", " + round(entity.y)
-                + ", " + whole.length + " bytes");
+                + ", " + whole.length + " bytes, to " + (to == null ? "every joiner" : to + " alone"));
     }
 
-    private void resend(int number, String why) {
+    /** A joiner could not find, or asked for, a monster: sent whole to that joiner alone (or said to be gone). */
+    private void resend(int number, String why, Peer to) {
         Entity entity = ids.get(number);
         int tag = entity == null || !entity.isActive ? -1 : Ids.listOf(level, entity);
         if (tag < 0) {
-            Main.log("mirror: the joiner " + why + " " + number + ", which is gone here");
+            Main.log("mirror: " + to + " " + why + " " + number + ", which is gone here");
             ByteBuffer body = ByteBuffer.allocate(8);
             body.putInt(epoch).putInt(number);
-            main.send(Link.MIRROR_DESPAWN, body.array());
+            main.sendTo(to, Link.MIRROR_DESPAWN, body.array());
             return;
         }
-        spawn(number, entity, tag, why);
+        spawn(number, entity, tag, why, to);
     }
 
     // Messages
 
     @Override
-    boolean received(byte type, ByteBuffer body, Game game) {
+    boolean received(byte type, ByteBuffer body, Game game, Peer from) {
         if (type < Link.MIRROR_MANIFEST || type > Link.MIRROR_AILMENTS) return false;
         try {
             if (main.hosting()) {
-                if (type == Link.MIRROR_REPORT) report(body);
-                else if (type == Link.MIRROR_ASK) asked(body);
-                else if (type == Link.MIRROR_HURT) fight.hurt(body);
-                else if (type == Link.MIRROR_LOOT) fight.loot(body);
+                // From any joiner; an answer goes to that joiner alone.
+                if (type == Link.MIRROR_REPORT) report(body, from);
+                else if (type == Link.MIRROR_ASK) asked(body, from);
+                else if (type == Link.MIRROR_HURT) fight.hurt(body, from);
+                else if (type == Link.MIRROR_LOOT) fight.loot(body, from);
                 return true;
             }
+            // The host's world: only ever the host's word.
+            if (!from.isHost()) return true;
             // What the joiner's game did to the copies last frame is seen before the host's word changes them.
             if (ready && game.level == level) fight.senseAll();
             if (type == Link.MIRROR_MANIFEST) {
@@ -358,24 +443,25 @@ final class Mirror extends Feature {
         return true;
     }
 
-    /** Host: what the joiner made of the manifest. */
-    private void report(ByteBuffer body) {
+    /** Host: what a joiner made of the manifest. */
+    private void report(ByteBuffer body, Peer from) {
         int theirs = body.getInt(), listed = body.getInt(), matched = body.getInt(), outOfOrder = body.getInt(), extra = body.getInt();
         int missing = body.getInt();
+        if (missing < 0 || missing > body.remaining() / 4) throw new IllegalArgumentException("a report of " + missing + " missing, cut short");
         StringBuilder which = new StringBuilder();
         for (int i = 0; i < missing; i++) {
             int number = body.getInt();
             which.append(i == 0 ? " " : ", ").append(number);
-            if (theirs == epoch) resend(number, "could not find");
+            if (theirs == epoch) resend(number, "could not find", from);
         }
-        Main.log("mirror: the joiner matched " + matched + " of " + listed + " monster(s) in level " + theirs
+        Main.log("mirror: " + from + " matched " + matched + " of " + listed + " monster(s) in level " + theirs
                 + (theirs == epoch ? "" : " (an old level; now " + epoch + ")") + "; " + outOfOrder + " out of order, "
                 + missing + " missing" + which + ", " + extra + " extra of its own taken away");
     }
 
-    private void asked(ByteBuffer body) {
+    private void asked(ByteBuffer body, Peer from) {
         int theirs = body.getInt(), number = body.getInt();
-        if (theirs == epoch) resend(number, "asked for");
+        if (theirs == epoch) resend(number, "asked for", from);
     }
 
     private boolean current(Game game, int theirs) {
@@ -440,11 +526,12 @@ final class Mirror extends Feature {
         int theirs = body.getInt(), number = body.getInt(), exp = body.getInt();
         float x = body.getFloat(), y = body.getFloat(), z = body.getFloat();
         byte by = body.hasRemaining() ? body.get() : Fight.NOBODY;
+        int slot = body.hasRemaining() ? body.get() & 0xff : -1;
         if (!current(game, theirs)) return;
         Entity entity = ids.forget(number);
         Shown s = shown.remove(number);
         fight.forget(number);
-        fight.died(level, entity, s != null ? s.name : "monster", number, exp, by, x, y, z);
+        fight.died(level, entity, s != null ? s.name : "monster", number, exp, by, slot, x, y, z);
     }
 
     private void drop(int number, String why) {
@@ -591,6 +678,21 @@ final class Mirror extends Feature {
     boolean ready() {
         return level != null && (main.hosting() || ready);
     }
+
+    /**
+     * Per player (protocol 5): whether this game and that player know the shared level's numbers alike. On the
+     * host, whether the player has been sent this level's list (with it sent to everyone at a new level, or to
+     * them alone when the level went to them alone); on a joiner, whether the host's list has come (the numbers
+     * are the host's, the same for every player).
+     */
+    boolean ready(Peer peer) {
+        if (peer == null || level == null) return false;
+        if (!main.hosting()) return ready;
+        return listedTo.contains(peer);
+    }
+
+    /** Host: the players who have been sent this level's list (see ready(Peer)). */
+    private final java.util.Set<Peer> listedTo = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<Peer, Boolean>());
 
     // For the test helper
 

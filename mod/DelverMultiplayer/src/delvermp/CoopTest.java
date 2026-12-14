@@ -18,8 +18,8 @@ import com.interrupt.dungeoneer.tiles.Tile;
 
 /**
  * Test behaviour for the stairs rule and knocked-down players, for games with nobody at the keyboard. Off
- * unless DELVERMP_TEST names one of these (times are seconds since this game first had both players in a
- * level):
+ * unless DELVERMP_TEST names one of these (times are seconds since this game first had another player in its
+ * level, or with others=N, N other players):
  *
  *   stairs=T[:T...]    at each time, stand on the stairs down and press Use (the press goes through the
  *                      game's input, so the stairs rule has to catch it)
@@ -31,11 +31,15 @@ import com.interrupt.dungeoneer.tiles.Tile;
  *                      would (the stairs rule has to hold it back)
  *   down=T[:T...]      at each time, set this player's health to zero
  *   downcount=N        when the clock starts, count N knock-downs already in this run (set directly)
- *   revive=T[:T...]    at each time, stand on the other player and hold Use (the key, in the game's input)
- *                      until they are up (ten seconds at most)
- *   tease=T[:T...]     at each time, stand on the other player, hold Use for 1.2 seconds and let go
+ *   revive=T[@S][:T[@S]...]  at each time, stand on a knocked-down player and hold Use (the key, in the game's
+ *                      input) until they are up (ten seconds at most): the player in slot S (0 the host, 1 and up
+ *                      the joiners) if given, else the nearest knocked-down one, else the first other player
+ *   tease=T[@S][:T...] at each time, stand on that player, hold Use for 1.2 seconds and let go
  *   crawl=T[:T...]     at each time, hold the move-forward key (in the game's input) for crawlfor=S seconds
- *                      (3 if not given)
+ *                      (3 if not given), turned towards the first other player in the level
+ *   others=N           start the clock only once N other players are in this game's level (default 1)
+ *   deep               start the clock only in a dungeon level (a level named "Dungeon ..."), so the games of a
+ *                      party whose host goes down with dungeon start their clocks together
  *   leave=T            leave the session at that time, as F11 does (Session.stopKey, called directly)
  *   wayout             host: in the first dungeon level, if it has no stairs up (some have none), put the game's
  *                      stairs up on a free tile near this player (Level.spawnStairs) and send the level again,
@@ -48,12 +52,21 @@ import com.interrupt.dungeoneer.tiles.Tile;
  *   endgame=T          at that time, in the game's ending level, stand at its TriggeredGameOver and use it as
  *                      the game's own Use on it does (Trigger.use, called directly: it is hidden, so not aimed at)
  *   coop               say every four seconds what the stairs rule and Downed think (on with any of the above),
- *                      and every second while anyone is down: who is down, the time left, where both players
- *                      and the other player's stand-in are, and, while out, where the view is
+ *                      and every second while anyone is down: who is down, the time left, where every player
+ *                      and their stand-ins are, and, while out, where the view is and whom it follows
+ *
+ * The four-second line ends with "players:" and, for each other player by slot, their state (up, knocked down,
+ * out) and what they wait at; the down report has the same for each.
  */
 final class CoopTest extends Feature {
     private final float[] downStairs = times("stairs"), upStairs = times("upstairs"), warps = times("warp");
     private final float[] downs = times("down"), revives = times("revive"), teases = times("tease"), crawls = times("crawl");
+    /** The slot each revive or tease is for (-1: the nearest knocked-down player). */
+    private final int[] reviveSlots = slots("revive"), teaseSlots = slots("tease");
+    private final int party = time("others") > 0f ? (int) time("others") : 1;
+    private final boolean deep = Dev.has("deep");
+    /** The player Use is held over, for the revive or tease under way. */
+    private Peer holdingOver;
     private final float portalAt = time("portal");
     private boolean portalDone;
     private final float fireAt = time("firewarp"), leaveAt = time("leave"), crawlFor = time("crawlfor") > 0f ? time("crawlfor") : 3f;
@@ -89,9 +102,12 @@ final class CoopTest extends Feature {
         float delta = Gdx.graphics.getDeltaTime();
         Player player = game.player;
         if (clock < 0f) {
-            if (!together) return;
+            int here = 0;
+            for (Peer peer : main.peers()) if (peer.here()) here++;
+            if (!together || here < party) return;
+            if (deep && (game.level.levelName == null || !game.level.levelName.startsWith("Dungeon"))) return;
             clock = 0f;
-            Main.log("coop test: both players in " + game.level.levelName + "; the clock starts");
+            Main.log("coop test: " + (main.peers().size() > 1 ? here + " other players" : "both players") + " in " + game.level.levelName + "; the clock starts");
             if (downCount >= 0) main.downed.pretendKnockDowns(player, downCount);
         }
         clock += delta;
@@ -155,27 +171,36 @@ final class CoopTest extends Feature {
             player.hp = 0;
         }
         if (reviveDone < revives.length && clock >= revives[reviveDone]) {
+            standOnOther(game, reviveSlots[reviveDone], 10f, "until they are up");
             reviveDone++;
-            standOnOther(game, together, 10f, "until they are up");
         }
         if (teaseDone < teases.length && clock >= teases[teaseDone]) {
+            standOnOther(game, teaseSlots[teaseDone], 1.2f, "for 1.2 s, then letting go");
             teaseDone++;
-            standOnOther(game, together, 1.2f, "for 1.2 s, then letting go");
         }
         if (holdingUse) {
             heldFor += delta;
-            boolean done = heldFor > 0.5f && !main.downed.otherKnocked();
+            boolean done = heldFor > 0.5f && (holdingOver == null || !main.downed.knocked(holdingOver));
             hold(game.input, Actions.Action.USE, !done && heldFor < holdLimit);
             if (done || heldFor >= holdLimit) {
                 holdingUse = false;
-                Main.log("coop test: let go of Use after " + round(heldFor) + " s; the other player is " + Downed.name(otherState()));
+                Main.log("coop test: let go of Use after " + round(heldFor) + " s; " + who(holdingOver) + " is " + Downed.name(stateOf(holdingOver)));
+                holdingOver = null;
             }
         }
-        crawl(game, together, delta);
+        crawl(game, delta);
         if (!left && leaveAt >= 0f && clock >= leaveAt) {
             left = true;
-            Main.log("coop test: leaving the session, as F11 does (the other player is " + Downed.name(otherState()) + ", this one " + Downed.name(myState()) + ")");
-            main.session.stopKey();
+            Main.log("coop test: leaving the session, as F11 does (" + (main.peers().size() > 1 ? "the others: " + states() : "the other player is " + Downed.name(stateOf(main.firstPeer())))
+                    + ", this one " + Downed.name(myState()) + ")");
+            // Before the next frame, as the key itself is read at the start of one, rather than in the middle of this
+            // frame (the rest of which would then run on a game the session has just left).
+            Gdx.app.postRunnable(new Runnable() {
+                @Override
+                public void run() {
+                    main.session.stopKey();
+                }
+            });
             return;
         }
 
@@ -188,16 +213,18 @@ final class CoopTest extends Feature {
             reportClock = 0f;
             Entity mine = main.stairs.mine();
             FileHandle save = Game.getFile("save/" + game.getSaveSlot() + "/");
+            Peer first = main.firstPeer();
             Main.log("coop test t=" + Math.round(clock) + ": " + game.level.levelName + "; at " + (mine == null ? "nothing" : PartyStairs.name(mine))
-                    + "; other at " + main.stairs.theirKind() + "; down: me " + main.downed.meDown() + ", other " + main.downed.otherDown()
+                    + "; other at " + main.stairs.kind(first) + "; down: me " + main.downed.meDown() + ", other " + main.downed.down(first)
                     + "; health " + player.hp + " of " + player.maxHp + (player.isDead ? " (lying down)" : "")
                     + "; orb in pack " + PartyStairs.holdsOrb(player) + ", escape begun " + player.isHoldingOrb + ", level number " + player.levelNum
-                    + "; save folder " + (save.exists() ? "there (" + save.list().length + " entries)" : "missing"));
+                    + "; save folder " + (save.exists() ? "there (" + save.list().length + " entries)" : "missing")
+                    + "; players: " + states());
         }
         downReportClock += delta;
         if (downReportClock >= 1f && main.downed.anyDown()) {
             downReportClock = 0f;
-            downReport(game, together);
+            downReport(game);
         }
     }
 
@@ -207,7 +234,20 @@ final class CoopTest extends Feature {
         if (holdingUse && game != null) hold(game.input, Actions.Action.USE, false);
         if (crawlKey && game != null) hold(game.input, Actions.Action.FORWARD, false);
         holdingUse = false;
+        holdingOver = null;
         crawlKey = false;
+    }
+
+    /** One player going: only a revive held over them stops (the rest of the test goes on with the others). */
+    @Override
+    void left(Peer peer) {
+        if (holdingUse && holdingOver == peer) {
+            Game game = Game.instance;
+            if (game != null) hold(game.input, Actions.Action.USE, false);
+            holdingUse = false;
+            holdingOver = null;
+            Main.log("coop test: let go of Use: " + peer + " is gone");
+        }
     }
 
     private byte myState() {
@@ -215,53 +255,123 @@ final class CoopTest extends Feature {
         return downed.meKnocked() ? Downed.KNOCKED : downed.meOut() ? Downed.OUT : Downed.UP;
     }
 
-    private byte otherState() {
+    private byte stateOf(Peer peer) {
         Downed downed = main.downed;
-        return downed.otherKnocked() ? Downed.KNOCKED : downed.otherOut() ? Downed.OUT : Downed.UP;
+        return downed.knocked(peer) ? Downed.KNOCKED : downed.out(peer) ? Downed.OUT : Downed.UP;
+    }
+
+    /** "the other player" with two players, else who. */
+    private String who(Peer peer) {
+        return peer == null ? "nobody" : main.peers().size() > 1 ? peer.toString() : "the other player";
+    }
+
+    /** Each other player by slot: their state (with the time left and who revives them) and what they wait at. */
+    private String states() {
+        Downed downed = main.downed;
+        StringBuilder out = new StringBuilder();
+        for (Peer peer : main.peers()) {
+            if (out.length() > 0) out.append(", ");
+            out.append(peer.slot()).append(' ').append(Downed.name(stateOf(peer)));
+            if (downed.knocked(peer)) {
+                out.append(" (").append(round(downed.secondsLeft(peer))).append(" s left");
+                Peer by = downed.revivedBy(peer);
+                if (by != null) out.append(", revived by ").append(by.slot());
+                else if (downed.revivedByMe(peer)) out.append(", revived by this player");
+                out.append(')');
+            }
+            byte kind = main.stairs.kind(peer);
+            if (kind != PartyStairs.NONE) out.append(" at ").append(kind == PartyStairs.DOWN ? "stairs down" : kind == PartyStairs.UP ? "stairs up" : "warp");
+            if (!peer.here()) out.append(" (not here)");
+        }
+        return out.length() == 0 ? "none" : out.toString();
     }
 
     /** Every second while anyone is down: what each game knows, and where everything is. */
-    private void downReport(Game game, boolean together) {
+    private void downReport(Game game) {
         Downed downed = main.downed;
         Player player = game.player;
+        Peer first = main.firstPeer();
+        boolean many = main.peers().size() > 1;
         StringBuilder out = new StringBuilder("coop test t=").append(round(clock)).append(" down report: me ").append(Downed.name(myState()));
-        if (downed.meKnocked()) out.append(" (").append(round(downed.secondsLeft())).append(" s of ").append(round(downed.secondsAllowed())).append(" left)");
-        out.append(", other ").append(Downed.name(otherState()));
-        if (downed.otherKnocked()) out.append(" (").append(round(downed.otherSecondsLeft())).append(" s left)");
+        if (downed.meKnocked()) {
+            out.append(" (").append(round(downed.secondsLeft())).append(" s of ").append(round(downed.secondsAllowed())).append(" left");
+            if (many && downed.myReviver() != null) out.append(", revived by ").append(downed.myReviver().slot());
+            out.append(")");
+        }
+        if (!many) {
+            out.append(", other ").append(Downed.name(stateOf(first)));
+            if (downed.knocked(first)) out.append(" (").append(round(downed.secondsLeft(first))).append(" s left)");
+        } else {
+            out.append(", others: ").append(states());
+        }
         out.append("; me at ").append(round(player.x)).append(", ").append(round(player.y));
         out.append(" (").append(player.isSolid ? "solid" : "not solid").append(player.inEditor ? ", touching nothing" : "").append(")");
-        if (together) out.append("; other at ").append(round(main.otherX())).append(", ").append(round(main.otherY()));
-        Sprite standIn = main.standIn();
-        if (standIn != null) out.append("; their stand-in here at ").append(round(standIn.x)).append(", ").append(round(standIn.y)).append(standIn.hidden ? " (hidden)" : " (shown)");
-        else out.append("; no stand-in here");
+        for (Peer peer : main.peers()) {
+            String whose = many ? "player " + peer.slot() : "other";
+            if (peer.here()) out.append("; ").append(whose).append(" at ").append(round(peer.x())).append(", ").append(round(peer.y()));
+            Sprite standIn = peer.standIn();
+            String theirs = many ? whose + "'s stand-in" : "their stand-in";
+            if (standIn != null) out.append("; ").append(theirs).append(" here at ").append(round(standIn.x)).append(", ").append(round(standIn.y)).append(standIn.hidden ? " (hidden)" : " (shown)");
+            else out.append("; no ").append(many ? whose + " stand-in" : "stand-in").append(" here");
+        }
         float[] view = downed.watchingFrom(player);
         if (view != null) {
+            Peer followed = downed.following();
             out.append("; watching from ").append(round(view[0])).append(", ").append(round(view[1])).append(", height ").append(round(view[2]));
-            if (together) out.append(" (").append(round((float) Math.hypot(view[0] - main.otherX(), view[1] - main.otherY()))).append(" from the other player)");
+            if (followed != null) {
+                out.append(" (").append(round((float) Math.hypot(view[0] - followed.x(), view[1] - followed.y()))).append(" from ")
+                        .append(many ? "player " + followed.slot() : "the other player").append(")");
+            } else {
+                out.append(" (following nobody)");
+            }
         }
         out.append("; health ").append(player.hp).append(" of ").append(player.maxHp);
         Main.log(out.toString());
     }
 
-    /** Stands on the other player and holds Use, for at most this long. */
-    private void standOnOther(Game game, boolean together, float limit, String how) {
+    /**
+     * The player a revive or tease is for: the one in this slot if given, else the nearest knocked-down player in
+     * the level, else the first other player in it.
+     */
+    private Peer reviveTarget(Game game, int slot) {
+        if (slot >= 0) return main.peer(slot);
         Player player = game.player;
-        if (together) {
-            player.x = main.otherX() + 0.3f;
-            player.y = main.otherY();
-            player.z = main.otherZ();
+        Peer best = null, any = null;
+        double nearest = Double.MAX_VALUE;
+        for (Peer peer : main.peers()) {
+            if (!peer.here()) continue;
+            if (any == null) any = peer;
+            if (!main.downed.knocked(peer)) continue;
+            double away = Math.hypot(peer.x() - player.x, peer.y() - player.y);
+            if (away < nearest) {
+                nearest = away;
+                best = peer;
+            }
+        }
+        return best != null ? best : any;
+    }
+
+    /** Stands on a player (see reviveTarget) and holds Use, for at most this long. */
+    private void standOnOther(Game game, int slot, float limit, String how) {
+        Player player = game.player;
+        Peer over = reviveTarget(game, slot);
+        if (over != null && over.here()) {
+            player.x = over.x() + 0.3f;
+            player.y = over.y();
+            player.z = over.z();
             player.xa = 0f;
             player.ya = 0f;
         }
         holdingUse = true;
+        holdingOver = over;
         heldFor = 0f;
         holdLimit = limit;
-        Main.log("coop test: standing on the other player at " + round(player.x) + ", " + round(player.y) + " and holding Use " + how
-                + " (the other player is " + Downed.name(otherState()) + ")");
+        Main.log("coop test: standing on " + who(over) + " at " + round(player.x) + ", " + round(player.y) + " and holding Use " + how
+                + " (" + who(over) + " is " + Downed.name(stateOf(over)) + ")");
     }
 
     /** Holds the move-forward key, in the game's own input, for crawlfor seconds at each crawl time. */
-    private void crawl(Game game, boolean together, float delta) {
+    private void crawl(Game game, float delta) {
         Player player = game.player;
         if (!crawlKey && crawlDone < crawls.length && clock >= crawls[crawlDone]) {
             crawlDone++;
@@ -269,8 +379,10 @@ final class CoopTest extends Feature {
             crawledFor = 0f;
             crawlFromX = player.x;
             crawlFromY = player.y;
-            // Towards the other player (turned directly, as the mouse would), so the way ahead is open.
-            if (together) player.rot = (float) Math.atan2(main.otherX() - player.x, main.otherY() - player.y);
+            // Towards the first other player in the level (turned directly, as the mouse would), so the way ahead is open.
+            Peer towards = null;
+            for (Peer peer : main.peers()) if (towards == null && peer.here()) towards = peer;
+            if (towards != null) player.rot = (float) Math.atan2(towards.x() - player.x, towards.y() - player.y);
             Main.log("coop test: holding the move-forward key for " + round(crawlFor) + " s, from " + round(player.x) + ", " + round(player.y)
                     + " towards the other player (this player is " + Downed.name(myState()) + ")");
         }
@@ -554,12 +666,31 @@ final class CoopTest extends Feature {
         }
     }
 
+    /** T[:T...], each time perhaps with a slot after it (T@S), which is left out here (see slots). */
     private static float[] times(String option) {
         String value = Dev.value(option);
         if (value == null || value.trim().isEmpty()) return new float[0];
         String[] parts = value.split(":");
         float[] out = new float[parts.length];
-        for (int i = 0; i < parts.length; i++) out[i] = Float.parseFloat(parts[i].trim());
+        for (int i = 0; i < parts.length; i++) {
+            String part = parts[i].trim();
+            int at = part.indexOf('@');
+            out[i] = Float.parseFloat(at < 0 ? part : part.substring(0, at));
+        }
+        return out;
+    }
+
+    /** The slot given with each time of T@S[:T@S...] (-1 for a time without one). */
+    private static int[] slots(String option) {
+        String value = Dev.value(option);
+        if (value == null || value.trim().isEmpty()) return new int[0];
+        String[] parts = value.split(":");
+        int[] out = new int[parts.length];
+        for (int i = 0; i < parts.length; i++) {
+            String part = parts[i].trim();
+            int at = part.indexOf('@');
+            out[i] = at < 0 ? -1 : Integer.parseInt(part.substring(at + 1).trim());
+        }
         return out;
     }
 

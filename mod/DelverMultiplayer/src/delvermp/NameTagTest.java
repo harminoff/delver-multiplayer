@@ -24,7 +24,9 @@ import java.io.File;
  *   tagshots=DIR with tagtour, a picture of the screen 1.5 seconds into each spot, DIR/tag-N-FIGURE-D-A.png
  *                (D tiles away, A degrees round from the other player)
  *
- * And while testing, every five seconds a line on the figure the other player is drawn as and their tag.
+ * And while testing, every five seconds a line for each other player shown: the figure they are drawn as, from
+ * the front or the back, and their tag. With several other players, "the other player" of the options above is
+ * the first other player (the lowest slot) shown in this level.
  */
 final class NameTagTest {
     private static final float[] DISTANCES = {2f, 3f, 4f, 5f, 6f};
@@ -49,11 +51,20 @@ final class NameTagTest {
     }
 
     void frame(Game game, float delta) {
-        Sprite standIn = main.standIn();
+        Peer other = null;
+        for (Peer peer : main.peers()) {
+            if (peer.standIn() != null) {
+                other = peer;
+                break;
+            }
+        }
+        Sprite standIn = other == null ? null : other.standIn();
         reportClock += delta;
         if (reportClock >= 5f) {
             reportClock = 0f;
-            if (standIn != null) Main.log("tag test: " + describe(game, standIn));
+            for (Peer peer : main.peers()) {
+                if (peer.standIn() != null) Main.log("tag test: " + describe(game, peer));
+            }
         }
         if (cycleEvery > 0f && standIn != null && game.level.levelName != null && game.level.levelName.startsWith("Dungeon")
                 && (cycleClock += delta) >= cycleEvery) {
@@ -78,9 +89,9 @@ final class NameTagTest {
         me.rot = (float) Math.atan2(standIn.x - me.x, standIn.y - me.y);
         if (!shot && spotClock >= SHOOT) {
             shot = true;
-            Main.log("tag test: at " + atDistance + " tiles, " + Math.round(atAngle) + " degrees round: " + describe(game, standIn));
+            Main.log("tag test: at " + atDistance + " tiles, " + Math.round(atAngle) + " degrees round: " + describe(game, other));
             if (shots != null) {
-                String name = "tag-" + (++pictures) + "-" + main.otherFigure().replace(' ', '_') + "-" + Math.round(atDistance) + "-" + Math.round(atAngle) + ".png";
+                String name = "tag-" + (++pictures) + "-" + other.figureShown().replace(' ', '_') + "-" + Math.round(atDistance) + "-" + Math.round(atAngle) + ".png";
                 Dev.picture(shots + "/" + name);
                 Main.log("tag test: picture " + name);
             }
@@ -124,13 +135,17 @@ final class NameTagTest {
         return false;
     }
 
-    private String describe(Game game, Sprite standIn) {
+    private String describe(Game game, Peer peer) {
+        Sprite standIn = peer.standIn();
         String sheet = standIn.drawable instanceof com.interrupt.dungeoneer.gfx.drawables.DrawableSprite
                 && ((com.interrupt.dungeoneer.gfx.drawables.DrawableSprite) standIn.drawable).atlas != null
                 ? ((com.interrupt.dungeoneer.gfx.drawables.DrawableSprite) standIn.drawable).atlas.name : "none";
-        StringBuilder out = new StringBuilder("the other player is drawn as the " + main.otherFigure() + " (" + standIn.spriteAtlas + ", frame " + standIn.tex
-                + ") from the " + (main.backs.showsPartnerBack() ? "BACK" : "front") + " (drawn from " + sheet + (main.backs.showsPartnerBack() ? "'s back sheet" : "") + ")");
-        Text tag = main.nameTag();
+        boolean back = main.backs.showsBack(peer);
+        String who = peer == main.firstPeer() ? "the other player" : peer.toString();
+        StringBuilder out = new StringBuilder(who + " is drawn as the " + peer.figureShown() + " (" + standIn.spriteAtlas + ", frame " + standIn.tex
+                + ") from the " + (back ? "BACK" : "front") + " (drawn from " + sheet + (back ? "'s back sheet" : "") + ")" + (peer == main.firstPeer() ? " (" + peer + ")" : "")
+                + " at " + Backs.round(standIn.x) + ", " + Backs.round(standIn.y));
+        Text tag = peer.nameTag();
         if (tag == null) return out.append("; no name tag").toString();
         out.append("; name tag \"").append(tag.text).append("\" ").append(Backs.round(tag.z - standIn.z)).append(" above them");
         if (GameManager.renderer != null && GameManager.renderer.camera != null) {

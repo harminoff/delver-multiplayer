@@ -25,16 +25,26 @@ import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.ByteBuffer;
-import java.util.concurrent.atomic.AtomicReference;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.List;
+import java.util.concurrent.ConcurrentLinkedQueue;
 
 /**
- * Delver Multiplayer, proof of concept: two games, one level, each player sees the other move.
+ * Delver Multiplayer: several games, one level, each player sees every other move.
  *
- * It needs a code mod loader (see the README). One game hosts a co-op run (F9) and one joins it (F10);
+ * It needs a code mod loader (see the README). One game hosts a co-op run (F9) and others join it (F10);
  * Session decides which save each game plays and who may join. The host sends the level it is standing
- * in, the same bytes the game writes to a save, and the joiner loads them in place of its own level. From
- * then on each sends where its player is twenty times a second, and shows the other as a sprite. When the
- * host changes level it sends the new one and the joiner follows. Everything else shared is a Feature.
+ * in, the same bytes the game writes to a save, and each joiner loads them in place of its own level (a
+ * joiner who comes later gets it alone). From then on each sends where its player is twenty times a second,
+ * and shows every other player as a sprite. When the host changes level it sends the new one to everyone and
+ * the joiners follow. Everything else shared is a Feature.
+ *
+ * The other players are Peers, kept here in a list ordered by slot (the host is 0). The host has one
+ * connection per joiner; a joiner has one, to the host, and hears the other joiners through it: the host
+ * passes on what each joiner's game says of its own player (Link.relayed) and what one joiner sends another
+ * (Link.TO, sent on as Link.FROM).
  *
  * Only the co-op games are ever shared: the host's run and the joiner's scratch game (Session.isSessionGame).
  */
@@ -61,41 +71,34 @@ public final class Main implements Runnable {
 
     private ServerSocket server;
     private boolean hosting;
+    /** Joiner: the connection to the host (the host's Peer has it too). Host: unused, each Peer has its own. */
     private Link link;
     /** Steam: lobbies, friends, and the P2P carrier, once Steam is up. */
     final Steam steam = new Steam(this);
     /** The links over packets (Steam P2P, or in tests its stand-in); null until one is wanted. */
     private Packets packets;
-    /** A connection made on another thread, waiting for the game's thread to take it up. */
-    private final AtomicReference<Link> arrived = new AtomicReference<Link>();
+    /** Connections made on other threads, waiting for the game's thread to take them up (several may come at once). */
+    private final ConcurrentLinkedQueue<Link> arrived = new ConcurrentLinkedQueue<Link>();
     /** Something to tell the player, from another thread. */
     private volatile String notice;
 
-    /** The level both games have, and the number the host gave it; 0 when this game is not in one. */
+    /** The level the session shares, and the number the host gave it; 0 when this game is not in one. */
     private Level shared;
     private int sharedId;
     private int levelsSent;
-    private boolean levelOwed;
+    /** Host: the level is to go to every joiner again (resendLevel()). */
+    private boolean levelToAll;
 
-    /** Where the other player last said they were, and in which shared level. */
-    private boolean theirsKnown;
-    private int theirLevel;
-    private float theirX, theirY, theirZ, theirRot;
-    /** What the other player is doing, as their game last said: winding up an attack, and their count of attacks. */
-    private boolean theirWinding;
-    private int theirAttacks;
-    /** Seconds since their position last changed. */
-    private float theirStill = 99f;
+    /** The other players, by slot (Peer), and the same as a list that never changes, for features to read. */
+    private final List<Peer> peers = new ArrayList<Peer>();
+    private List<Peer> peersView = Collections.emptyList();
+    /** This game's own slot: 0 on the host (and when in no session), the host's number for it on a joiner. */
+    private int mySlot;
+    /** Host: the roster is to go to every joiner (someone came or went, or changed figure). */
+    private boolean rosterDirty;
     /** This player's attacks so far (a count that wraps), and whether one was under way last frame. */
     private int myAttacks;
     private boolean wasSwinging;
-    private final Figure figure = new Figure();
-    private Sprite standIn;
-    /** The figure the other player chose (Link.FIGURE; the thief until their game says), and their name (Session). */
-    private String theirFigure = Figure.DEFAULT;
-    private String theirName = "";
-    /** The other player's name over their stand-in. */
-    private final NameTag nameTag = new NameTag();
 
     final Monsters monsters = new Monsters();
     /** The host's monsters as the joiner shows them, and the numbers both games know them by. */
@@ -128,8 +131,20 @@ public final class Main implements Runnable {
         stairs,
         downed,   // last: it must see a fall to zero health from anything above before the game's tick does
     };
-    /** Messages received, in order, waiting for a level to be in play. */
-    private final Array<Link.Message> mail = new Array<Link.Message>();
+    /** Messages received, in order, each with who sent it, waiting for a level to be in play. */
+    private final Array<Mail> mail = new Array<Mail>();
+
+    private static final class Mail {
+        final Peer from;
+        final byte type;
+        final byte[] body;
+
+        Mail(Peer from, byte type, byte[] body) {
+            this.from = from;
+            this.type = type;
+            this.body = body;
+        }
+    }
 
     private float sendClock;
     private int failures;
@@ -204,34 +219,20 @@ public final class Main implements Runnable {
         session.frame();
         SafeLoadTest.frame();
         // A new connection is the session's until it has said who it is (host) or been welcomed (joiner).
-        Link newcomer = arrived.getAndSet(null);
-        if (newcomer != null) session.arrived(newcomer);
-        if (link != null) receive();
-        if (link != null && !link.open()) {
-            Link lost = link;
-            link = null;
-            theirsKnown = false;
-            theirFigure = Figure.DEFAULT;
-            theirName = "";
-            mail.clear();
-            removeStandIn();
-            for (Feature feature : features) feature.stopped();
-            if (hosting) {
-                tell(lost.why() != null ? "The other player is gone: " + lost.why() : "The other player left");
-                steam.partyFull(false);
-            }
-            session.linkLost(lost.why());
-        }
+        for (Link newcomer = arrived.poll(); newcomer != null; newcomer = arrived.poll()) session.arrived(newcomer);
+        receive();
+        checkLinks();
+        if (hosting && rosterDirty && !peers.isEmpty()) sendRoster();
 
         Game game = playing();
         boolean coop = game != null && session.isSessionGame(game);
         // Only the co-op game is ever shared: the host's run, the joiner's scratch game. Never another.
-        if (game == null || link == null || !coop) {
+        if (game == null || !connected() || !coop) {
             backs.frame(coop ? game : null, false);
             return;
         }
 
-        if (hosting && (levelOwed || game.level != shared)) sendLevel(game);
+        if (hosting) sendLevels(game);
         readMail(game);
         if (!hosting && sharedId != 0 && game.level != shared) {
             // Took stairs alone: this game is on its own level until the host next changes level.
@@ -239,64 +240,68 @@ public final class Main implements Runnable {
             tell("You left the host's level");
         }
         sendPosition(game);
-        boolean together = together(game);
-        showStandIn(game, together);
+        boolean together = false;
+        for (Peer peer : peersView) {
+            boolean here = peer.here();
+            together |= here;
+            showStandIn(game, peer, here);
+        }
         for (Feature feature : features) feature.frame(game, together);
         backs.frame(game, together);
-        // After Downed has said whether the stand-in shows, and after it has been placed.
-        nameTag.frame(game, standIn, figure, theirName, downed.otherKnocked());
+        // After Downed has said whether each stand-in shows, and after it has been placed.
+        for (Peer peer : peersView) peer.tag.frame(game, peer.standIn, peer.look, peer.name(), downed.knocked(peer));
     }
 
     /**
      * Deals with what has arrived, in the order it was sent. A message this game cannot read is dropped on its
      * own (it once stayed in the mail and failed again every frame until the mod gave up on everything); many
-     * of them close the connection, as a game that keeps sending what cannot be read is broken or hostile.
+     * of them from one player close their connection (or, for a joiner passed on by the host, stop this game
+     * listening to them), as a game that keeps sending what cannot be read is broken or hostile.
      */
     private void readMail(Game game) {
         for (int i = 0; i < mail.size; i++) {
-            Link.Message message = mail.get(i);
+            Mail message = mail.get(i);
+            // A player who left meanwhile: what they said is not delivered.
+            if (!peers.contains(message.from) || message.from.muted) continue;
             try {
                 if (message.type == Link.LEVEL) {
-                    takeLevel(game, message.body);
+                    if (message.from.isHost()) takeLevel(game, message.body);
                     continue;
                 }
                 ByteBuffer body = ByteBuffer.wrap(message.body);
                 for (Feature feature : features) {
-                    if (feature.received(message.type, body, game)) break;
+                    if (feature.received(message.type, body, game, message.from)) break;
                 }
             } catch (Throwable unreadable) {
-                badMessage(message, unreadable);
-                if (link == null) break;
+                badMessage(message.from, message.type, message.body.length, unreadable);
+                if (!connected()) break;
             }
         }
         mail.clear();
     }
 
-    private int badMessages;
-    private long badSince;
-
-    /** A message from the other game that could not be dealt with. */
-    private void badMessage(Link.Message message, Throwable problem) {
+    /** A message from this player that could not be dealt with: counted, per player, a minute at a time. */
+    private void badMessage(Peer from, byte type, int length, Throwable problem) {
         long now = System.currentTimeMillis();
-        if (now - badSince > 60000L) {
-            badSince = now;
-            badMessages = 0;
+        if (now - from.badSince > 60000L) {
+            from.badSince = now;
+            from.badMessages = 0;
         }
-        badMessages++;
-        if (badMessages <= 3) {
-            log("dropped a message of type " + message.type + " (" + message.body.length + " bytes) that could not be read: " + problem);
-            if (badMessages == 1) LogFile.problem("a message could not be read", problem);
+        from.badMessages++;
+        if (from.badMessages <= 3) {
+            log("dropped a message of type " + type + " (" + length + " bytes) from " + from + " that could not be read: " + problem);
+            if (from.badMessages == 1) LogFile.problem("a message could not be read", problem);
         }
-        if (badMessages >= BAD_MESSAGES && link != null) {
-            log("the other game sent " + badMessages + " messages in a minute that could not be read: closing the connection");
-            tell("The other game kept sending what this game cannot read: disconnected");
-            link.close();
+        if (from.badMessages == BAD_MESSAGES) {
+            if (from.link != null) {
+                log(from + " sent " + from.badMessages + " messages in a minute that could not be read: closing the connection");
+                tell((from.isHost() ? "The host's game" : from.name() + "'s game") + " kept sending what this game cannot read: disconnected");
+                from.link.close();
+            } else {
+                from.muted = true;
+                log(from + " sent " + from.badMessages + " messages in a minute that could not be read: nothing more from them is taken");
+            }
         }
-    }
-
-    /** Whether both players are in the same level, each knowing where the other is. */
-    private boolean together(Game game) {
-        return theirsKnown && sharedId != 0 && theirLevel == sharedId && game.level == shared;
     }
 
     /** The game, when a level is being played; null in menus and on the screens between levels. */
@@ -336,8 +341,8 @@ public final class Main implements Runnable {
             packets = new Packets(carrier, new Packets.Arrivals() {
                 @Override
                 public void arrived(Link newcomer) {
-                    Link old = Main.this.arrived.getAndSet(newcomer);
-                    if (old != null) old.close();
+                    // A host's: every one is kept, for Session to answer (several may come in one frame).
+                    Main.this.arrived.add(newcomer);
                 }
             });
         }
@@ -358,8 +363,7 @@ public final class Main implements Runnable {
         leave();
         if (StandInCarrier.wanted()) {
             tell("Joining the host over the test stand-in");
-            Link old = arrived.getAndSet(packets().connect(StandInCarrier.HOST));
-            if (old != null) old.close();
+            arriveAlone(packets().connect(StandInCarrier.HOST));
             return;
         }
         steam.search();
@@ -384,8 +388,13 @@ public final class Main implements Runnable {
             session.connectFailed("Steam is not ready");
             return;
         }
-        Link old = arrived.getAndSet(hub.connect(peer));
-        if (old != null) old.close();
+        arriveAlone(hub.connect(peer));
+    }
+
+    /** Joiner: this connection, to the host, is the only one waiting; any other made before it is closed. */
+    private void arriveAlone(Link newcomer) {
+        for (Link old = arrived.poll(); old != null; old = arrived.poll()) old.close();
+        arrived.add(newcomer);
     }
 
     /** Listens for a joiner (Session decides who may join). */
@@ -413,8 +422,7 @@ public final class Main implements Runnable {
             public void run() {
                 try {
                     while (!listening.isClosed()) {
-                        Link old = arrived.getAndSet(new SocketLink(listening.accept()));
-                        if (old != null) old.close();
+                        arrived.add(new SocketLink(listening.accept()));
                     }
                 } catch (IOException closed) {
                     // Hosting was stopped.
@@ -442,7 +450,7 @@ public final class Main implements Runnable {
                     int port = colon < 0 ? PORT : Integer.parseInt(address.substring(colon + 1));
                     Socket socket = new Socket();
                     socket.connect(new InetSocketAddress(name, port), 5000);
-                    arrived.set(new SocketLink(socket));
+                    arriveAlone(new SocketLink(socket));
                 } catch (Throwable problem) {
                     session.connectFailed("Could not join " + address + ": " + problem.getMessage());
                 }
@@ -464,53 +472,148 @@ public final class Main implements Runnable {
         hosting = false;
         if (link != null) link.close();
         link = null;
-        Link unused = arrived.getAndSet(null);
-        if (unused != null) unused.close();
+        for (Peer peer : peers) {
+            if (peer.link != null) peer.link.close();
+        }
+        for (Link unused = arrived.poll(); unused != null; unused = arrived.poll()) unused.close();
         if (packets != null) packets.closeAll();
         steam.leave();
         mail.clear();
-        theirsKnown = false;
-        theirFigure = Figure.DEFAULT;
-        theirName = "";
-        removeStandIn();
+        clearPeers();
         shared = null;
         sharedId = 0;
+        levelToAll = false;
+        mySlot = 0;
+        rosterDirty = false;
         for (Feature feature : features) feature.stopped();
     }
 
-    /** Session: this connection is the other player's now (the host has let them in, or let this game in). */
-    void adopt(Link newcomer) {
+    /** Every Peer gone at once (the session ended): their stand-ins are taken away; no Feature.left for each. */
+    private void clearPeers() {
+        for (Peer peer : peers) removeStandIn(peer);
+        peers.clear();
+        peersView = Collections.emptyList();
+    }
+
+    private void peersChanged() {
+        Collections.sort(peers, BY_SLOT);
+        peersView = Collections.unmodifiableList(new ArrayList<Peer>(peers));
+    }
+
+    private static final Comparator<Peer> BY_SLOT = new Comparator<Peer>() {
+        @Override
+        public int compare(Peer a, Peer b) {
+            return a.slot - b.slot;
+        }
+    };
+
+    /** Host: the lowest slot no player has (1 and up), or -1 when the party is full (Session.partySize). */
+    int freeSlot() {
+        if (partyFull()) return -1;
+        for (int slot = 1; slot < 256; slot++) {
+            if (peer(slot) == null) return slot;
+        }
+        return -1;
+    }
+
+    /** Host: whether no one else can join (as many players in the session as the host chose: Session.partySize). */
+    boolean partyFull() {
+        return peers.size() + 1 >= Session.partySize();
+    }
+
+    /**
+     * Host, Session: the player on this connection is welcomed into the session, in this slot (from freeSlot,
+     * already told them in WELCOME). The level goes to them alone at the next chance, and everyone gets the
+     * new roster.
+     */
+    Peer addPeer(Link newcomer, int slot, String id, String name, String figure) {
+        String shown = Figure.known(figure);
+        Peer peer = new Peer(this, slot, newcomer, id, Identity.cleanName(name), shown == null ? Figure.DEFAULT : shown);
+        peer.levelOwed = true;
+        peers.add(peer);
+        peersChanged();
+        log(peer + " is in the session; their connection is " + newcomer.carrierName());
+        newcomer.send(Link.FIGURE, myFigure().getBytes(Characters.UTF8));
+        log("figure: told " + peer + " this player is the " + myFigure());
+        rosterDirty = true;
+        steam.partyFull(partyFull());
+        for (Feature feature : features) feature.joined(peer);
+        return peer;
+    }
+
+    /** Host: this player is gone (their connection closed, or Session sent them away); the others play on. */
+    void dropPeer(Peer peer, String why) {
+        if (!hosting || !peers.remove(peer)) return;
+        peersChanged();
+        peer.link.close();
+        for (int i = mail.size - 1; i >= 0; i--) {
+            if (mail.get(i).from == peer) mail.removeIndex(i);
+        }
+        removeStandIn(peer);
+        for (Feature feature : features) feature.left(peer);
+        session.peerLeft(peer, why);
+        tell(why != null ? peer.name() + " is gone: " + why : peer.name() + " left");
+        rosterDirty = true;
+        if (peers.isEmpty()) {
+            for (Feature feature : features) feature.stopped();
+        }
+        steam.partyFull(partyFull());
+    }
+
+    /** Host: the player Session knows by this identity, if they are in the session now. */
+    Peer peerById(String id) {
+        if (id == null) return null;
+        for (Peer peer : peers) {
+            if (id.equals(peer.id)) return peer;
+        }
+        return null;
+    }
+
+    /**
+     * Joiner, Session: the host has welcomed this game, which is player number slot. The connection is the
+     * host's; the other players come with the host's roster.
+     */
+    void adoptHost(Link newcomer, String hostName, int slot) {
         if (link != null && link != newcomer) {
             link.close();
-            removeStandIn();
+            clearPeers();
             for (Feature feature : features) feature.stopped();
         }
         link = newcomer;
-        theirsKnown = false;
-        theirFigure = Figure.DEFAULT;
+        mySlot = slot;
         mail.clear();
-        levelOwed = hosting;
-        if (hosting) steam.partyFull(true);
-        log("the other player's connection is " + newcomer.carrierName());
+        clearPeers();
+        Peer host = new Peer(this, 0, newcomer, null, Identity.cleanName(hostName), Figure.DEFAULT);
+        peers.add(host);
+        peersChanged();
+        log("the host's connection is " + newcomer.carrierName() + "; this game is player " + slot);
         sendFigure();
-        if (!hosting) {
-            shared = null;
-            sharedId = 0;
-        }
+        shared = null;
+        sharedId = 0;
+        for (Feature feature : features) feature.joined(host);
     }
 
     boolean connected() {
+        if (hosting) return !peers.isEmpty();
         return link != null && link.open();
     }
 
-    /** Closes the connection once what is queued has gone (at most this long). */
+    /** Closes every connection once what is queued has gone (at most this long each). */
     void finishLink(long millis) {
         if (link != null) link.finish(millis);
+        for (Peer peer : new ArrayList<Peer>(peers)) {
+            if (peer.link != null && peer.link != link) peer.link.finish(millis);
+        }
     }
 
-    /** Whether this level is the one both games share. */
+    /** Whether this level is the one the session shares. */
     boolean isShared(Level level) {
         return level != null && level == shared && sharedId != 0;
+    }
+
+    /** The host's number for the shared level, 0 when this game is in none (see Peer.here). */
+    int sharedLevelId() {
+        return sharedId;
     }
 
     /** The game is closing: the session gets its last word in (and the host's run is saved). */
@@ -538,43 +641,295 @@ public final class Main implements Runnable {
         });
     }
 
+    /** Takes up everything that has arrived on every connection: some at once, the rest into the mail. */
     private void receive() {
-        for (Link.Message message = link.poll(); message != null; message = link.poll()) {
-            if (Link.isSession(message.type)) {
-                session.received(message);
-            } else if (message.type == Link.POSITION && message.body.length >= 20) {
-                ByteBuffer body = ByteBuffer.wrap(message.body);
-                theirLevel = body.getInt();
-                float x = body.getFloat(), y = body.getFloat(), z = body.getFloat();
-                if (Math.abs(x - theirX) + Math.abs(y - theirY) > 0.004f) theirStill = 0f;
-                theirX = x;
-                theirY = y;
-                theirZ = z;
-                theirRot = body.getFloat();
-                if (body.remaining() >= 2) {
-                    theirWinding = (body.get() & 1) != 0;
-                    theirAttacks = body.get() & 0xff;
+        if (hosting) {
+            for (Peer peer : peersView) {
+                for (Link.Message message = peer.link.poll(); message != null; message = peer.link.poll()) {
+                    if (!peers.contains(peer)) break;
+                    try {
+                        fromJoiner(peer, message.type, message.body);
+                    } catch (Throwable unreadable) {
+                        badMessage(peer, message.type, message.body.length, unreadable);
+                    }
                 }
-                theirsKnown = true;
-            } else if (message.type == Link.FIGURE) {
-                theirFigureSaid(new String(message.body, Characters.UTF8));
-            } else if (!(hosting && message.type == Link.LEVEL)) {
-                mail.add(message);
+            }
+        } else if (link != null) {
+            Peer host = peer(0);
+            for (Link.Message message = link.poll(); message != null && link != null; message = link.poll()) {
+                try {
+                    fromHost(host, message.type, message.body);
+                } catch (Throwable unreadable) {
+                    if (host != null) badMessage(host, message.type, message.body.length, unreadable);
+                }
             }
         }
     }
 
-    private void sendLevel(Game game) {
-        levelOwed = false;
+    /** Host: a message from a joiner's game. What it says of its own player goes on to the other joiners too. */
+    private void fromJoiner(Peer from, byte type, byte[] body) throws IOException {
+        if (Link.isSession(type)) {
+            session.received(new Link.Message(type, body), from);
+            return;
+        }
+        switch (type) {
+            case Link.POSITION:
+                if (body.length >= 20) position(from, body);
+                relay(from, type, body);
+                return;
+            case Link.FIGURE:
+                figureSaid(from, new String(body, Characters.UTF8));
+                rosterDirty = true;
+                return;
+            case Link.TO: {
+                if (body.length < 2) throw new IOException("a message for another player, cut short");
+                int slot = body[0] & 0xff;
+                byte inner = body[1];
+                byte[] rest = java.util.Arrays.copyOfRange(body, 2, body.length);
+                if (!Link.direct(inner) || !Link.passable(inner, rest.length)) {
+                    throw new IOException("a message of type " + inner + " (" + rest.length + " bytes) for player " + slot + ", which is not passed on");
+                }
+                if (slot == 0) {
+                    mail.add(new Mail(from, inner, rest));
+                    return;
+                }
+                Peer target = peer(slot);
+                if (target != null && target != from) target.link.send(Link.FROM, wrapped(from.slot, inner, rest));
+                return;
+            }
+            case Link.LEVEL:
+                return;   // never a joiner's to send
+            case Link.ROSTER:
+            case Link.FROM:
+                throw new IOException("a joiner sent the host's own message type " + type);
+            default:
+                mail.add(new Mail(from, type, body));
+                if (Link.relayed(type)) relay(from, type, body);
+        }
+    }
+
+    /** Host: passes a joiner's message on to every other joiner, if it is of a type passed on and not too large. */
+    private void relay(Peer from, byte type, byte[] body) {
+        if (peers.size() < 2 || !Link.passable(type, body.length)) return;
+        byte[] message = null;
+        for (Peer peer : peersView) {
+            if (peer == from) continue;
+            if (message == null) message = wrapped(from.slot, type, body);
+            peer.link.send(Link.FROM, message);
+        }
+    }
+
+    /** A FROM or TO body: a slot, a type, then the message's own body. */
+    private static byte[] wrapped(int slot, byte type, byte[] body) {
+        byte[] out = new byte[body.length + 2];
+        out[0] = (byte) slot;
+        out[1] = type;
+        System.arraycopy(body, 0, out, 2, body.length);
+        return out;
+    }
+
+    /** Joiner: a message from the host's game, or another player's passed on (Link.FROM). */
+    private void fromHost(Peer host, byte type, byte[] body) throws IOException {
+        if (host == null) return;
+        if (Link.isSession(type)) {
+            session.received(new Link.Message(type, body), host);
+            return;
+        }
+        switch (type) {
+            case Link.POSITION:
+                if (body.length >= 20) position(host, body);
+                return;
+            case Link.FIGURE:
+                figureSaid(host, new String(body, Characters.UTF8));
+                return;
+            case Link.ROSTER:
+                rosterSaid(body);
+                return;
+            case Link.FROM: {
+                if (body.length < 2) throw new IOException("a passed-on message cut short");
+                int slot = body[0] & 0xff;
+                byte inner = body[1];
+                byte[] rest = java.util.Arrays.copyOfRange(body, 2, body.length);
+                Peer from = slot == 0 || slot == mySlot ? null : peer(slot);
+                // Only what a player's game says of its own player, or sends one player, ever comes from them.
+                if (from == null || from.muted || !Link.passable(inner, rest.length)) return;
+                try {
+                    if (inner == Link.POSITION) position(from, rest);
+                    else mail.add(new Mail(from, inner, rest));
+                } catch (Throwable unreadable) {
+                    badMessage(from, inner, rest.length, unreadable);
+                }
+                return;
+            }
+            case Link.TO:
+                return;
+            default:
+                mail.add(new Mail(host, type, body));
+        }
+    }
+
+    /** Where a player is and what they are doing, as their game says it (Link.POSITION). */
+    private static void position(Peer peer, byte[] message) {
+        ByteBuffer body = ByteBuffer.wrap(message);
+        peer.level = body.getInt();
+        float x = body.getFloat(), y = body.getFloat(), z = body.getFloat();
+        if (Math.abs(x - peer.x) + Math.abs(y - peer.y) > 0.004f) peer.still = 0f;
+        peer.x = x;
+        peer.y = y;
+        peer.z = z;
+        peer.rot = body.getFloat();
+        if (body.remaining() >= 2) {
+            peer.winding = (body.get() & 1) != 0;
+            peer.attacks = body.get() & 0xff;
+        }
+        peer.known = true;
+    }
+
+    /** Host: a joiner's connection that has closed is that player gone. Joiner: the host's is the session over. */
+    private void checkLinks() {
+        if (hosting) {
+            for (Peer peer : peersView) {
+                if (!peer.link.open()) dropPeer(peer, peer.link.why());
+            }
+        } else if (link != null && !link.open()) {
+            Link lost = link;
+            link = null;
+            mail.clear();
+            clearPeers();
+            for (Feature feature : features) feature.stopped();
+            session.linkLost(lost.why());
+        }
+    }
+
+    // The roster: who is in the session
+
+    /** Host: tells every joiner who is in the session (slot, name, figure for each; never an id). */
+    private void sendRoster() {
+        rosterDirty = false;
+        try {
+            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+            DataOutputStream out = new DataOutputStream(bytes);
+            StringBuilder said = new StringBuilder("player 0 (" + Identity.name() + ", " + myFigure() + ")");
+            out.writeByte(peers.size() + 1);
+            out.writeByte(0);
+            out.writeUTF(Identity.name());
+            out.writeUTF(myFigure());
+            for (Peer peer : peersView) {
+                out.writeByte(peer.slot);
+                out.writeUTF(peer.name());
+                out.writeUTF(peer.figure);
+                said.append(", player ").append(peer.slot).append(" (").append(peer.name()).append(", ").append(peer.figure).append(')');
+            }
+            byte[] roster = bytes.toByteArray();
+            for (Peer peer : peersView) peer.link.send(Link.ROSTER, roster);
+            log("roster sent: " + said);
+        } catch (IOException impossible) {
+            throw new IllegalStateException(impossible);
+        }
+    }
+
+    /** Joiner: the host said who is in the session. The other players are made, kept or let go to match. */
+    private void rosterSaid(byte[] body) throws IOException {
+        DataInputStream in = new DataInputStream(new ByteArrayInputStream(body));
+        int count = in.readUnsignedByte();
+        java.util.Map<Integer, String[]> said = new java.util.LinkedHashMap<Integer, String[]>();
+        for (int i = 0; i < count; i++) {
+            int slot = in.readUnsignedByte();
+            String name = Identity.cleanName(in.readUTF());
+            String figure = Figure.known(in.readUTF());
+            said.put(slot, new String[] {name, figure == null ? Figure.DEFAULT : figure});
+        }
+        List<Peer> came = new ArrayList<Peer>(), went = new ArrayList<Peer>();
+        for (Peer peer : peers) {
+            if (!peer.isHost() && !said.containsKey(peer.slot)) went.add(peer);
+        }
+        for (java.util.Map.Entry<Integer, String[]> entry : said.entrySet()) {
+            int slot = entry.getKey();
+            if (slot == mySlot) continue;
+            Peer peer = peer(slot);
+            if (peer == null) {
+                if (slot == 0) continue;   // the host is made on welcome
+                peer = new Peer(this, slot, null, null, entry.getValue()[0], entry.getValue()[1]);
+                peers.add(peer);
+                came.add(peer);
+            } else {
+                if (!entry.getValue()[0].isEmpty()) peer.name = entry.getValue()[0];
+                if (!peer.figure.equals(entry.getValue()[1])) {
+                    peer.figure = entry.getValue()[1];
+                    log("figure: " + peer + " is now drawn as the " + peer.figure);
+                }
+            }
+        }
+        peers.removeAll(went);
+        peersChanged();
+        StringBuilder text = new StringBuilder();
+        for (java.util.Map.Entry<Integer, String[]> entry : said.entrySet()) {
+            text.append(text.length() == 0 ? "" : ", ").append("player ").append(entry.getKey()).append(" (").append(entry.getValue()[0]).append(", ")
+                    .append(entry.getValue()[1]).append(entry.getKey() == mySlot ? ", this game" : "").append(')');
+        }
+        log("roster: " + text);
+        for (Peer peer : went) {
+            for (int i = mail.size - 1; i >= 0; i--) {
+                if (mail.get(i).from == peer) mail.removeIndex(i);
+            }
+            removeStandIn(peer);
+            log(peer + " left the session");
+            for (Feature feature : features) feature.left(peer);
+            tell(peer.name() + " left");
+        }
+        for (Peer peer : came) {
+            log(peer + " is in the session, drawn as the " + peer.figure);
+            for (Feature feature : features) feature.joined(peer);
+            tell(peer.name() + " joined");
+        }
+    }
+
+    // The level
+
+    /** Host: the level to whoever needs it: everyone when it is new (or asked for again for all), else each player owed it. */
+    private void sendLevels(Game game) {
+        if (game.level != shared || levelToAll || sharedId == 0) {
+            sendLevelToAll(game);
+            return;
+        }
+        byte[] packed = null;
+        for (Peer peer : peersView) {
+            if (!peer.levelOwed) continue;
+            peer.levelOwed = false;
+            if (packed == null) packed = pack(game.level);
+            if (packed == null) {
+                tell("Could not send this level to " + peer.name());
+                continue;
+            }
+            removeStandIn(peer);
+            peer.link.send(Link.LEVEL, levelMessage(game, packed));
+            log("sent level " + sharedId + " (" + game.level.levelName + ", " + packed.length / 1024 + " KB) to " + peer + " alone");
+            for (Feature feature : features) feature.levelSentTo(game, peer);
+        }
+    }
+
+    private void sendLevelToAll(Game game) {
+        levelToAll = false;
         shared = game.level;
-        removeStandIn();
+        for (Peer peer : peersView) {
+            peer.levelOwed = false;
+            removeStandIn(peer);
+        }
         byte[] level = pack(game.level);
         if (level == null) {
             sharedId = 0;
-            tell("Could not send this level to the other player");
+            tell("Could not send this level to the other players");
             return;
         }
         sharedId = ++levelsSent;
+        byte[] message = levelMessage(game, level);
+        for (Peer peer : peersView) peer.link.send(Link.LEVEL, message);
+        log("sent level " + sharedId + " (" + game.level.levelName + ", " + level.length / 1024 + " KB)" + (peers.size() > 1 ? " to all " + peers.size() + " joiners" : ""));
+        for (Feature feature : features) feature.levelShared(game);
+    }
+
+    /** A LEVEL message: the level's number, the host's level number and where the host stands, then the level. */
+    private byte[] levelMessage(Game game, byte[] level) {
         try {
             ByteArrayOutputStream bytes = new ByteArrayOutputStream(level.length + 32);
             DataOutputStream out = new DataOutputStream(bytes);
@@ -586,9 +941,7 @@ public final class Main implements Runnable {
             out.writeFloat(player.z);
             out.writeFloat(player.rot);
             out.write(level);
-            link.send(Link.LEVEL, bytes.toByteArray());
-            log("sent level " + sharedId + " (" + game.level.levelName + ", " + level.length / 1024 + " KB)");
-            for (Feature feature : features) feature.levelShared(game);
+            return bytes.toByteArray();
         } catch (IOException impossible) {
             throw new IllegalStateException(impossible);
         }
@@ -648,7 +1001,7 @@ public final class Main implements Runnable {
             }
             if (level == null) throw new IOException("the level could not be read");
 
-            removeStandIn();
+            for (Peer peer : peersView) removeStandIn(peer);
             Level old = game.level;
             if (game.getSaveSlot() != CoopSave.SCRATCH_SLOT) throw new IOException("not the co-op game (slot " + game.getSaveSlot() + ")");
             try {
@@ -676,7 +1029,7 @@ public final class Main implements Runnable {
             shared = level;
             sharedId = id;
             session.placeJoiner(game);
-            if (dev != null) dev.levelTaken(game);
+            if (dev != null) dev.levelTaken(game, x, y);
             for (Feature feature : features) feature.levelShared(game);
             tell("You are in the host's level");
             log("took level " + id + " (" + level.levelName + ", " + bytes.length / 1024 + " KB)");
@@ -708,35 +1061,39 @@ public final class Main implements Runnable {
         body.putInt(game.level == shared ? sharedId : 0);
         body.putFloat(player.x).putFloat(player.y).putFloat(player.z).putFloat(player.rot);
         body.put((byte) (armed && player.attackCharge > 0f ? 1 : 0)).put((byte) myAttacks);
-        link.send(Link.POSITION, body.array());
+        send(Link.POSITION, body.array());
     }
 
-    private void showStandIn(Game game, boolean together) {
-        if (!together) {
-            removeStandIn();
+    /** A player's stand-in in this game's level while they are here; taken away when they are not. */
+    private void showStandIn(Game game, Peer peer, boolean here) {
+        if (!here) {
+            removeStandIn(peer);
             return;
         }
-        boolean fresh = standIn == null;
-        boolean changed = figure.use(theirFigure);
+        Figure figure = peer.look;
+        boolean fresh = peer.standIn == null;
+        boolean changed = figure.use(peer.figure);
         if (fresh) {
             figure.fresh();
-            standIn = new Sprite(theirX, theirY, theirZ, figure.idle());
+            Sprite standIn = new Sprite(peer.x, peer.y, peer.z, figure.idle());
             standIn.id = "delvermp-player";
             standIn.setSpriteAtlas(figure.atlas());
             standIn.persists = false;   // never written to a save or sent with a level
             standIn.isSolid = false;
             standIn.fullbrite = true;
             standIn.color = Color.WHITE;
-            log("the other player is in view of this level at " + theirX + ", " + theirY + ", drawn as the " + figure.name());
+            peer.standIn = standIn;
+            log("the other player is in view of this level at " + peer.x + ", " + peer.y + ", drawn as the " + figure.name() + " (" + peer + ")");
         } else if (changed) {
             // Their new figure at once: its sheet (Backs turns it to the back sheet's when they look away) and its frames.
-            standIn.setSpriteAtlas(figure.atlas());
-            log("figure: the other player's stand-in now shows the " + figure.name() + " (" + figure.atlas() + ")");
+            peer.standIn.setSpriteAtlas(figure.atlas());
+            log("figure: the other player's stand-in now shows the " + figure.name() + " (" + figure.atlas() + "; " + peer + ")");
         }
+        Sprite standIn = peer.standIn;
         // A save takes it out of the level (it does not persist); it goes back the next frame.
         Array<Entity> loose = game.level.non_collidable_entities;
         if (!loose.contains(standIn, true)) loose.add(standIn);
-        float dx = theirX - standIn.x, dy = theirY - standIn.y, dz = theirZ - standIn.z;
+        float dx = peer.x - standIn.x, dy = peer.y - standIn.y, dz = peer.z - standIn.z;
         // Eased between updates; a jump (stairs, a teleport) is not walked.
         float ease = fresh || dx * dx + dy * dy > 9f ? 1f : Math.min(1f, Gdx.graphics.getDeltaTime() * 15f);
         standIn.x += dx * ease;
@@ -744,14 +1101,15 @@ public final class Main implements Runnable {
         standIn.z += dz * ease;
         // Standing, walking, attacking or lying, with the game's own frames for it.
         float delta = Gdx.graphics.getDeltaTime();
-        theirStill += delta;
-        standIn.tex = figure.frame(Math.min(delta, 0.083f) * 60f, theirStill < 0.2f, theirWinding, theirAttacks, downed.otherKnocked());
+        peer.still += delta;
+        standIn.tex = figure.frame(Math.min(delta, 0.083f) * 60f, peer.still < 0.2f, peer.winding, peer.attacks, downed.knocked(peer));
         standIn.updateDrawable();
     }
 
-    private void removeStandIn() {
-        nameTag.removeFrom(shared);
-        nameTag.remove();
+    private void removeStandIn(Peer peer) {
+        peer.tag.removeFrom(shared);
+        peer.tag.remove();
+        Sprite standIn = peer.standIn;
         if (standIn == null) return;
         Game game = Game.instance;
         if (game != null && game.level != null && game.level.non_collidable_entities != null) {
@@ -760,7 +1118,7 @@ public final class Main implements Runnable {
         if (shared != null && shared.non_collidable_entities != null) {
             shared.non_collidable_entities.removeValue(standIn, true);
         }
-        standIn = null;
+        peer.standIn = null;
     }
 
     // Figures and names
@@ -772,7 +1130,7 @@ public final class Main implements Runnable {
     }
 
     /**
-     * This player's figure from now on: kept in the settings and told to the other game, which draws this player
+     * This player's figure from now on: kept in the settings and told to the other games, which draw this player
      * with it. A name that is not one of Figure.NAMES changes nothing. Says whether the name was taken.
      */
     boolean chooseFigure(String name) {
@@ -794,46 +1152,55 @@ public final class Main implements Runnable {
     void nextFigure() {
         String next = Figure.next(myFigure());
         chooseFigure(next);
-        MenuLine.show("Your partner sees you as: " + Figure.label(next) + " (" + Figure.place(next) + " of " + Figure.NAMES.length + ", F7 for the next)", 3f);
+        MenuLine.show("The other players see you as: " + Figure.label(next) + " (" + Figure.place(next) + " of " + Figure.NAMES.length + ", F7 for the next)", 3f);
     }
 
-    /** Tells the other game which figure this player chose. */
+    /** Tells the other games which figure this player chose (the host: every joiner, and the roster again). */
     private void sendFigure() {
-        if (link == null) return;
-        link.send(Link.FIGURE, myFigure().getBytes(Characters.UTF8));
+        if (!connected()) return;
+        send(Link.FIGURE, myFigure().getBytes(Characters.UTF8));
+        if (hosting) rosterDirty = true;
         log("figure: told the other game this player is the " + myFigure());
     }
 
-    /** The other game said which figure its player chose; shown from the next frame on. */
-    private void theirFigureSaid(String name) {
+    /** A player's game said which figure they chose; shown from the next frame on. */
+    private void figureSaid(Peer peer, String name) {
         String chosen = Figure.known(name);
-        log("figure: the other player chose the " + (chosen != null ? chosen : "\"" + name + "\", which this game does not offer, so the thief"));
-        theirFigure = chosen != null ? chosen : Figure.DEFAULT;
+        log("figure: the other player chose the " + (chosen != null ? chosen : "\"" + name + "\", which this game does not offer, so the thief") + " (" + peer + ")");
+        peer.figure = chosen != null ? chosen : Figure.DEFAULT;
     }
 
-    /** Session: the other player's name, for their name tag. */
-    void otherName(String name) {
-        theirName = Identity.cleanName(name);
+    // The other players
+
+    /** Every other player in the session, ordered by slot (the host first, on a joiner). A list that never changes: a new one is made when someone comes or goes. */
+    List<Peer> peers() {
+        return peersView;
     }
 
-    /** For tests: the other player's name tag, or null when it is not shown. */
-    com.interrupt.dungeoneer.entities.Text nameTag() {
-        return nameTag.tag();
+    /** The player in this slot, or null. */
+    Peer peer(int slot) {
+        for (Peer peer : peers) {
+            if (peer.slot == slot) return peer;
+        }
+        return null;
     }
 
-    /** For tests: the figure the other player's stand-in shows. */
-    String otherFigure() {
-        return figure.name();
+    /** This game's own slot (0 on the host). */
+    int mySlot() {
+        return mySlot;
     }
 
-    /** For Backs: whether the other player is knocked down. */
-    boolean otherDown() {
-        return downed.otherKnocked();
+    /** Joiner: the host's Peer (slot 0). Null on the host and when not joined. */
+    Peer hostPeer() {
+        return hosting ? null : peer(0);
     }
 
-    /** For the dev helper: where the stand-in is drawn, or null when the other player is not shown. */
-    float[] standInAt() {
-        return standIn == null ? null : new float[] {standIn.x, standIn.y, standIn.z};
+    /**
+     * The first other player (the lowest slot; on a joiner, the host), or null: "the other player" of the
+     * stand-in calls below and of a Feature not yet converted (see Feature).
+     */
+    Peer firstPeer() {
+        return peersView.isEmpty() ? null : peersView.get(0);
     }
 
     // What a Feature may ask of Main.
@@ -842,37 +1209,48 @@ public final class Main implements Runnable {
         return hosting;
     }
 
-    /** Host: sends this level to the other game again (its game left the level by a way no rule held back). */
+    /** Host: sends this level to every joiner again (it changed in a way they must see, or for everyone's sake). */
     void resendLevel() {
-        if (hosting) levelOwed = true;
+        if (hosting) levelToAll = true;
     }
 
-    /** Sends a message to the other game; quietly does nothing when there is no connection. */
+    /** Host: sends this level to this player again, alone (their game left the level by a way no rule held back). */
+    void resendLevel(Peer peer) {
+        if (hosting && peer != null && peers.contains(peer)) peer.levelOwed = true;
+    }
+
+    /**
+     * Sends a message: from a joiner, to the host; from the host, to every joiner. Quietly does nothing when there
+     * is no connection.
+     */
     void send(byte type, byte[] body) {
-        if (link != null) link.send(type, body);
+        if (hosting) {
+            for (Peer peer : peersView) peer.link.send(type, body);
+        } else if (link != null) {
+            link.send(type, body);
+        }
     }
 
-    /** Where the other player last said they were. Only meaningful while "together". */
-    float otherX() {
-        return theirX;
+    /**
+     * Sends a message to one player. From the host, on their connection. From a joiner, to the host directly, or
+     * to another joiner through the host (Link.TO), for the types Link.direct names only.
+     */
+    void sendTo(Peer peer, byte type, byte[] body) {
+        if (peer == null || !peers.contains(peer)) return;
+        if (hosting) {
+            peer.link.send(type, body);
+        } else if (link != null) {
+            if (peer.isHost()) {
+                link.send(type, body);
+            } else if (Link.direct(type) && Link.passable(type, body.length)) {
+                link.send(Link.TO, wrapped(peer.slot, type, body));
+            } else {
+                log("not sent to " + peer + ": a message of type " + type + " goes from one joiner to another only if Link.direct names it");
+            }
+        }
     }
 
-    float otherY() {
-        return theirY;
-    }
-
-    float otherZ() {
-        return theirZ;
-    }
-
-    float otherRot() {
-        return theirRot;
-    }
-
-    /** The sprite that shows the other player in this game's level, or null when they are not shown. */
-    Sprite standIn() {
-        return standIn;
-    }
+    // Stand-ins until every feature is converted: "the other player" is the first other player (firstPeer).
 
     void tell(String text) {
         log(text);

@@ -49,8 +49,11 @@ import java.util.Map;
  * by its kind and place, which both games have alike from the level) and switches its own to match. A one-shot
  * emitter goes back by itself within a frame, so watching it would miss it; it goes with FIRED instead.
  *
- * A teleport trap set off by a trigger (TriggeredTrap) goes off on the host; the other player on it is sent
- * by Monsters, as for a trap stepped on.
+ * A teleport trap set off by a trigger (TriggeredTrap) goes off on the host; each joiner on it is sent by
+ * Monsters, as for a trap stepped on.
+ *
+ * Several joiners: the host watches once and tells every joiner (Main.send); a joiner takes these from the host
+ * only. A joiner who gets the level late finds the lights as they are in the level they were sent.
  */
 final class Echoes extends Feature {
     /** ECHO_MOVER flags. */
@@ -84,6 +87,19 @@ final class Echoes extends Feature {
     @Override
     void levelShared(Game game) {
         clear();
+    }
+
+    /**
+     * Host: the level went to one player alone. Nothing to catch up: what the lights and emitters are now is in
+     * the level they were sent, and what is watched here goes on for everyone.
+     */
+    @Override
+    void levelSentTo(Game game, Peer peer) {
+    }
+
+    /** One player went; the others play on, and what is watched here goes on for them. */
+    @Override
+    void left(Peer peer) {
     }
 
     @Override
@@ -143,10 +159,13 @@ final class Echoes extends Feature {
         body.putInt(epoch).putInt(number);
         main.send(Link.ECHO_FIRED, body.array());
         fired++;
-        Main.log("echoes: " + Ids.describe(entity) + " " + number + " went off; told the joiner");
-        if (entity instanceof TriggeredTrap && ((TriggeredTrap) entity).trapType == TriggeredTrap.TrapType.teleport
-                && main.monsters.standsOn(entity.x, entity.y)) {
-            main.monsters.teleportOther(game.level, entity.x, entity.y, "a triggered teleport trap");
+        Main.log("echoes: " + Ids.describe(entity) + " " + number + " went off; told the joiners");
+        if (entity instanceof TriggeredTrap && ((TriggeredTrap) entity).trapType == TriggeredTrap.TrapType.teleport) {
+            for (Peer peer : main.peers()) {
+                if (main.monsters.standsOn(peer, entity.x, entity.y)) {
+                    main.monsters.teleport(peer, game.level, entity.x, entity.y, "a triggered teleport trap");
+                }
+            }
         }
     }
 
@@ -161,7 +180,7 @@ final class Echoes extends Feature {
         body.putInt(epoch).putInt(number).put((byte) ((moving ? START : 0) | (back ? BACK : 0)));
         main.send(Link.ECHO_MOVER, body.array());
         moverEvents++;
-        Main.log("echoes: mover " + number + (moving ? " started" : " stopped") + (back ? " (going back)" : "") + "; told the joiner");
+        Main.log("echoes: mover " + number + (moving ? " started" : " stopped") + (back ? " (going back)" : "") + "; told the joiners");
     }
 
     private void traps(Game game, int epoch) {
@@ -194,7 +213,7 @@ final class Echoes extends Feature {
             body.putInt(epoch).put(TRAP_CLICK).putFloat(trap.x).putFloat(trap.y).putFloat(trap.z);
             main.send(Link.ECHO_SOUND, body.array());
             sounds++;
-            Main.log("echoes: a trap (" + trap.trapType + ") at " + Mirror.round(trap.x) + ", " + Mirror.round(trap.y) + " clicked; told the joiner");
+            Main.log("echoes: a trap (" + trap.trapType + ") at " + Mirror.round(trap.x) + ", " + Mirror.round(trap.y) + " clicked; told the joiners");
         }
     }
 
@@ -223,16 +242,17 @@ final class Echoes extends Feature {
             main.send(Link.ECHO_LIGHT, body.array());
             lights++;
             Main.log("echoes: " + entity.getClass().getSimpleName() + " \"" + entity.id + "\" at " + Mirror.round(entity.x) + ", " + Mirror.round(entity.y)
-                    + " switched " + (on ? "on" : "off") + "; told the joiner");
+                    + " switched " + (on ? "on" : "off") + "; told the joiners");
         }
     }
 
     // Joiner
 
     @Override
-    boolean received(byte type, ByteBuffer body, Game game) {
+    boolean received(byte type, ByteBuffer body, Game game, Peer from) {
         if (type < Link.ECHO_FIRED || type > Link.ECHO_LIGHT) return false;
-        if (main.hosting()) return true;
+        // The host's level, host to joiner only.
+        if (main.hosting() || from == null || !from.isHost()) return true;
         Fixtures fixtures = main.fixtures;
         try {
             if (game.level == null || !fixtures.ready() || body.getInt() != fixtures.epoch()) return true;

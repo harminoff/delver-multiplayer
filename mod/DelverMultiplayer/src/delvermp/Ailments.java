@@ -22,7 +22,8 @@ import java.util.Map;
  * the joiner's copies. A helper of Mirror, which owns the numbers both games know the monsters by.
  *
  * Host: once a frame, which effects each numbered monster carries, as a set of bits; when any set changed,
- * and once a second anyway, the whole list goes to the joiner (Link.MIRROR_AILMENTS).
+ * and once a second anyway, the whole list goes to every joiner (Link.MIRROR_AILMENTS), and at once to a
+ * player who has just been sent the level alone. Each joiner shows it the same way.
  *
  * Joiner: the copies never run themselves, and anything in a copy's own list of effects would be taken as
  * the joiner's doing (Fight sends it to the host) and would change the damage the joiner's hits do. So the
@@ -105,7 +106,12 @@ final class Ailments {
         endAll();
     }
 
-    // Host
+    // Host (the list goes to every joiner)
+
+    /** Host: the whole list at the next chance (a player was just sent the level alone). */
+    void sendAllSoon() {
+        allClock = ALL_EVERY;
+    }
 
     void host(Ids ids, int epoch) {
         boolean changed = false;

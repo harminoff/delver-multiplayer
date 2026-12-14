@@ -8,7 +8,7 @@
 # (multiplayer-id-join.txt), so the two games on one PC are two players.
 #
 #   --fresh          wipe all of the test copy's saves first, so both start a new game at the camp
-#   --fresh-coop     wipe only the co-op saves (save/20, save/21, their game_N.dat, save/coop-old-*): a new
+#   --fresh-coop     wipe only the co-op saves (save/20 to save/29, their game_N.dat, save/coop-old-*): a new
 #                    co-op run, with whatever is in slots 0 to 2 (decoys) left alone
 #   --join-id NAME   the joiner is another player: identity file multiplayer-id-NAME.txt
 #   --kill-join N    kill the joiner's process N seconds after it starts (not a clean leave)
@@ -42,7 +42,7 @@ while [ $# -gt 0 ]; do
             find "$test/game/save" -mindepth 1 -maxdepth 1 ! -name options.txt -exec rm -rf {} +
             shift ;;
         --fresh-coop)
-            rm -rf "$test/game/save/20" "$test/game/save/21" "$test/game/save/game_20.dat" "$test/game/save/game_21.dat" "$test/game/save"/coop-old-*
+            rm -rf "$test/game/save"/2[0-9] "$test/game/save"/game_2[0-9].dat "$test/game/save"/coop-old-*
             rm -f "$test/game/delvermp-test-marks.txt"
             shift ;;
         --join-id) joinid="$2"; shift 2 ;;

@@ -66,10 +66,36 @@ game does, not at the camp.
 | Experience and kills (built) | Each player has their own. A monster's experience and the kill go to the player who hurt it last, and to nobody else. Burning, poison and traps count for whoever hurt it last; a monster neither player had hurt counts for the host. As built: the joiner's hits are known exactly; the host's are worked out by the host's game (a loss of health the joiner didn't cause is the host's, unless the joiner hurt the monster last and the host wasn't attacking at that moment). |
 | Difficulty | The same monsters as single player to begin with; tuned after playing. |
 | Pausing (built) | Nothing pauses the world: not the inventory, not the menu. As built: while two games are connected, no menu stops either game; alone, the game's menus stop it as before. |
-| Party size | Two players first. Nothing in the design fixes the number; four is the aim. |
-| Joining (built) | New players join at the camp, before the first descent. A player who was in the run can rejoin at any time and appears beside the party. As built: a new player can join until the party goes below the camp, and is refused, and told why, after that; one joiner at a time. |
+| Party size (built in 0.4.0) | The host chooses, from two to eight (four until it chooses): Fewer and More in the waiting room, and on the pause menu's Multiplayer page while hosting the run, never below the players already in. It is kept in the host's settings for the next session. Every game in the room shows the host's number. The ceiling of eight is one number in the code (`Session.MAX_PLAYERS`). |
+| Joining (built) | New players join at the camp, before the first descent. A player who was in the run can rejoin at any time and appears beside the party. As built: a new player can join until the party goes below the camp, and is refused, and told why, after that; several joiners (0.4.0), up to the host's party size, and a player beyond it is told the party is full (in the room and in the run alike). |
 | Leaving (built) | A player who disconnects keeps their character in the run's save. If the host leaves, the session ends and the run is saved. As built: the character is as the host last received it (at most a second or so old); the joiner goes back to the main menu. |
 | Winning (built) | The run is won when the party leaves the dungeon with the orb, whoever carries it. As built: the way out waits for the party like any stairs and opens with the orb in either pack; the escape begins for both when either picks it up. In the game's ending level each player finishes in their own game. |
+
+## More than two players (built in 0.4.0, tested with up to eight games on one PC)
+
+Defaults chosen on 2026-12-13 while building; the owner can change any of them.
+
+- **Monsters** go for the nearest player they could notice who is standing, the host included. A monster in
+  the middle of an attack keeps its target, and its last target counts as half a tile nearer. Knocked-down
+  and out players are left alone.
+- **Stairs, warps and the way out** wait for every player who is not out. The waiting line names who the
+  party is waiting for. A player who is not in the level yet (still loading, or just joined) holds the stairs
+  shut; a player who leaves stops counting. When the host is out, the party goes with the first standing
+  player at the stairs.
+- **Revive**: any standing player can revive; Use picks the nearest knocked-down player in reach. One reviver
+  counts at a time, the first whose word reaches the knocked-down player's game; a second is told someone
+  already is, and takes over without letting go if the first stops. The countdown stops while a revive goes
+  on. The run ends when every player is knocked down or out. A down player whose last partner leaves gets up.
+- **Out**: the view follows the nearest standing player and moves to another when that one goes down or
+  leaves. Everyone who was out stands beside the party on the next floor.
+- **Loot**: first come among all players, decided by the host. Gold is split evenly among the players in the
+  level who are not out; the finder keeps what is left over. An item given to a player who left before their
+  game had it goes back on the floor.
+- **Experience** goes to the player who hurt the monster last; a monster nobody had hurt counts for the host.
+- **Joining**: several players, at the camp before the first descent; a player already in the run can come
+  back at any time. Full at the party size the host chose (two to eight). **Leaving**: one player leaving changes nothing for the rest;
+  the host leaving ends the session for all.
+- **Difficulty** is unchanged: nothing is tuned for the number of players.
 
 ## What each rule needs from the game
 

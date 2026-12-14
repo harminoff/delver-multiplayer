@@ -61,6 +61,14 @@ import java.util.Set;
  * Message types FLY_SPAWN to FLY_BOOM (see Link). Each carries the host's count of levels shared as Mirror
  * has it, so nothing meant for one level shows in another. A game that does not know these types takes no
  * notice of them: a partner on 0.3.3 or before simply shows nothing in flight, as before.
+ *
+ * More than two players (protocol 5). The host's messages go to every joiner; a joiner's go to the host, which
+ * passes them on to every other joiner by itself (Link.relayed), so every game shows every other game's things
+ * in flight. Each game numbers its own things, so the copies are kept per player who sent them, and a player's
+ * copies go when they leave. The level count means the same from anyone: a joiner has it from the host's list
+ * of monsters (Mirror), so it is the host's count for the level that joiner is in. Only the game whose thing
+ * came to rest hands it to Loot as a drop; every other game just takes its copy away (the host's Loot then
+ * shows the drop to everyone). A player sent the level alone is sent the host's own things in flight at once.
  */
 final class Flight extends Feature {
     private static final float SEND_EVERY = 0.05f;
@@ -103,8 +111,8 @@ final class Flight extends Feature {
     private final Array<float[]> shownEnds = new Array<float[]>();
     private float pruneClock;
 
-    // Showing: the other game's things in flight.
-    private final IntMap<Copy> shown = new IntMap<Copy>();
+    // Showing: every other game's things in flight, by the player who sent them and that game's number for each.
+    private final Map<Peer, IntMap<Copy>> shown = new IdentityHashMap<Peer, IntMap<Copy>>();
     private final SpatialHash nobody = new SpatialHash(JoinerHash.CELL);
 
     /** For the logs and the tests. */
@@ -113,6 +121,8 @@ final class Flight extends Feature {
     private static final class Copy {
         final Entity entity;
         final String name;
+        /** The player whose game sent it. */
+        final Peer from;
         /** Where the other game last said it was, and its speed then (the game's units: a 60th of a second). */
         float x, y, z, xa, ya, za;
         /** Seconds since the other game last said where it is, and since it first showed. */
@@ -121,8 +131,9 @@ final class Flight extends Feature {
         float worst;
         boolean animate;
 
-        Copy(Entity entity) {
+        Copy(Entity entity, Peer from) {
             this.entity = entity;
+            this.from = from;
             name = describe(entity);
             x = entity.x;
             y = entity.y;
@@ -148,6 +159,39 @@ final class Flight extends Feature {
         for (int i = 0; loose != null && i < loose.size; i++) {
             if (explosionLight(loose.get(i))) lights.add(loose.get(i));
         }
+    }
+
+    /**
+     * Host: the level went to this player alone. Everyone else's copies stay; the newcomer is sent what the
+     * host's game has in flight now (what other joiners have flying, it sees from their next throw on).
+     */
+    @Override
+    void levelSentTo(Game game, Peer peer) {
+        if (level == null || game.level != level) {
+            levelShared(game);
+            return;
+        }
+        int epoch = main.mirror.epoch(), sent = 0;
+        for (Map.Entry<Entity, Integer> entry : mine.entrySet()) {
+            byte[] body = spawnMessage(epoch, entry.getValue(), entry.getKey());
+            if (body == null) continue;
+            main.sendTo(peer, Link.FLY_SPAWN, body);
+            sent++;
+        }
+        if (sent > 0 || Dev.on()) Main.log("flight: sent " + peer + " the " + sent + " thing(s) this game has in flight now");
+    }
+
+    @Override
+    void joined(Peer peer) {
+    }
+
+    /** A player has gone: their things in flight are no longer shown here. */
+    @Override
+    void left(Peer peer) {
+        IntMap<Copy> theirs = shown.remove(peer);
+        if (theirs == null) return;
+        for (IntMap.Entry<Copy> entry : theirs.entries()) take(entry.value.entity);
+        if (theirs.size > 0) Main.log("flight: " + peer + " left; took away the " + theirs.size + " thing(s) of theirs in flight");
     }
 
     @Override
@@ -253,16 +297,23 @@ final class Flight extends Feature {
     private void spawn(int epoch, Entity entity) {
         int number = ++next;
         mine.put(entity, number);
-        byte[] whole = EntityBytes.write(entity);
-        if (whole == null) return;
-        ByteBuffer body = ByteBuffer.allocate(8 + whole.length);
-        body.putInt(epoch).putInt(number).put(whole);
-        main.send(Link.FLY_SPAWN, body.array());
+        byte[] body = spawnMessage(epoch, number, entity);
+        if (body == null) return;
+        main.send(Link.FLY_SPAWN, body);
         spawnsSent++;
         if (Dev.on()) {
             Main.log("flight: sent " + describe(entity) + " " + number + whose(entity) + " at " + Mirror.round(entity.x) + ", "
-                    + Mirror.round(entity.y) + ", " + whole.length + " bytes");
+                    + Mirror.round(entity.y) + ", " + (body.length - 8) + " bytes");
         }
+    }
+
+    /** FLY_SPAWN: the level count, this game's number for the thing, then the thing whole; null if it cannot be written. */
+    private static byte[] spawnMessage(int epoch, int number, Entity entity) {
+        byte[] whole = EntityBytes.write(entity);
+        if (whole == null) return null;
+        ByteBuffer body = ByteBuffer.allocate(8 + whole.length);
+        body.putInt(epoch).putInt(number).put(whole);
+        return body.array();
     }
 
     /** New explosion lights in this game's level: an explosion went off here on the last frame. */
@@ -299,7 +350,9 @@ final class Flight extends Feature {
             Entity made = it.next();
             if (!made.isActive || Ids.listOf(level, made) < 0) {
                 boolean showing = false;
-                for (IntMap.Entry<Copy> entry : shown.entries()) showing |= entry.value.entity == made;
+                for (IntMap<Copy> theirs : shown.values()) {
+                    for (IntMap.Entry<Copy> entry : theirs.entries()) showing |= entry.value.entity == made;
+                }
                 if (!showing) it.remove();
             }
         }
@@ -322,29 +375,41 @@ final class Flight extends Feature {
 
     // Messages
 
+    /**
+     * From any other player: on the host, a joiner's; on a joiner, the host's, or another joiner's passed on by
+     * the host (from is then that joiner). Each player's numbers are their own.
+     */
     @Override
-    boolean received(byte type, ByteBuffer body, Game game) {
+    boolean received(byte type, ByteBuffer body, Game game, Peer from) {
         if (type < Link.FLY_SPAWN || type > Link.FLY_BOOM) return false;
         try {
             int theirs = body.getInt();
             if (level == null || game.level != level || !main.mirror.ready() || theirs != main.mirror.epoch()) return true;
-            if (type == Link.FLY_SPAWN) spawned(body);
-            else if (type == Link.FLY_STATE) state(body);
-            else if (type == Link.FLY_GONE) gone(body);
-            else boom(body);
+            if (type == Link.FLY_SPAWN) spawned(body, from);
+            else if (type == Link.FLY_STATE) state(body, from);
+            else if (type == Link.FLY_GONE) gone(body, from);
+            else boom(body, from);
         } catch (RuntimeException bad) {
-            Main.log("flight: a message of type " + type + " could not be read: " + bad);
+            Main.log("flight: a message of type " + type + " from " + from + " could not be read: " + bad);
         }
         return true;
     }
 
-    private void spawned(ByteBuffer body) {
+    /** The copies of this player's things in flight (made when wanted). */
+    private IntMap<Copy> of(Peer from) {
+        IntMap<Copy> theirs = shown.get(from);
+        if (theirs == null) shown.put(from, theirs = new IntMap<Copy>());
+        return theirs;
+    }
+
+    private void spawned(ByteBuffer body, Peer from) {
         int number = body.getInt();
         byte[] whole = new byte[body.remaining()];
         body.get(whole);
         Entity entity = EntityBytes.read(whole);
         if (entity == null) return;
-        Copy old = shown.remove(number);
+        IntMap<Copy> theirs = of(from);
+        Copy old = theirs.remove(number);
         if (old != null) take(old.entity);
         // Only to be seen: never saved or sent, never run, nothing collides with it, nobody picks it up.
         entity.persists = false;
@@ -353,22 +418,24 @@ final class Flight extends Feature {
         if (entity instanceof Item) ((Item) entity).isPickup = false;
         copies.add(entity);
         EntityBytes.place(level, entity, 1);
-        shown.put(number, new Copy(entity));
+        theirs.put(number, new Copy(entity, from));
         shownCount++;
         if (Dev.on()) {
-            Main.log("flight: showing " + describe(entity) + " " + number + " from the other game at " + Mirror.round(entity.x) + ", "
+            Main.log("flight: showing " + describe(entity) + " " + number + " from " + from + "'s game at " + Mirror.round(entity.x) + ", "
                     + Mirror.round(entity.y));
         }
     }
 
-    private void state(ByteBuffer body) {
+    private void state(ByteBuffer body, Peer from) {
         int count = body.getInt();
-        if (body.remaining() < count * ENTRY) return;
+        if (count < 0 || body.remaining() < count * ENTRY) return;
+        IntMap<Copy> theirs = shown.get(from);
+        if (theirs == null) return;
         for (int i = 0; i < count; i++) {
             int number = body.getInt();
             float x = body.getFloat(), y = body.getFloat(), z = body.getFloat();
             float xa = body.getFloat(), ya = body.getFloat(), za = body.getFloat();
-            Copy copy = shown.get(number);
+            Copy copy = theirs.get(number);
             if (copy == null) continue;
             copy.worst = Math.max(copy.worst, (float) Math.hypot(copy.entity.x - x, copy.entity.y - y));
             copy.x = x;
@@ -382,27 +449,29 @@ final class Flight extends Feature {
         }
     }
 
-    private void gone(ByteBuffer body) {
+    private void gone(ByteBuffer body, Peer from) {
         int number = body.getInt();
         float x = body.getFloat(), y = body.getFloat(), z = body.getFloat();
         byte how = body.get();
-        Copy copy = shown.remove(number);
+        IntMap<Copy> theirs = shown.get(from);
+        Copy copy = theirs == null ? null : theirs.remove(number);
         if (copy == null) return;
         Entity entity = copy.entity;
         entity.x = x;
         entity.y = y;
         entity.z = z;
         if (how == HIT) end(entity);
+        // Come to rest: only its own game makes it a drop (and the host shows that to everyone); here the copy just goes.
         take(entity);
         endedCount++;
         if (Dev.on()) {
-            Main.log("flight: " + copy.name + " " + number + " " + (how == HIT ? "ended" : "came to rest") + " in the other game at "
+            Main.log("flight: " + copy.name + " " + number + " " + (how == HIT ? "ended" : "came to rest") + " in " + from + "'s game at "
                     + Mirror.round(x) + ", " + Mirror.round(y) + "; shown " + Mirror.round(copy.age) + " s, " + copy.updates
                     + " updates, worst " + Mirror.round(copy.worst) + " tiles behind");
         }
     }
 
-    private void boom(ByteBuffer body) {
+    private void boom(ByteBuffer body, Peer from) {
         final float x = body.getFloat(), y = body.getFloat(), z = body.getFloat();
         final float r = body.getFloat(), g = body.getFloat(), b = body.getFloat();
         harmlessly(x, y, new Runnable() {
@@ -419,7 +488,7 @@ final class Flight extends Feature {
             }
         });
         boomsShown++;
-        if (Dev.on()) Main.log("flight: an explosion in the other game at " + Mirror.round(x) + ", " + Mirror.round(y) + "; shown here");
+        if (Dev.on()) Main.log("flight: an explosion in " + from + "'s game at " + Mirror.round(x) + ", " + Mirror.round(y) + "; shown here");
     }
 
     /** A copy's ending, the game's own way, with nobody to hurt. */
@@ -519,6 +588,10 @@ final class Flight extends Feature {
     // Showing, every frame
 
     private void show(Game game, float delta) {
+        for (IntMap<Copy> theirs : shown.values()) show(game, delta, theirs);
+    }
+
+    private void show(Game game, float delta, IntMap<Copy> shown) {
         if (shown.size == 0) return;
         float ticks = Math.min(delta, 0.083f) * 60f * game.GetGameTimeScale();
         IntArray stale = null;
@@ -558,7 +631,7 @@ final class Flight extends Feature {
         for (int i = 0; i < stale.size; i++) {
             Copy copy = shown.remove(stale.get(i));
             take(copy.entity);
-            Main.log("flight: took away " + copy.name + " " + stale.get(i) + ", which the other game stopped saying anything about");
+            Main.log("flight: took away " + copy.name + " " + stale.get(i) + ", which " + copy.from + "'s game stopped saying anything about");
         }
     }
 
@@ -568,7 +641,9 @@ final class Flight extends Feature {
     }
 
     private void dropCopies() {
-        for (IntMap.Entry<Copy> entry : shown.entries()) take(entry.value.entity);
+        for (IntMap<Copy> theirs : shown.values()) {
+            for (IntMap.Entry<Copy> entry : theirs.entries()) take(entry.value.entity);
+        }
         shown.clear();
         // What copies' endings left (particles, lights) belongs to the old level, which is gone with them.
         copies.clear();
@@ -579,7 +654,7 @@ final class Flight extends Feature {
     private String totals() {
         return "this game sent " + spawnsSent + " thing(s) in flight, " + gonesSent + " ending(s), " + boomsSent + " explosion(s)"
                 + (landedAsDrops > 0 ? ", " + landedAsDrops + " landed and went to the host as drops" : "") + "; showed " + shownCount
-                + " from the other game, " + endedCount + " ended, " + boomsShown + " explosion(s)";
+                + " from the other games, " + endedCount + " ended, " + boomsShown + " explosion(s)";
     }
 
     private String whose(Entity entity) {

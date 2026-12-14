@@ -27,12 +27,13 @@ import java.util.concurrent.ConcurrentLinkedQueue;
  * interfaces. Without Steam the mod works as before, by socket.
  *
  * Hosting: while a co-op run is hosted, it has a lobby: public (a search finds it), with room for more members
- * than the party (LOBBY_ROOM), so that someone who enters it and never plays cannot keep a friend out: who plays
- * is the mod's to say (Session), not the lobby's. Its data says it is this mod's ("mod" = "delvermp"), the
- * protocol, the host's Steam name and SteamID, and whether the party is full ("full", from 0.3.5; for an older
- * host the member count says it). It is marked not
- * joinable while the party is full, and left when the session ends (Main.leave), which the host's game leaving
- * the run and the game closing both come to.
+ * than the party (LOBBY_ROOM, twice Session.MAX_PLAYERS and at least eight), so that someone who enters it and
+ * never plays cannot keep a friend out: who plays is the mod's to say (Session), not the lobby's. Its data says
+ * it is this mod's ("mod" = "delvermp"), the protocol, the host's Steam name and SteamID, and whether the party
+ * is full ("full", from 0.3.5; for an older host the member count says it). It is marked full and not joinable
+ * while the party (the waiting room's, or the run's) is at its size, joinable again as soon as someone leaves,
+ * and left when the session ends (Main.leave), which the host's game leaving the run and the game closing both
+ * come to.
  *
  * Joining: F10 with no address named searches worldwide for this mod's lobbies, keeps those whose host (by the
  * lobby's data) is this player's Steam friend, and joins one; once in, the lobby's real owner must be that friend,
@@ -44,9 +45,11 @@ import java.util.concurrent.ConcurrentLinkedQueue;
  * lobbies, the host named by the lobby's data. Joining one whose host is not a friend is allowed only from that
  * list and only while the lobby says it is open; an invite comes from a friend anyway.
  *
- * Who may connect: a host accepts a P2P session only from a member of its lobby who is its Steam friend, or,
- * when its lobby is public, any member of it; a joiner talks only to its lobby's owner. Packets from anyone else
- * are read and dropped (Packets).
+ * Who may connect: a host accepts a P2P session from each member of its lobby who is its Steam friend, or, when
+ * its lobby is public, any member of it, while the party has room for them (Session.hasRoomFor: a player already
+ * in the room or the run always has); a joiner talks only to its lobby's owner. Packets from anyone else are read
+ * and dropped (Packets). Several joiners each have their own session with the host; they never talk to each
+ * other.
  *
  * A test game never writes this player's Steam name into a lobby: it writes "Ava" (or hostname=NAME), as the
  * Workshop pictures do.
@@ -55,7 +58,7 @@ final class Steam {
     private static final String MOD_KEY = "mod", MOD = "delvermp", PROTOCOL_KEY = "protocol", HOST_KEY = "host", OWNER_KEY = "owner",
             SINCE_KEY = "since", FULL_KEY = "full", OPEN_KEY = "open", STAGE_KEY = "stage";
     /** Members a hosted lobby has room for: more than the party, so a stranger sitting in it keeps no one out. */
-    private static final int LOBBY_ROOM = 8;
+    private static final int LOBBY_ROOM = Math.max(8, 2 * Session.MAX_PLAYERS);
     /** A member who left the lobby counts as gone this long after, so their last packets are read first. */
     private static final long LEFT_GRACE = 3000;
     private static final long SEARCH_TIMEOUT = 20000, ENTER_TIMEOUT = 20000, REQUEST_PATIENCE = 15000, CREATE_TIMEOUT = 20000;
@@ -284,13 +287,14 @@ final class Steam {
 
     /**
      * Whether this SteamID may have a P2P connection with this game: for a host, a member of its lobby who is its
-     * Steam friend; for a joiner, the owner of the lobby it is in. Nobody else.
+     * Steam friend (or any member, when the lobby is public), while the party has room for them; for a joiner,
+     * the owner of the lobby it is in. Nobody else.
      */
     boolean mayConnect(long steamId, boolean opening) {
         if (steamId == 0L) return false;
         if (joinState == JoinState.IN && steamId == joinedOwner) return true;
         if (opening && hostState == HostState.READY && main.packetsAccepting()) {
-            return inLobby(hosted, steamId) && (isFriend(steamId) || openLobby);
+            return inLobby(hosted, steamId) && (isFriend(steamId) || openLobby) && main.session.hasRoomFor(identityOf(steamId));
         }
         return false;
     }
@@ -431,7 +435,10 @@ final class Steam {
         return sent;
     }
 
-    /** The party is full (a joiner is in) or not: the lobby is joinable only when it is not. */
+    /**
+     * The party is at its size (the waiting room's or the run's: as many players as the host chose, Session.partySize) or not: the lobby is marked
+     * full and not joinable while it is, and joinable again once someone has left.
+     */
     void partyFull(boolean full) {
         if (partyFull == full) return;
         partyFull = full;
@@ -463,9 +470,12 @@ final class Steam {
             return;
         }
         if (hostState == HostState.READY && (isFriend(steamId) || openLobby)) {
-            // Perhaps not in the lobby yet: Steam may tell of the session before the lobby tells of the member.
+            // Perhaps not in the lobby yet: Steam may tell of the session before the lobby tells of the member. Or
+            // the party is full for now: someone may leave in the meantime.
             requests.put(steamId, PacketLink.now());
-            Main.log("a P2P session was asked for by " + nameOf(steamId) + " (" + steamId + "), a friend not yet in the lobby; waiting");
+            boolean room = main.session.hasRoomFor(identityOf(steamId));
+            Main.log("a P2P session was asked for by " + nameOf(steamId) + " (" + steamId + "), " + (room ? "not yet in the lobby" : "but the party is full")
+                    + "; waiting");
             return;
         }
         Main.log("ignored a P2P session asked for by " + steamId + (hostState != HostState.READY ? " (this game is not hosting a lobby)"
@@ -480,7 +490,7 @@ final class Steam {
                 accept(request.getKey());
             } else if (now - request.getValue() > REQUEST_PATIENCE) {
                 it.remove();
-                Main.log("gave up on the P2P session asked for by " + request.getKey() + ": never in the lobby");
+                Main.log("gave up on the P2P session asked for by " + request.getKey() + ": never in the lobby with room in the party");
             }
         }
     }
@@ -756,7 +766,7 @@ final class Steam {
         boolean gone = change != SteamMatchmaking.ChatMemberStateChange.Entered;
         if (hosted != null && hosted.equals(lobby)) {
             Main.log("Steam lobby: " + nameOf(who) + " (" + who + ") " + change + (gone ? "" : isFriend(who) ? ", a friend" : ", NOT a friend: will not be let in"));
-            if (gone && carrier != null) carrier.lostLater(SteamCarrier.peer(who), "The other player left the Steam lobby", LEFT_GRACE);
+            if (gone && carrier != null) carrier.lostLater(SteamCarrier.peer(who), "They left the Steam lobby", LEFT_GRACE);
         } else if (joined != null && joined.equals(lobby)) {
             Main.log("Steam lobby: " + nameOf(who) + " (" + who + ") " + change);
             if (gone && who == joinedOwner && carrier != null) carrier.lostLater(SteamCarrier.peer(who), "The host left the Steam lobby", LEFT_GRACE);
@@ -859,7 +869,7 @@ final class Steam {
                 public void run() {
                     long who = idOf(steamIDRemote);
                     Main.log("Steam: the P2P session with " + nameOf(who) + " (" + who + ") failed: " + sessionError);
-                    if (carrier != null) carrier.lost(SteamCarrier.peer(who), "Steam lost the connection to the other game (" + sessionError + ")");
+                    if (carrier != null) carrier.lost(SteamCarrier.peer(who), "Steam lost the connection (" + sessionError + ")");
                 }
             });
         }

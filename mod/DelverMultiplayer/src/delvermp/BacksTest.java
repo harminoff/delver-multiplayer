@@ -30,7 +30,8 @@ import java.util.Map;
  *                shipped backs' backs.txt (ShippedBacks), to check that list against the game's art
  *   look         keep this player turned to the nearest monster, living or dying
  *   watch        keep this player turned to the other player (to see their front and back; with snap, pictures
- *                are taken while the other player is shown, monster or not)
+ *                are taken while the other player is shown, monster or not). With several, "the other player"
+ *                here and below is the first other player (the lowest slot) shown in this level
  *   shift=T:D    T seconds after this game first had both players in a dungeon level, stand D tiles further
  *                from the other player (towards them if D is negative), along the line between them or up
  *                to 60 degrees off it, as far as the floor goes (put, not walked)
@@ -89,14 +90,15 @@ final class BacksTest {
         Monster nearest = nearest(game.level, me, false);
         Monster watched = look ? nearest(game.level, me, true) : null;
         if (watched != null) me.rot = (float) Math.atan2(watched.x - me.x, watched.y - me.y);
-        if (watch && together && main.standIn() != null) me.rot = (float) Math.atan2(main.otherX() - me.x, main.otherY() - me.y);
+        Peer other = shown();
+        if (watch && together && other != null) me.rot = (float) Math.atan2(other.x() - me.x, other.y() - me.y);
 
         if (clock < 0f && together && inDungeon(game.level)) clock = 0f;
         if (clock >= 0f) clock += delta;
-        if (!shifted && shiftAt >= 0f && clock >= shiftAt && together) {
+        if (!shifted && shiftAt >= 0f && clock >= shiftAt && together && other != null) {
             shifted = true;
             float sign = Math.signum(shiftBy);
-            double way = Math.atan2(sign * (me.y - main.otherY()), sign * (me.x - main.otherX()));
+            double way = Math.atan2(sign * (me.y - other.y()), sign * (me.x - other.x()));
             if (Dev.value("shiftturn") != null) way += Math.toRadians(Float.parseFloat(Dev.value("shiftturn")));
             // As far as the floor goes, up to D tiles: straight on, or if a wall comes first, up to 60 degrees
             // to either side, wherever gets furthest.
@@ -146,7 +148,7 @@ final class BacksTest {
             }
         }
 
-        if (snapFolder != null && (nearest != null || (watch && main.standIn() != null)) && snaps < 60) {
+        if (snapFolder != null && (nearest != null || (watch && other != null)) && snaps < 60) {
             long now = System.currentTimeMillis() / 3000L;
             if (lastSnap != 0 && now != lastSnap) snap(now * 3L);
             lastSnap = now;
@@ -184,13 +186,22 @@ final class BacksTest {
                     .append(", the camera ").append(Math.round(Math.abs(Backs.wrap(backs.facing(monster) - Backs.degrees(me.y - monster.y, me.x - monster.x)))))
                     .append(" round, shows its ").append(backs.showsBack(monster) ? "BACK" : "front").append(", frame ").append(monster.tex);
             if (main.hosting()) {
-                line.append(", goes for ").append(together && main.monsters.tookTurnHere(monster) ? "the other player" : "this player")
+                Peer target = together ? main.monsters.targetOf(monster) : null;
+                line.append(", goes for ").append(target == null ? "this player" : target == main.firstPeer() ? "the other player" : target.toString())
                         .append(monster.alerted ? "" : " (not alerted)").append(monster.fleeing ? " (fleeing)" : "");
             }
         }
         if (listed == 0) line.append("; no monsters near");
         line.append("; ").append(backs.changes).append(" changes of view so far");
         Main.log(line.toString());
+    }
+
+    /** "The other player" of the options above: the first other player (the lowest slot) shown in this level, or null. */
+    private Peer shown() {
+        for (Peer peer : main.peers()) {
+            if (peer.standIn() != null) return peer;
+        }
+        return null;
     }
 
     /** The nearest living monster within 12 tiles (or dying, too, if asked). */

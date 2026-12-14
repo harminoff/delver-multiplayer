@@ -22,10 +22,12 @@ final class Settings {
 
     /** Which figure stands for this player in the other game (Figure): one of Figure.NAMES. */
     static final String FIGURE = "figure";
-    /** Whether the other player's name is shown over them: "on" (the default) or "off". */
+    /** Whether the other players' names are shown over them: "on" (the default) or "off". */
     static final String NAME_TAGS = "nametags";
     /** Whether the host's lobby is public (anyone on Steam may find it and join), or for friends only. */
     static final String PUBLIC = "public";
+    /** How many players the host's co-op run takes, the host among them (Session.partySize reads it). */
+    static final String PLAYERS = "players";
 
     private static Map<String, String> values;
 
@@ -59,6 +61,17 @@ final class Settings {
 
     static void set(String key, boolean on) {
         set(key, on ? "on" : "off");
+    }
+
+    /** A whole number kept for the key, held between low and high; the fallback when there is none or it is not a number. */
+    static int number(String key, int fallback, int low, int high) {
+        String value = get(key, "").trim();
+        if (value.isEmpty()) return fallback;
+        try {
+            return Math.max(low, Math.min(high, Integer.parseInt(value)));
+        } catch (NumberFormatException notANumber) {
+            return fallback;
+        }
     }
 
     /** Writes every setting to the file. */

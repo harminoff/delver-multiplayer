@@ -39,7 +39,7 @@ import java.util.concurrent.ThreadFactory;
  *
  * Which way a monster faces is worked out here: the game's own Monster.rotation does not keep it (it snaps
  * whenever the monster stands still, and freezes while it attacks). An alerted, hostile monster that is not
- * fleeing faces the player it goes for (on the host, the other player when its turn ran against them);
+ * fleeing faces the player it goes for (on the host, the player its last turn ran against);
  * otherwise, while it walks, it faces the spot it walks to (the game's own aim, which a push from a crowd
  * does not change), and once it stands it keeps facing that way; one that has not moved since this game first
  * saw it faces the way the game's rotation had it then. Its turn is eased (TURN_RATE). The host sends the result with each
@@ -89,9 +89,9 @@ final class Backs {
     /** The drawables now showing a back sheet, so that they can be given the game's own back. */
     private final IdentityHashMap<DrawableSprite, Sheet> switched = new IdentityHashMap<DrawableSprite, Sheet>();
     private float pruneClock;
-    /** The other player's stand-in (Main's), and which of its views this game shows. */
-    private Entity partner;
-    private Face partnerFace = new Face();
+    /** Each other player's stand-in (Peer.standIn, Main's) as last seen here, and which of its views this game shows. */
+    private final IdentityHashMap<Peer, Entity> standIns = new IdentityHashMap<Peer, Entity>();
+    private final IdentityHashMap<Peer, Face> playerFaces = new IdentityHashMap<Peer, Face>();
 
     private final BacksTest test;
     /** In a test, every change of view is logged. */
@@ -464,7 +464,7 @@ final class Backs {
                 switched.remove(drawable);
             }
         }
-        viewPartner(cameraX, cameraY, delta);
+        viewPlayers(cameraX, cameraY, delta);
         pruneClock += delta;
         if (pruneClock > 2f) {
             pruneClock = 0f;
@@ -476,39 +476,49 @@ final class Backs {
     }
 
     /**
-     * The other player, drawn as one of the game's monsters (Figure): from behind while they look away from
-     * this game's camera. Which way they look is what their own game sends with their position; front or
-     * back is settled as for a monster. Knocked down, they lie as the game draws it.
+     * Every other player, drawn as one of the game's monsters (Figure): from behind while they look away from
+     * this game's camera. Which way each looks is what their own game sends with their position; front or back
+     * is settled as for a monster, each player on their own. Knocked down, they lie as the game draws it.
      */
-    private void viewPartner(float cameraX, float cameraY, float delta) {
-        Entity standIn = main.standIn();
+    private void viewPlayers(float cameraX, float cameraY, float delta) {
+        java.util.List<Peer> peers = main.peers();
+        // Players who have left (a new Peer comes for anyone who joins again) are forgotten.
+        standIns.keySet().retainAll(peers);
+        playerFaces.keySet().retainAll(peers);
+        for (Peer peer : peers) viewPlayer(peer, cameraX, cameraY, delta);
+    }
+
+    private void viewPlayer(Peer peer, float cameraX, float cameraY, float delta) {
+        Entity standIn = peer.standIn();
         if (standIn == null || !(standIn.drawable instanceof DrawableSprite)) {
-            partner = null;
+            standIns.remove(peer);
+            playerFaces.remove(peer);
             return;
         }
         DrawableSprite drawable = (DrawableSprite) standIn.drawable;
         Sheet sheet = sheetShowing(drawable);
         if (sheet == null) return;
-        if (standIn != partner) {
-            partner = standIn;
-            partnerFace = new Face();
+        Face face = playerFaces.get(peer);
+        if (standIn != standIns.get(peer) || face == null) {
+            standIns.put(peer, standIn);
+            playerFaces.put(peer, face = new Face());
         }
-        Face face = partnerFace;
         boolean back = false;
-        if (main.otherDown()) {
+        if (main.downed.knocked(peer)) {
             face.back = false;
             face.checked = false;
         } else {
             // A player's rot is atan2(x, y) of the way they look.
-            double rot = main.otherRot();
+            double rot = peer.rot();
             face.angle = degrees((float) Math.cos(rot), (float) Math.sin(rot));
             float away = Math.abs(wrap(face.angle - degrees(cameraY - standIn.y, cameraX - standIn.x)));
             int settled = settle(face, away, delta);
             back = face.back;
             if (logChanges && settled != SAME) {
-                Main.log("backs: the other player at " + round(standIn.x) + ", " + round(standIn.y) + (settled == FIRST ? " first seen from the " : " now seen from the ")
-                        + (back ? "back" : "front") + " (looking " + Math.round(face.angle) + ", the camera " + Math.round(away) + " degrees round from that; frame "
-                        + standIn.tex + (settled == FIRST ? "" : ", change " + face.changes) + ")");
+                Main.log("backs: " + (peer == main.firstPeer() ? "the other player" : peer.toString()) + " at " + round(standIn.x) + ", " + round(standIn.y)
+                        + (settled == FIRST ? " first seen from the " : " now seen from the ") + (back ? "back" : "front") + " (looking " + Math.round(face.angle)
+                        + ", the camera " + Math.round(away) + " degrees round from that; frame " + standIn.tex + (settled == FIRST ? "" : ", change " + face.changes)
+                        + (peer == main.firstPeer() ? "; " + peer : "") + ")");
             }
         }
         TextureAtlas wanted = back && sheet.back != null ? sheet.back : sheet.front;
@@ -517,9 +527,13 @@ final class Backs {
         else switched.remove(drawable);
     }
 
-    /** Whether this game shows the other player's back now. */
-    boolean showsPartnerBack() {
-        return partner != null && partnerFace.back && partner.drawable instanceof DrawableSprite && switched.containsKey(partner.drawable);
+    /** Whether this game shows this player's back now (they look away from this game's camera). */
+    boolean showsBack(Peer peer) {
+        if (peer == null) return false;
+        Entity standIn = standIns.get(peer);
+        Face face = playerFaces.get(peer);
+        return standIn != null && face != null && face.back && standIn == peer.standIn() && standIn.drawable instanceof DrawableSprite
+                && switched.containsKey(standIn.drawable);
     }
 
     /** The sheet whose front or back the drawable shows now; null if it shows another atlas. */
@@ -560,9 +574,10 @@ final class Backs {
         } else if (monster.hostile && monster.alerted && !monster.fleeing) {
             // Facing whoever it goes for.
             float tx, ty;
-            if (hosting && together && main.monsters.tookTurnHere(monster)) {
-                tx = main.otherX();
-                ty = main.otherY();
+            Peer target = hosting && together ? main.monsters.targetOf(monster) : null;
+            if (target != null && target.here()) {
+                tx = target.x();
+                ty = target.y();
             } else {
                 tx = game.player.x;
                 ty = game.player.y;
@@ -640,7 +655,8 @@ final class Backs {
         switched.clear();
         faces.clear();
         facesLevel = null;
-        partner = null;
+        standIns.clear();
+        playerFaces.clear();
     }
 
     // Helpers
