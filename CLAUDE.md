@@ -261,11 +261,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/upload-workshop.ps1 -C
   (a player's position goes to every other twenty times a second) and the room page's rows.
 - **Classes** (the game has unused Rogue, Archer and Wizard definitions) as a step after figure choice.
 - **Removing the F-keys** now that the menu exists. The tests still press them.
-- Old agent worktrees under `.claude\worktrees\` (the six `agent-*` ones from the 0.4.0 work each hold a
-  test copy of the game; local `master` is checked out in `kind-jennings-5089f7`, so it is brought level
-  there with `git merge --ff-only origin/master`), their branches, the pushed branch
-  `claude/sad-wu-b8bea3`, the local `claude-md` branch, and image tooling outside
-  the repository can be cleaned up when the owner says so.
+- Local `master` is checked out in the worktree `kind-jennings-5089f7`, so it is brought level there with
+  `git merge --ff-only`. The 18 `agent-*` worktrees and their branches were removed on 2026-12-14 (all
+  merged into `master`). Still there, to clean up when the owner says so: the worktree and pushed branch
+  `claude/sad-wu-b8bea3`, the local `claude-md` branch, old local branches already merged, and image
+  tooling outside the repository.
 
 ## Things that cost time once
 
