@@ -22,6 +22,14 @@ Up to eight players in a run, as many as the host chooses (four until it chooses
   status effects reach the right player's game, and so does a teleport trap.
 - Every joiner sees and fights the host's monsters. A kill and its experience go to the player who hurt the
   monster last.
+- Monsters are tougher the more of you there are: their health is multiplied by 1 + 0.5 for each player
+  beyond the first (x1.5 for two, x2.5 for four, x4.5 for eight), counting everyone in the run when the
+  monster first appears. They hit as hard as before and there are as many as before; bosses too. A monster
+  keeps its toughness when someone joins or leaves. It is worth its experience times the same number to
+  whoever kills it. The numbers are a first guess, to be tuned after play. Single player is unchanged. A
+  co-op run saved before this gives its monsters their toughness once, when each level is next loaded.
+- For testers: `toughlog` logs each monster as the host makes it tougher, and every monster of each level it
+  enters with whether it had its toughness before (a level come back to, a save loaded again).
 - Doors, buttons, pressure plates, spikes and breakables work for every player, and the level's sounds and
   lights reach every joiner.
 - Loot is first come among all players, decided by the host. Gold is split evenly among the players in the
@@ -45,7 +53,10 @@ Tested with two, three and four games on one PC, by address; the party size with
 control in the host's and a guest's room, sizes two and three refusing the next player in the room and in the
 run, six and eight games through the room into the camp (each seeing every other, at 60 frames a second).
 Nothing over Steam was run with more than one joiner: the lobby's "full" mark, who the host lets connect and
-invites with several players are changed by reading the code only.
+invites with several players are changed by reading the code only. Tougher monsters were tested with one,
+two and four games on one PC: x1, x1.5 and x2.5; a host's kill and a joiner's kill each paid the larger
+experience once; a level come back to, the run continued after closing, and a run saved by the build before,
+each with no monster made tougher twice; the stairs, revive, fight and loot tests again. Not played by people.
 
 ## 0.3.5 (2026-12-13)
 

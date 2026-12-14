@@ -120,6 +120,16 @@ host chooses, from two to eight (four until it chooses): one host and up to seve
 - In the code: the ceiling is one constant, `Session.MAX_PLAYERS` (8), and `Session.partySize()` is the one
   answer to how many players a host's room and run take (the setting, or the test option `party=N`). Nothing
   else assumes a number. The wire protocol is 5: a 0.3.x game and a 0.4 game refuse each other.
+- **Tougher monsters.** A monster's health, and the most health it can have, is multiplied by 1 + 0.5 for
+  each player beyond the first: x1.5 with two players, x2.5 with four, x4.5 with eight. Its damage and the
+  number of monsters stay as the game makes them, and bosses get the same as the rest. The host's game gives a
+  monster this once, the first time it sees it, counting everyone in the session at that moment (knocked-down
+  and out players count; the host alone, x1). The monster keeps it: a player joining or leaving later changes
+  nothing for monsters already there, and one that appears later gets the count then. It is worth its
+  experience times the same number, rounded, to whoever kills it; a kill still counts as one. The 0.5 is a
+  first guess, one number in the code (`Toughness.PER_PLAYER`), to be tuned after play. A co-op save made
+  before this gives each level's monsters their toughness once, the first time the level is loaded, for the
+  players in the session then. Nothing changes in a single-player game.
 - The rules for more than two (who a monster goes for, stairs, revive, gold, joining and leaving) are in
   [RULES.md](RULES.md).
 - In the code: `Peer` is one other player as this game knows them, `Main` keeps the list (`main.peers()`),
@@ -195,10 +205,12 @@ host chooses, from two to eight (four until it chooses): one host and up to seve
   it holds a huge list), and can cheat: their own character, and the items they drop into the host's
   level, are theirs to make up.
 - Two players in the released version (0.3.5); in 0.4.0 as many as the host chooses, up to eight, but only
-  up to four have played past the camp (in tests), and nothing is tuned for the number. Windows only (the setup line runs
+  up to four have played past the camp (in tests). Windows only (the setup line runs
   the Java that comes with Delver on Windows), and both players need the mod. Everyone plays the game's one
   character; its unused classes (rogue, archer, wizard) are not offered.
-- Monsters, their numbers and the loot are as in single player: nothing is tuned for two players yet.
+- In 0.4.0 only monsters' health (and so their experience) goes up with the number of players, by a first
+  guess nobody has played with yet (x1.5 for two). Their damage, their numbers and the loot are as in single
+  player. In the released version (0.3.5) nothing is tuned for two players.
 - The run lives on the host's PC. When the host leaves or their game closes, the session ends for both and
   the run is saved there; the joiner cannot go on with it alone, and nobody takes over as host.
 - Public games, as built: a stranger is known only by the name their lobby gives; Remove keeps a player out
@@ -395,6 +407,7 @@ Each feature's own test options are listed at the top of its test class:
 | `MenuTest` | `menu=T:STEP+T:STEP...`: at T seconds do STEP, as a player's clicks would. Steps: `mainmenu`, `open`, `pause`, `close`, `address TEXT`, `name TEXT`, `shot NAME` (a picture in `test\menu`), or the text of a button or tick box (`Host a co-op run`, `Join address`, `Your player`, `Next figure`, `Names over heads`, `Leave`, `Back`; in the waiting room `Start the run`, `Remove`, `Close the room`, `Invite a Steam friend`, `Ready`, `Leave the room`). A host given menu steps is not sent F9 either. `oldhello` (joiner): say only what 0.3.4 says on joining | `tools/run-test.sh host "size=1280:720,menu=4:mainmenu+6:open+8:Host a co-op run,quit=60" 47805` (started by hand: `run-pair.sh` presses the keys; a joiner given `menu=` steps is not sent F10, so `run-pair.sh --steam "steamself,lobby=invisible,quit=66" "steamself,size=1280:720,menu=6:mainmenu+24:open+25:Join a Steam friend+29:shot friends+30:Join friend 1,quit=46"` shows the friends list with the host in it) |
 | `NameTagTest` | `tagtour=T`, `tagshots=DIR`, `figurecycle=S` | `--fresh-coop "tough,dungeon,arena,size=960:540,tagtour=4,tagshots=../tagshots,quit=150" "arena,tough,spin,figurecycle=4,at=1000:40,quit=145"` |
 | `SaveTest` | `census`, `mark=N:T`, `checkmarks`, `wear=T`, `win=T`, `restart=T`, `guardcheck` | `--fresh-coop "tough,dungeon,arena,clear,loot,census,mark=2:20,quit=185" "arena,tough,loot,census,quit=175"`, then `"census,checkmarks,quit=50" "census,quit=42"` |
+| `Toughness`, `Dev` | `toughlog` (host: each monster as it is given its toughness, with its health before and after, the factor and the players; and on each level the host enters, every monster there marked "(before)" if it had its toughness already or "(now)"). Without it the host still logs one line a level: how many monsters had it before and how many got it then | `--fresh-coop "tough,dungeon,arena,clear,spawn=SKELETON,toughlog,quit=80" "arena,tough,arm=Iron sword,fight=6,reach,quit=70"`; a level come back to: `"tough,toughlog,stairs=20:60,upstairs=40,quit=95" "tough,stairs=21:61,upstairs=41,quit=90"` from a run already in a dungeon |
 | `SafeLoadTest`, `Dev` | `gatecheck` (check the gate on a sword, a `java.util.Date`, this player's character and the same with an item said to be a date); `garbage=T:N` (at T, once connected, send N pairs of broken messages: a short monster state and a level of noise) | `--solo --fresh-coop "tough,gatecheck,quit=30" x`; `--fresh-coop "tough,dungeon,arena,garbage=30:3,quit=55" "arena,tough,quit=50"` |
 
 The joiner's log has a "mirror check" line comparing where it draws each monster with where the host has
@@ -431,6 +444,13 @@ play is a new `Feature` on the list in `Main`, with message types from a range o
 | `Flight` | things in flight: each game sends what its own side has flying, the other shows a harmless copy; the joiner's arrows that land become drops |
 | `Downed` | knocked down, crawling, revive, out until the next floor; last on the list, so it sees a fall to zero health before the game does |
 | `Backs` (with `ShippedBacks` and `BackPainter`; not on the list: `Main` calls it every frame of the co-op game, joined or not) | monsters seen from behind: a back sheet for each monster sheet (the shipped one, else painted), which way each monster faces, front or back in each game |
+
+`Toughness` (0.4.0) is not on the list either: `Main` calls it every frame the host plays the co-op run, joined
+or not, before that frame sends the level or a monster to anyone, and `Mirror` asks it about a monster that
+appeared earlier in the same frame before sending it. It is the one answer to how much tougher monsters are
+for the number of players (`Toughness.factor`, from `PER_PLAYER`), gives each monster that once, and works
+out what a monster is worth (`Fight` sends a joiner that, and adds what the game did not give for the host's
+player's kill). A host setting for it would go there.
 
 Shared helpers: `Use` (the player's Use press, seen and taken before the game acts on it), `Ids` (numbers
 both games know a level's entities by), `EntityBytes` (one entity as the game would save it), `SafeLoad`
@@ -889,6 +909,50 @@ not (they live outside it); a monster or frame they did not cover keeps the pain
   - Not tested: a teleport trap set off by a trigger (`TriggeredTrap`); paralysed, poisoned and invisible
     monsters (they go through the same code as burning and slowed); a trigger's message in the joiner's game;
     a real level's lights linked to a button; both players on one teleport trap; a partner on 0.3.4 or before (from reading the code, they ignore the new messages).
+- Monsters' health and experience, found while building `Toughness` (0.4.0):
+  - A monster's health is set when the game makes it: its level adds to its most health (`maxHp`), and
+    `Monster.init` makes its health (`hp`) that most, except when the level is being loaded from a save. A
+    saved level keeps both. So a monster whose two numbers are multiplied keeps them through a level left and
+    come back to, and through the co-op save.
+  - A monster's experience on death is 3 and its level, given to whoever is in the game's player seat. The
+    level also sets its attack and its loot, so the mod leaves the level alone and adds the rest of a tougher
+    monster's worth when it dies (or sends it to the joiner whose kill it was).
+  - The game keeps a creature's experience points in `Actor.exp` and only ever reads or adds to it for its
+    player; the game's data never sets it on a monster. It is saved with the monster in the level and goes
+    with the level and with a monster sent whole. That is where the host's game marks a monster that has had
+    its toughness, with the factor (`0x4D50` in the top half, the factor in hundredths in the bottom half), so
+    no class of the mod is ever saved or sent and no game class changes. A monster without the mark gets its
+    toughness once, when first seen.
+  - Monsters made after the level: the game's own spawns now and then (faster once the orb is taken), spawners
+    (`MonsterSpawner`, which is also how a red slime splits when it dies: into two more, with chances of 45%
+    and 40%), a corpse that rises as undead once the escape has begun, and a monster's own `spawns` when it
+    dies. All go into the level's lists, where the host's game finds them. A monster that appears during a
+    monster's turn the mod runs is given its toughness by `Mirror` before it is sent.
+  - The joiner's copy must have the host's most health as well as its health: the game caps a monster's health
+    at its most whenever it is hurt, so a copy with the old most would have lost more to a hit than the hit
+    did, and the joiner's game would have sent too much. The copies get it with the level and with a monster
+    sent whole, so nothing new goes over the wire.
+  - A host that hosts with F9 and is joined a few seconds later loads its level alone: monsters first seen then
+    get x1. From the waiting room, everyone is in the session when the level loads.
+- Tests of tougher monsters, 2026-12-13, games on one PC by address, no exceptions in any log, the decoy saves
+  unchanged:
+  - The host alone (`--solo`): the 27 monsters of a new Dungeon 1 all given x1, health unchanged.
+  - Two players: every monster of a new Dungeon 1 x1.5 (a thief 7 to 11, a mage 1 to 2), and a skeleton put
+    there by the test 12 to 18. The joiner killed it with a sword: 18 to 12 to 5 to 0 on the host and the same
+    in the joiner's copy; the joiner's experience 0 to 6 (the game's 4 times 1.5), the host's stayed 0. The
+    host killed another: the game gave 4, the mod added 2, 0 to 6; the joiner's stayed 0.
+  - Four players (`run-party.sh`): the 40 monsters of a new Dungeon 1 all x2.5 (a thief 4 to 10).
+  - The run continued after closing both games: Dungeon 1's 31 monsters all "before", at the same health (a
+    thief made 11 of 11 from 7 still 11 of 11), none given it again; down to a new Dungeon 2 (16 given x1.5), up to
+    Dungeon 1 (31 before, 0 now) and down again (16 before, 0 now).
+  - A co-op save made by the build before this, continued from the waiting room with a joiner: its 27 monsters
+    given x1.5 once on loading; continued again, all 27 "before", none again.
+  - The stairs, down and revive test, the fight test and the loot test (90 of 90 and 100 of 100 items, gold 48
+    and 48) passed again.
+  - Not tested: a joiner's kill with three or more players; a game's own spawn, a spawner, a slime splitting
+    or a corpse rising (the mod's own spawn goes through the same level list); the host alone finishing a
+    tougher monster after everyone left (the extra experience is then added by `Toughness`, from reading the
+    code); a boss; anything over Steam; play by people.
 - Not tested: picking up by mouse click; drops other than the Drop key; spikes and falling floors against
   the joiner; the party going through a warp together; a real keyboard on the co-op keys; a window closed
   by its close button; two PCs with real network delay; how a downed

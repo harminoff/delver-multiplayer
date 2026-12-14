@@ -34,8 +34,8 @@ Read the README section you need before changing that part; do not re-research w
   connection breaks. Say so plainly whenever it matters; do not claim Steam joining works end to end.
 - Current limits, in full: "What it does not do yet" in the README. The main ones: up to eight players
   (two in the released version); co-op only, no other way of playing yet; players cannot hurt each other;
-  the whole party is always in one level; Windows only; no classes; monsters and loot not tuned for the
-  number of players; the run lives on the host's PC and ends for all when the host leaves; an item can exist twice after a host crash; a partner can still crash
+  the whole party is always in one level; Windows only; no classes; only monsters' health (and their
+  experience) is tuned for the number of players, by a first guess (0.4.0; nothing in 0.3.5); the run lives on the host's PC and ends for all when the host leaves; an item can exist twice after a host crash; a partner can still crash
   your game (memory) or cheat with their own character and drops; public games have no block list or chat,
   and the list shows six runs with no paging.
 
@@ -43,7 +43,9 @@ Read the README section you need before changing that part; do not re-research w
 
 1. The two-PC Steam test (needs a friend or a second account; the owner's call).
 2. Duplicated items after a host crash.
-3. Difficulty for the number of players.
+3. Difficulty for the number of players: built for 0.4.0 (2026-12-13), not released. Monsters' health x(1 + 0.5 per extra player), given once by the host's game and kept, experience
+   by the same factor, damage and numbers unchanged (`Toughness`; RULES.md "Difficulty"). Tested with one, two
+   and four games on one PC; the 0.5 still needs tuning by play.
 4. Downed rough edges (a down player's screen shows 1 health, no pause menu while down, an out player still
    hears from where they fell and holds a plate down).
 5. Partner visuals (the partner is a monster figure, whatever they carry).
@@ -128,7 +130,9 @@ It runs on the game's bundled Java 8, so the mod is compiled with `--release 8`.
   the three single-player slots.
 - Everything else is a `Feature`, on the list in `Main`: `Menus` (first), `Monsters`, `Mirror` (with
   `Fight` and `Ailments`), `Flight`, `Loot`, `Fixtures`, `Echoes`, `PartyStairs`, `Downed`, `Backs`, and in
-  `Main` each other player's `Figure` and `NameTag` (kept in their `Peer`). A new piece of shared play is a new `Feature` on that
+  `Main` each other player's `Figure` and `NameTag` (kept in their `Peer`). `Toughness` (0.4.0, not a
+  `Feature`: `Main` calls it every frame the host plays the run, joined or not) makes monsters tougher for the
+  number of players and marks each in its unused `Actor.exp` so it is done once. A new piece of shared play is a new `Feature` on that
   list with message types from a range of its own (`Link`).
 - `Steam` holds the lobby (room for twice the ceiling, sixteen, marked full by its data at the host's party size; `open` and `stage` for public games),
   the friends and public lists, invites and who is let in: a friend in the lobby, or any member when the
@@ -274,3 +278,12 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/upload-workshop.ps1 -C
 - A new player can join only at the camp. A party test that goes below it with `--fresh-coop` loses its
   later joiners ("gone below the camp"): first run a short party at the camp to make them members, keep a
   copy of `test\game\save\2*`, and start each test from that copy.
+- `spawn=SKELETON` (HazardTest) puts nothing, and says nothing, when no tile two or three from the joiner is
+  flat, free, nearer them than anyone else and in sight of them: it depends on where `arena` stood everyone in
+  that level. Twice in a row on one saved Dungeon 1. Start again with `--fresh-coop` (a new level) and check
+  for "test: put" before reading anything else; `monster` (Dev) failed the same way there.
+- The "???" level a new run passes through has no stairs down: CoopTest's `stairs=` there only logs "no stairs
+  down in ???". Use Dev's `descend=N` (a level change after N seconds of play) or `dungeon` to get below it.
+- A host started by `run-pair.sh` or `run-party.sh` presses F9 and loads its level before anyone joins, so
+  monsters it sees first then get x1 (`Toughness`); a test of the toughness factor needs a level the host
+  enters after everyone is in (a descent, the stairs) or the waiting room's Start.

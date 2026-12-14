@@ -28,7 +28,7 @@ The first thing to play is **co-op with two, three and four players**, tested wi
 | Friendly fire | Off, as now. |
 | Joining | Several players can join, one after another or at once, at the camp before the first descent; a player already in the run can come back at any time. Full at `MAX_PLAYERS`. |
 | Leaving | One player leaving changes nothing for the rest. The host leaving still ends the session for all. |
-| Difficulty | Unchanged: nothing is tuned for the number of players yet. |
+| Difficulty | Unchanged: nothing is tuned for the number of players yet. (Since built on top of this plan: monsters' health and experience go up with the number of players; see RULES.md.) |
 
 ## How it is built
 
