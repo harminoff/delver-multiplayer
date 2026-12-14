@@ -294,8 +294,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/upload-workshop.ps1 -C
 - Local `master` is checked out in the worktree `kind-jennings-5089f7`, so it is brought level there with
   `git merge --ff-only`. The 18 `agent-*` worktrees and their branches were removed on 2026-12-14 (all
   merged into `master`), and so were the merged local branches `coop-lobby`, `joiner-effects`, `menus-run`,
-  `party-exit`, `safe-joining` and `claude/kind-jennings-5089f7`. Added on 2026-12-14 and still there: the worktree and branch `found-in-play` (merged, pull request 12)
-  and four `agent-*` worktrees of that work. Still there: `claude/sad-wu-b8bea3`
+  `party-exit`, `safe-joining` and `claude/kind-jennings-5089f7`. The worktrees and branches of the 0.5.1 work (`found-in-play`, four `agent-*`, `release-0.5.1-texts`,
+  `released-0.5.1`) were removed the same day, here and on GitHub, once merged. Still there: `claude/sad-wu-b8bea3`
   (checked out in another session's worktree), `claude-md` (checked out in the main folder, which another
   session uses; its one commit is an old CLAUDE.md that `master` has replaced), those branches on GitHub,
   and image tooling outside the repository.
