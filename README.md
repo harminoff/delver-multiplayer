@@ -640,6 +640,17 @@ not (they live outside it); a monster or frame they did not cover keeps the pain
 
 ## Found along the way
 
+- A black and magenta screen (0.5.2). The game's options name the filter the finished picture is drawn through
+  (`postProcessFilter`, used while `enablePostProcessing` is on). For a shader whose files it cannot find,
+  `ShaderManager.loadShader` returns a stand-in that paints magenta, so asking the game for a missing shader
+  never answers "none". Delver HD's setup writes `post_filter_HD` into `options.txt`; with Delver HD off or
+  gone, the whole picture (the level behind the main menu, and every level) goes through the stand-in. It is
+  the game's own behaviour and needs no mod of ours, but our players meet it. `LostFilter` looks once at the
+  start: if the filter's files are in no mod that is on, it sets the filter to none in memory, the way the
+  game's Options menu does for "Off" (`enablePostProcessing` stays on only for FXAA), and leaves `options.txt`
+  alone. Tested on the main menu with and without FXAA, in a connected pair, with Delver HD's shader files
+  present (left alone), and with plain options (silent). The test copy's options had no post-processing, so
+  no earlier test could show it.
 - Found after the first game between two PCs (0.5.1):
   - The camp's stairs down are opened by a `ButtonDecal` beside them that names the stairs' id, and
     `Stairs.onTrigger` changes level at once. A Use there lands on the button, never on the stairs, so the stairs

@@ -230,6 +230,8 @@ public final class Main implements Runnable {
             for (Object path : Game.modManager.modsFound) names.add(String.valueOf(path).equals(".") ? "." : new java.io.File(String.valueOf(path)).getName());
             log("mods in use: " + names);
         }
+        // A screen filter left in the options by a mod that is no longer on (Delver HD's, mostly).
+        LostFilter.frame();
         if (dev != null) dev.everyFrame();
         menu.frame();
         steam.frame();
