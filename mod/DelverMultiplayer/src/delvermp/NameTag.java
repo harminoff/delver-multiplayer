@@ -54,6 +54,22 @@ final class NameTag {
     private String name, logged;
     private String headFor;
     private float head = 0.5f;
+    /** The letters' colour; and whether shown whatever Settings.NAME_TAGS says (a quick message's line is). */
+    private final Color colour;
+    private final boolean always;
+    /** Lines of text above where a name goes (QuickMessages puts what a player says over their name). */
+    float lift;
+
+    /** A player's name tag. */
+    NameTag() {
+        this(COLOUR, false);
+    }
+
+    /** Text over a player in this colour, shown whatever the name tags setting says when always (QuickMessages). */
+    NameTag(Color colour, boolean always) {
+        this.colour = new Color(colour);
+        this.always = always;
+    }
 
     /**
      * Every frame of a shared level, after the stand-in has been placed and Downed has said whether it shows.
@@ -63,7 +79,7 @@ final class NameTag {
      * @param who     the player's name
      */
     void frame(Game game, Sprite standIn, Figure figure, String who, boolean down) {
-        if (standIn == null || standIn.hidden || who == null || who.isEmpty() || !Settings.on(Settings.NAME_TAGS, true)) {
+        if (standIn == null || standIn.hidden || who == null || who.isEmpty() || (!always && !Settings.on(Settings.NAME_TAGS, true))) {
             remove();
             return;
         }
@@ -77,7 +93,7 @@ final class NameTag {
             tag.fullbrite = true;
             tag.textAlignment = DrawableText.TextAlignment.CENTER;
             tag.substituteControlLiterals = false;
-            tag.textColor.set(COLOUR);
+            tag.textColor.set(colour);
             tag.scale = SCALE;
             in = level;
             name = null;
@@ -85,7 +101,7 @@ final class NameTag {
         if (!who.equals(name)) {
             name = who;
             tag.text = printable(who);
-            if (!tag.text.equals(logged)) {
+            if (!tag.text.equals(logged) && !always) {
                 logged = tag.text;
                 Main.log("name tag: \"" + tag.text + "\" over a player");
             }
@@ -115,7 +131,7 @@ final class NameTag {
         BitmapFont font = GameManager.renderer == null ? null : GameManager.renderer.font;
         float textHeight = font == null ? 0.1f : FontBounds.GetBounds(font, tag.text).height * tag.scale * 0.025f;
         // The game draws a line of text with its middle at z - 0.5 + its height (DrawableText in GlRenderer).
-        tag.z = standIn.z + top + GAP + 0.5f - textHeight * 0.5f;
+        tag.z = standIn.z + top + GAP + 0.5f - textHeight * 0.5f + lift * textHeight;
         tag.updateDrawable();
     }
 

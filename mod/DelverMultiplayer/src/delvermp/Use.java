@@ -37,6 +37,25 @@ final class Use {
     private Use() {
     }
 
+    /**
+     * A look at each key press as it reaches the game's list of key events, outside this mod's frame, while a
+     * shared level is played (that is when HeldKeys is in place): the one way a feature sees a key press of a
+     * key the game also acts on, before the game does. QuickMessages is the one catcher.
+     */
+    interface KeyCatcher {
+        /** A key was pressed; true keeps it from the game (it never reaches the game's tick). */
+        boolean caught(int key);
+    }
+
+    static KeyCatcher catcher;
+    /** Keys a test asked for, to go down (a key) or up (minus the key) as a player's do, after this mod's frame. */
+    private static final IntArray testKeys = new IntArray();
+
+    /** Tests: a key goes down (or up) as a player's key does, through the game's own input, after this frame. */
+    static void keyAsAKey(int key, boolean down) {
+        testKeys.add(down ? key : -key);
+    }
+
     /** The game's key events, holding back a Use key press made between this mod's frames while told to. */
     private static final class HeldKeys extends IntArray {
         boolean holding;
@@ -50,6 +69,14 @@ final class Use {
 
         @Override
         public void add(int value) {
+            if (!inFrame && catcher != null) {
+                try {
+                    if (catcher.caught(value)) return;
+                } catch (Throwable problem) {
+                    catcher = null;
+                    Main.log("a key catcher failed, so it sees no more keys: " + problem);
+                }
+            }
             if (holding && !inFrame) {
                 Integer key = Actions.keyBindings.get(Actions.Action.USE);
                 if (key != null && key == value) {
@@ -93,6 +120,17 @@ final class Use {
                 game.input.keyDown(key);
                 game.input.keyUp(key);
             }
+        }
+        if (testKeys.size > 0) {
+            Game game = Game.instance;
+            if (game != null && game.input != null) {
+                for (int i = 0; i < testKeys.size; i++) {
+                    int key = testKeys.get(i);
+                    if (key > 0) game.input.keyDown(key);
+                    else game.input.keyUp(-key);
+                }
+            }
+            testKeys.clear();
         }
     }
 
