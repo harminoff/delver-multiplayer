@@ -93,6 +93,13 @@ final class Menus extends Feature {
         game.tick(delta * 60f);
         if (game.player != null) game.player.updatePlaytime(delta);
         if (game.progression != null) game.progression.updatePlaytime(delta);
+        // The game's tick is also where Steam's callbacks are run (GameManager.tick), and a Steam connection
+        // needs them: a player who rests a finger on Escape must not hold them up.
+        try {
+            com.interrupt.api.steam.SteamApi.api.runCallbacks();
+        } catch (Throwable quiet) {
+            // No Steam, or not ready: the game's own tick runs them again once Escape is let go.
+        }
     }
 
     /** The menu Escape was last seen held over (for the log, once a press), or null. */
