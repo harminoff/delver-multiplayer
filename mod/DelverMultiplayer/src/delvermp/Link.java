@@ -107,12 +107,20 @@ abstract class Link {
      * bombs, the joiner's thrown items. SPAWN, the thing whole as it first flies; STATE, where each is and its
      * speed, twenty times a second; GONE, it ended (a hit, a burst) or came to rest; BOOM, an explosion that no
      * flight ended in, as a place and a colour. Each starts with the host's count of levels shared (Mirror's).
-     * A game that does not know these (0.3.3 and before) takes no notice and shows nothing in flight.
+     * A game that does not know these (0.3.3 and before) takes no notice and shows nothing in flight. FLAMES (from
+     * 0.5.3), the flames a Fire Bomb of that side's left on the floor, all of them each time; an older game takes
+     * no notice, and an older host does not pass it on.
      */
-    static final byte FLY_SPAWN = 64, FLY_STATE = 65, FLY_GONE = 66, FLY_BOOM = 67;
+    static final byte FLY_SPAWN = 64, FLY_STATE = 65, FLY_GONE = 66, FLY_BOOM = 67, FLY_FLAMES = 68;
     /** 80 to 95: Fixtures, the level's doors, buttons, movers, spikes and breakables (the host's in both games). */
     static final byte FIX_MANIFEST = 80, FIX_REPORT = 81, FIX_SPAWN = 82, FIX_GONE = 83, FIX_STATE = 84, FIX_ASK = 85,
             FIX_USE = 86, FIX_HIT = 87, FIX_USED = 88;
+    /**
+     * 93: FIX_FIRE, host to joiner (from 0.5.3): every flame on the level's numbered doors and breakables (Burning).
+     * A game that does not know it takes no notice. From 0.5.3 FIX_HIT ends with a byte, how many flames the blow
+     * lit in the joiner's game, which an older host never reads.
+     */
+    static final byte FIX_FIRE = 93;
     /**
      * 89 to 92: Echoes, host to joiner (from 0.3.5): what the host's level did that the joiner's game holds
      * back and so would never see or hear. FIRED, a numbered button or trigger went off (its sound, its
@@ -154,7 +162,7 @@ abstract class Link {
      *   POSITION   where the player is, how they look and attack (Main shows every player)
      *   DOWNED     the player is up, knocked down or out, and their countdown (everyone may revive anyone)
      *   READY      what the player waits at, and the orb (the stairs wait for everyone)
-     *   FLY_SPAWN, FLY_STATE, FLY_GONE, FLY_BOOM   what the player has in flight (everyone sees it)
+     *   FLY_SPAWN, FLY_STATE, FLY_GONE, FLY_BOOM, FLY_FLAMES   what the player has in flight (everyone sees it)
      *
      * Not passed on, by what they mean:
      *   FIGURE     the host takes it into the ROSTER instead, which goes to everyone
@@ -169,7 +177,7 @@ abstract class Link {
      *   ROSTER, FROM, TO, the packet types: Main's and PacketLink's own
      */
     static boolean relayed(byte type) {
-        return type == POSITION || type == DOWNED || type == READY || (type >= FLY_SPAWN && type <= FLY_BOOM);
+        return type == POSITION || type == DOWNED || type == READY || (type >= FLY_SPAWN && type <= FLY_FLAMES);
     }
 
     /**

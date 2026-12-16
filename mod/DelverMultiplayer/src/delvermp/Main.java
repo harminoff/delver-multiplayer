@@ -133,6 +133,7 @@ public final class Main implements Runnable {
         stairs,
         new MapMarks(),   // the other players on the maps
         new QuickMessages(),   // quick messages: the quick key, then a number
+        new SoundTest(), new BurnTest(), new PitTest(),   // test games only
         downed,   // last: it must see a fall to zero health from anything above before the game's tick does
     };
     /** Messages received, in order, each with who sent it, waiting for a level to be in play. */

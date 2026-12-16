@@ -399,7 +399,7 @@ final class Dev {
             levelClock = 0f;
         }
         levelClock += delta;
-        boolean onward = dungeon && !inDungeon(game) && !ending(game) && levelClock > 8f;
+        boolean onward = dungeon && !inDungeon(game) && !PitTest.inPit(game.level) && !ending(game) && levelClock > 8f;
         if (onward || (descendAfter > 0f && playClock > descendAfter)) {
             descendAfter = -1f;
             levelClock = 0f;

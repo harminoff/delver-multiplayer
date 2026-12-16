@@ -58,7 +58,10 @@ import java.util.Set;
  * arrow (or anything else of the joiner's that flew) that comes to rest is handed to Loot as one of this
  * player's drops, and goes to the host's level like one.
  *
- * Message types FLY_SPAWN to FLY_BOOM (see Link). Each carries the host's count of levels shared as Mirror
+ * The flames a Fire Bomb scatters over the floor (FloorFlames) go the same way: they burn in the game of the player
+ * whose bomb it was, and every other game shows them.
+ *
+ * Message types FLY_SPAWN to FLY_FLAMES (see Link). Each carries the host's count of levels shared as Mirror
  * has it, so nothing meant for one level shows in another. A game that does not know these types takes no
  * notice of them: a partner on 0.3.3 or before simply shows nothing in flight, as before.
  *
@@ -113,6 +116,7 @@ final class Flight extends Feature {
 
     // Showing: every other game's things in flight, by the player who sent them and that game's number for each.
     private final Map<Peer, IntMap<Copy>> shown = new IdentityHashMap<Peer, IntMap<Copy>>();
+    private final FloorFlames flames = new FloorFlames(copies);
     private final SpatialHash nobody = new SpatialHash(JoinerHash.CELL);
 
     /** For the logs and the tests. */
@@ -149,6 +153,7 @@ final class Flight extends Feature {
     void levelShared(Game game) {
         if (level != null) Main.log("flight: " + totals());
         dropCopies();
+        flames.clear();
         level = game.level;
         mine.clear();
         rested.clear();
@@ -188,6 +193,7 @@ final class Flight extends Feature {
     /** A player has gone: their things in flight are no longer shown here. */
     @Override
     void left(Peer peer) {
+        flames.left(peer);
         IntMap<Copy> theirs = shown.remove(peer);
         if (theirs == null) return;
         for (IntMap.Entry<Copy> entry : theirs.entries()) take(entry.value.entity);
@@ -198,6 +204,7 @@ final class Flight extends Feature {
     void stopped() {
         if (level != null) Main.log("flight: " + totals());
         dropCopies();
+        flames.clear();
         mine.clear();
         rested.clear();
         lights.clear();
@@ -211,8 +218,13 @@ final class Flight extends Feature {
         for (int i = shownEnds.size - 1; i >= 0; i--) {
             if ((shownEnds.get(i)[2] -= delta) <= 0f) shownEnds.removeIndex(i);
         }
-        if (together && main.mirror.ready()) send(game, delta);
+        if (together && main.mirror.ready()) {
+            send(game, delta);
+            byte[] burning = flames.tell(level, main.mirror.epoch(), delta);
+            if (burning != null) main.send(Link.FLY_FLAMES, burning);
+        }
         show(game, delta);
+        flames.show(delta);
     }
 
     // Sending
@@ -381,13 +393,14 @@ final class Flight extends Feature {
      */
     @Override
     boolean received(byte type, ByteBuffer body, Game game, Peer from) {
-        if (type < Link.FLY_SPAWN || type > Link.FLY_BOOM) return false;
+        if (type < Link.FLY_SPAWN || type > Link.FLY_FLAMES) return false;
         try {
             int theirs = body.getInt();
             if (level == null || game.level != level || !main.mirror.ready() || theirs != main.mirror.epoch()) return true;
             if (type == Link.FLY_SPAWN) spawned(body, from);
             else if (type == Link.FLY_STATE) state(body, from);
             else if (type == Link.FLY_GONE) gone(body, from);
+            else if (type == Link.FLY_FLAMES) flames.told(body, from, level);
             else boom(body, from);
         } catch (RuntimeException bad) {
             Main.log("flight: a message of type " + type + " from " + from + " could not be read: " + bad);

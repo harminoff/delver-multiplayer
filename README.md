@@ -514,6 +514,9 @@ Each feature's own test options are listed at the top of its test class:
 | `FightTest` | `arm=ITEM`, `fight=T`, `toss=T`, `aim=player`, `reach`, `fightfor=S`, `away=T`, `potion=TYPE`, host `bait=ITEM` | `"tough,dungeon,arena,clear,spawn=SKELETON,quit=80" "arena,tough,arm=Iron sword,fight=6,reach,quit=70"` |
 | `LootTest` | `loot` (a scripted run of pickups, drops, races and a level change, in both games) | `"tough,dungeon,arena,clear,loot,quit=185" "arena,tough,loot,quit=175"` |
 | `FixturesTest` | `opendoor=T`, `watchdoor=T`, `gate` (with sounds and a linked light), `lock`, `key=T`, `press=T`, `smash=T`, `plate=T` | `"tough,dungeon,arena,clear,opendoor=6,gate,lock,press=24,smash=30,onward=60,quit=95" "arena,tough,watchdoor=3,opendoor=12:21,key=16,press=17,smash=38,plate=46,quit=90"` |
+| `SoundTest` (0.5.3) | `sounds` (count the sounds this game starts; one that starts five times or more in a second is logged as "REPEATING", with the code that asked for it), host `eggs=T`, `pad=T:S`; either `break=T+T`, `tread=T`; joiner `puddle=T` | `--fresh-coop "tough,dungeon,arena,clear,sounds,eggs=3,spawn=ZOMBIE,spawnhp=500,pad=30:8,quit=75" "arena,tough,sounds,tread=5,puddle=14,quit=65"`: no REPEATING line but `torch.mp3` as a level starts, and the same few `trap_activate.mp3` in both games |
+| `BurnTest` (0.5.3) | `burns` (log which doors and breakables burn in this game, and with how many flames), host `furniture=T`, `faint`; either `torch=T:N`, `torchdoor`, `beside=T`, `firebomb=T` (with FightTest's `fight=T`, `aim=player`: the attack key lights and throws it, the drop key does not light it) | `--fresh-coop "tough,dungeon,arena,clear,furniture=3,burns,quit=70" "arena,tough,burns,torch=6:2,quit=62"`, then `torch=6:2` on the host instead: the "burning here" lines show the same numbers and counts in both logs, under a second apart by their own clocks |
+| `PitTest` (0.5.3) | host `pit=T` (T seconds after both are in a dungeon level, warp to the spider pit); either `pitwatch` (log what moves, comes and goes off), `pitgo=T:X:Y+...` (be put there), `pitwalk=T:X:Y:S` (walk that way for S seconds), `wiring` (list what sets off what in each level). A guest at the pillar: host `tough,dungeon,arena,clear,pit=3,pitwatch,quit=85`, guest `arena,tough,pitwatch,pitgo=3:3.6:10.5+16:9.8:11.36+20:6:3.5,pitwalk=5:2.31:10.5:3,quit=77` |
 | `BacksTest` | `backart=DIR`, `backhash`, `look`, `watch`, `shift=T:D`, `shiftturn=A`, `snap=DIR` | `"tough,dungeon,arena,clear,spawn=SKELETON,spawntoward,look,backart=../backart,snap=../snaps,quit=85" "arena,tough,beside=5,look,shift=28:4,snap=../snaps,quit=78"` |
 | `Dev` (figures) | `figure=NAME` (`_` for a space), `figurekey=T[:S]`, `mainmenu=T`, `tags=on\|off`; host `plaza` (stands at the edge of an open floor; joiners with `spot=DX:DY` stand in view: the Workshop's party picture, see `workshop\UPLOAD.md`) | `--fresh-coop "tough,dungeon,arena,figure=GOBLIN_WARRIOR,quit=75" "arena,tough,figure=MAGE,figurekey=55,quit=67"` |
 | `MenuTest` | `menu=T:STEP+T:STEP...`: at T seconds do STEP, as a player's clicks would. Steps: `mainmenu`, `open`, `pause`, `close`, `address TEXT`, `name TEXT`, `shot NAME` (a picture in `test\menu`), or the text of a button or tick box (`Host a co-op run`, `Join address`, `Your player`, `Next figure`, `Names over heads`, `Leave`, `Back`; in the waiting room `Start the run`, `Remove`, `Close the room`, `Invite a Steam friend`, `Ready`, `Leave the room`). A host given menu steps is not sent F9 either. `oldhello` (joiner): say only what 0.3.4 says on joining | `tools/run-test.sh host "size=1280:720,menu=4:mainmenu+6:open+8:Host a co-op run,quit=60" 47805` (started by hand: `run-pair.sh` presses the keys; a joiner given `menu=` steps is not sent F10, so `run-pair.sh --steam "steamself,lobby=invisible,quit=66" "steamself,size=1280:720,menu=6:mainmenu+24:open+25:Join a Steam friend+29:shot friends+30:Join friend 1,quit=46"` shows the friends list with the host in it) |
@@ -1030,6 +1033,33 @@ not (they live outside it); a monster or frame they did not cover keeps the pain
   - The stairs, down and revive test passed again; the decoy saves were unchanged.
   - Not tested: other menus than the pause menu (the map, a level-up, a message, the Multiplayer window), which
     go through the same flag; a gamepad held during a menu.
+- Flames on furniture and doors (`Burning`, 0.5.3). The game tosses a coin for whether a blow of fire lights a
+  breakable or a door, hangs a `Fire` from it, and that fire wears it down and spreads. The host sends every such
+  flame once a second and at each change (`Link.FIX_FIRE`); a joiner shows them as fires that harm nothing, as on a
+  burning monster, except that each joiner's game lets them burn its own player: the host's flames run in the game's
+  own loop, where no joiner's stand-in is ever found. A flame lit in a joiner's game is taken off the copy and told to the host at the end of
+  `FIX_HIT`. Three things the game does: it runs nothing that hangs from a thing too far from its own player (the
+  host's game does that itself when a joiner is near); of several flames on one thing it often fails to take away
+  one that burnt out, which then goes on burning; and it hangs the first flame of a level's door at 0, 0 in the map
+  unless the door already has a list of what hangs from it.
+- A Fire Bomb's flames (`FloorFlames`, 0.5.3) hang from particles, which are never saved or sent, so only the game
+  whose bomb it was had them. That game goes on doing the burning and tells the others where each flame is
+  (`Link.FLY_FLAMES`, passed on by the host like the rest of what flies); they show flames that hurt nobody.
+- A block that starts when a player walks into it (`Mover`, ON_PLAYER_TOUCH: the spider pit's pillar with the key)
+  is told by the player's own step, which then stops short: the player never overlaps it. So the host looks for a
+  guest's stand-in within 0.05 of its side (`Fixtures.against`, 0.5.3), besides one standing on it. The pit is
+  `levels/spider-pit.bin`, entered by a warp from a shop level; its ambushes are touch triggers, which guests set
+  off before this too.
+- Sounds that repeated, found while fixing 0.5.3. A pressure plate's animation is done and not done again many
+  times a second under someone who stands on it; the game's own sounds go by the mover's private `didStart`, and so
+  does `Echoes`. A breakable that breaks when stepped on takes all its health at once (a thousand and one on a
+  joiner's copy), so the host's copy stands at -1000 for a moment, and the joiner's spare thousand came to exactly
+  nothing: it broke there too, with what was inside. A joiner's breakables now have an endless `breakDelay`.
+  What a broken thing leaves for good (a mark on the floor, an area with an effect) the joiner's game makes from its
+  own copy when the host says it broke (`Fixtures.leave`), unless the game chose among several by chance; a monster
+  or loot out of it is the host's. An area
+  that gives a status effect (the puddle a spider's egg leaves) gives it anew every frame, also to a joiner's copies.
+  The game starts no sound at all when its volume is zero, as it is in the test copy: `SoundTest` turns it up a touch.
 - What the host's world does to the joiner, found while building `Echoes`, `Ailments` and the rest:
   - A monster's knockback is not a call the mod can catch: the game sets the speed of whoever its swing
     landed on. The stand-in's speed is read after each monster's turn taken against it, and taken away again.

@@ -9,6 +9,7 @@ import com.interrupt.dungeoneer.entities.Entity;
 import com.interrupt.dungeoneer.entities.Item;
 import com.interrupt.dungeoneer.entities.Monster;
 import com.interrupt.dungeoneer.entities.Player;
+import com.interrupt.dungeoneer.entities.areas.StatusEffectArea;
 import com.interrupt.dungeoneer.entities.items.ItemStack;
 import com.interrupt.dungeoneer.entities.items.Weapon;
 import com.interrupt.dungeoneer.entities.projectiles.Missile;
@@ -188,6 +189,13 @@ final class Fight {
             return;
         }
         float stun = getFloat(STUN, monster);
+        if (damage <= 0 && stun <= 0.0001f && fromAreas(monster)) {
+            // A puddle or a cloud it stands in, which puts its effect on again every frame: nobody's hit. The
+            // host's level has the same one, and does the same to the host's monster.
+            track.hp = monster.hp;
+            monster.clearStatusEffects();
+            return;
+        }
         String with = held();
         byte[] name = with.getBytes(UTF8);
         if (name.length > 100) name = java.util.Arrays.copyOf(name, 100);
@@ -215,6 +223,29 @@ final class Fight {
         // The host's monster takes these; the copy is clean for the next hit (and draws as the host says).
         monster.clearStatusEffects();
         setFloat(STUN, monster, 0f);
+    }
+
+    /** Whether every effect on the copy is one that an area of this level it stands in gives (a spider egg's puddle). */
+    private boolean fromAreas(Monster monster) {
+        Level level = mirror.level();
+        if (level == null) return false;
+        for (int i = 0; i < monster.statusEffects.size; i++) {
+            if (!areaGives(level, monster, monster.statusEffects.get(i).statusEffectType)) return false;
+        }
+        return true;
+    }
+
+    private static boolean areaGives(Level level, Monster monster, StatusEffect.StatusEffectType type) {
+        for (Array<Entity> list : Ids.lists(level)) {
+            for (int i = 0; list != null && i < list.size; i++) {
+                Entity entity = list.get(i);
+                if (!(entity instanceof StatusEffectArea) || ((StatusEffectArea) entity).effectType != type) continue;
+                // A little wide: the copy may have been moved on since the area last looked.
+                if (Math.abs(entity.x - monster.x) < entity.collision.x + monster.collision.x + 0.25f
+                        && Math.abs(entity.y - monster.y) < entity.collision.y + monster.collision.y + 0.25f) return true;
+            }
+        }
+        return false;
     }
 
     /** What this player is holding, for the logs. */
@@ -333,6 +364,14 @@ final class Fight {
         }
         Monster monster = (Monster) entity;
         int before = monster.hp;
+        if (damage <= 0 && stun <= 0.0001f && Math.abs(pushX) + Math.abs(pushY) < 0.0001f && carriesAll(monster, effects)) {
+            // No blow, only more of what it carries already: the effect lasts on, and nothing else happens. The
+            // game's hit would play its sound and stop the monster in its tracks, and a joiner with an older
+            // version sends one every frame for a monster standing in a puddle of its game's. (An effect that is
+            // new to the monster, a thrown potion's, is a hit as before: it is alerted.)
+            for (StatusEffect effect : effects) monster.addStatusEffect(effect);
+            return;
+        }
         Claim claim = claim(monster);
         // Monster.hit pushes it by (x, y) times its knockback and stuns it for five times that; the copy's
         // push and stun give both back.
@@ -362,6 +401,18 @@ final class Fight {
         Main.log("fight: " + from + " hit " + monster.name + " " + number + " with " + with + " for " + damage + carried + ": health " + before + " to " + monster.hp
                 + " of " + monster.maxHp + (before > 0 && monster.hp <= 0 ? ", which kills it" : "") + "; it is " + whose(claim.by, slot(claim))
                 + "'s now; " + hitsTaken + " hits from joiners in all");
+    }
+
+    private static boolean carriesAll(Monster monster, Array<StatusEffect> effects) {
+        if (effects.size == 0 || monster.statusEffects == null) return false;
+        for (int i = 0; i < effects.size; i++) {
+            boolean has = false;
+            for (int j = 0; j < monster.statusEffects.size; j++) {
+                if (monster.statusEffects.get(j).statusEffectType == effects.get(i).statusEffectType) has = true;
+            }
+            if (!has) return false;
+        }
+        return true;
     }
 
     /** Host: something a joiner's game stuck in a monster (an arrow), for it to drop when it dies. */

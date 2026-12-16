@@ -14,6 +14,38 @@ From what friends of the owner reported after playing. Plays with 0.5.0 to 0.5.2
   told. It works from anywhere on the floor. The giver needs 0.5.3, and so does the host: with an older host the
   gold comes back after eight seconds, with a line that says why. A player with an older version can be given
   gold, but their game says it was found.
+- A pressure plate someone stands or walks on no longer sounds over and over for the guests. The plate trembles
+  under whoever is on it, and the host told the guests of every tremble as if it had been pressed again. Now they
+  are told when it goes down and when it is all the way up. Only the host needs 0.5.3.
+- The hit sound no longer repeats for the host after a guest steps on a spider's egg (a cocoon). The egg broke a
+  second time in the guest's own game and left a puddle only that game had; a monster in it was slowed there anew
+  every frame, and the host's game took each one for a hit: it played the sound, and held the monster up. A
+  breakable now breaks in a guest's game only when the host says so, a guest's game no longer sends what a puddle
+  does to a monster, and a host takes more of an effect a monster already has without a hit. A host with 0.5.3 is
+  enough to stop the sound; the guest needs it too for the egg to break once.
+- The web a spider's egg leaves on the floor is there for the guests too, and slows them while they stand in it,
+  as it does the host. Before, they neither saw nor felt it. Each guest needs 0.5.3 for this; the host does not.
+- Burning furniture and doors show the same flames in every game. Each game used to toss its own coin for whether
+  a thing caught fire: guests saw no flames on what the host set alight, and saw flames on what they set alight
+  themselves that nobody else had, which also wore the thing down for the host. Now the host's world decides what
+  burns and everyone is shown it, and a guest's fire sets the host's furniture alight too. The host and each guest
+  need 0.5.3 for this; with an older version on either side it is as it was. Burning things burn whoever stands in
+  them, guests too.
+- The flames a Fire Bomb scatters over the floor are seen by everyone. Only the player who threw it saw them. They
+  still burn only that player, the monsters and the furniture, since players' bombs do not hurt other players. The
+  game that threw it and each game that watches need 0.5.3, and the host for a guest's bomb to reach other guests.
+- A guest can lower the pillar with the key on it in the spider pit, by walking into it as the host does. The host's
+  game saw a guest standing on top of a moving block, but not one pushing against its side. This goes for every
+  block that starts when a player walks into it. Only the host needs 0.5.3. The pit's three spider ambushes were tried too, with a guest
+  alone at each: they already went off in 0.5.2. The big one, six spiders at the door beside the way in, comes
+  five seconds after someone walks past, and only once.
+- The first flame on a door is on the door. The game put it in the corner of the map, for the host as well.
+- For testers: `burns`, `furniture=`, `faint`, `torch=`, `torchdoor`, `firebomb=` and `beside=` set things alight and log what burns in each
+  game (`BurnTest`).
+- For testers: `pit=T` takes both players to the spider pit, `pitwatch` logs what moves and comes there, `pitgo=` and
+  `pitwalk=` put and walk a player, and `wiring` lists what sets off what in a level (`PitTest`).
+- For testers: `sounds` counts the sounds a game starts and logs any that repeat, with what asked for them;
+  `eggs=`, `break=`, `tread=`, `puddle=` and `pad=` set up the two faults above (`SoundTest`).
 - For testers: `say=T:0` opens the Give gold page; the page's buttons are `menu=` steps (`Less`, `More`,
   `Give to Ben`). The party loot script now checks that a pile is all its finder's.
 

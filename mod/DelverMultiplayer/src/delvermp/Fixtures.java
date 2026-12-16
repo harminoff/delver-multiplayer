@@ -9,10 +9,14 @@ import com.badlogic.gdx.utils.IntSet;
 import com.interrupt.dungeoneer.entities.Breakable;
 import com.interrupt.dungeoneer.entities.Door;
 import com.interrupt.dungeoneer.entities.Entity;
+import com.interrupt.dungeoneer.entities.Group;
 import com.interrupt.dungeoneer.entities.Mover;
 import com.interrupt.dungeoneer.entities.Player;
+import com.interrupt.dungeoneer.entities.Prefab;
+import com.interrupt.dungeoneer.entities.ProjectedDecal;
 import com.interrupt.dungeoneer.entities.Spikes;
 import com.interrupt.dungeoneer.entities.Trap;
+import com.interrupt.dungeoneer.entities.areas.StatusEffectArea;
 import com.interrupt.dungeoneer.entities.items.Weapon;
 import com.interrupt.dungeoneer.entities.triggers.BasicTrigger;
 import com.interrupt.dungeoneer.entities.triggers.ButtonDecal;
@@ -23,6 +27,7 @@ import com.interrupt.dungeoneer.game.Game;
 import com.interrupt.dungeoneer.game.Level;
 import com.interrupt.dungeoneer.overlays.OverlayManager;
 import com.interrupt.helpers.AnimationHelper;
+import com.interrupt.managers.EntityManager;
 
 import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
@@ -66,7 +71,8 @@ import java.util.TreeMap;
  * input (Use) and the host's game does the use with a stand-in carrying that joiner's keys; a key the door
  * took is taken from that joiner, and whatever the game said ("locked") is shown to them alone. Damage done
  * to a door or breakable in a joiner's game is sent to the host's: the joiner's copies carry an extra
- * BUFFER of health, so nothing breaks there first, and any drop below it is that joiner's hit. What changes
+ * BUFFER of health, so any drop below it is that joiner's hit, and a breakable there never breaks by itself
+ * (unbreaking), only when the host says it broke. What changes
  * on the host goes to every joiner with the next state. Walking into things counts on the host: its touch
  * triggers, movers, doors and spikes take their turn here (not in the game's loop) with the level's spatial
  * hash able to find every joiner standing in the level (JoinerHash, with Monsters' stand-ins), so a pressure
@@ -141,6 +147,13 @@ final class Fixtures extends Feature {
     private final IntSet asked = new IntSet();
     /** Doors and breakables carrying BUFFER, with the health to give back when multiplayer stops. */
     private final IdentityHashMap<Entity, Integer> buffered = new IdentityHashMap<Entity, Integer>();
+    /**
+     * Breakables kept from ever breaking by themselves here, and the delay before breaking each had. BUFFER is not
+     * enough: one that breaks when stepped on takes all its health at once, and the host's word on a broken one's
+     * health (far below zero, for a moment before it says it is gone) can use up BUFFER too. Breaking here would
+     * leave things only this game has: what was inside, or the puddle a spider's egg leaves.
+     */
+    private final IdentityHashMap<Breakable, Float> unbreaking = new IdentityHashMap<Breakable, Float>();
     /** Movers whose own way of starting (being walked into) was switched off here, and what it was. */
     private final IdentityHashMap<Mover, Mover.MoverStartMode> quietened = new IdentityHashMap<Mover, Mover.MoverStartMode>();
     private float pruneClock;
@@ -149,6 +162,9 @@ final class Fixtures extends Feature {
     /** For the test helper: what the last Use press taken here was on, and the last thing hit. */
     Entity lastUsed;
     int usesSent, hitsSent;
+
+    /** The flames on doors and breakables: the host's, in every game. */
+    private final Burning burning = new Burning(this);
 
     private final FixturesTest test = FixturesTest.ON ? new FixturesTest(this) : null;
 
@@ -228,7 +244,9 @@ final class Fixtures extends Feature {
         shown.clear();
         asked.clear();
         buffered.clear();
+        unbreaking.clear();
         quietened.clear();
+        burning.clear();
         sendClock = 0f;
         allClock = ALL_EVERY;
         lastAt.clear();
@@ -261,6 +279,7 @@ final class Fixtures extends Feature {
         byte[] manifest = currentManifest();
         main.sendTo(peer, Link.FIX_MANIFEST, manifest);
         lastAt.remove(peer);
+        burning.tellNow();
         allClock = ALL_EVERY;
         urgent = true;
         Main.log("fixtures: level " + epoch + " (" + level.levelName + ") sent to " + peer + " alone; told them the " + ids.size()
@@ -319,7 +338,10 @@ final class Fixtures extends Feature {
             setHp(entity, s != null && s.known ? s.hp : entry.getValue());
         }
         for (Map.Entry<Mover, Mover.MoverStartMode> entry : quietened.entrySet()) entry.getKey().moverMode = entry.getValue();
+        for (Map.Entry<Breakable, Float> entry : unbreaking.entrySet()) entry.getKey().breakDelay = entry.getValue();
+        burning.clear();
         buffered.clear();
+        unbreaking.clear();
         quietened.clear();
         lastAt.clear();
         meeting.clear();
@@ -338,6 +360,7 @@ final class Fixtures extends Feature {
         if (main.hosting()) {
             if (together) meetJoiner(game);
             host(game);
+            burning.host(game, level, epoch);
             if (test != null) test.hostFrame(game, together);
         } else {
             holdAll(level);
@@ -345,6 +368,7 @@ final class Fixtures extends Feature {
             if (test != null) test.joinFrame(game, together);
             if (ready) {
                 show(game);
+                burning.show(game, level);
                 catchUse(game);
             }
         }
@@ -436,7 +460,25 @@ final class Fixtures extends Feature {
     private static void bumped(Mover mover, Level level, RemotePlayer other) {
         if (mover.moverMode != Mover.MoverStartMode.ON_PLAYER_TOUCH && mover.moverMode != Mover.MoverStartMode.ON_ANY_TOUCH) return;
         Array<Entity> under = level.getEntitiesColliding(other.x, other.y, other.z - 0.06f, other);
-        if (under.contains(mover, true)) mover.encroached((Player) other);
+        if (under.contains(mover, true) || against(mover, other)) mover.encroached((Player) other);
+    }
+
+    /** How high the game lets a player step up (Player.stepHeight, which is private). */
+    private static final float STEP = 0.35f;
+    /** How near its side a player stopped by a moving block ends up: they halt up to a frame's step short of it. */
+    private static final float BESIDE = 0.05f;
+
+    /**
+     * Whether a player is up against the side of a moving block (the spider pit's pillar with the key on it). The game
+     * tells a block so when the player's own step would go into it, and then they stop: where they stand never overlaps
+     * it. One low enough to step up on is not told; the player goes on top, which is the other case.
+     */
+    private static boolean against(Mover mover, RemotePlayer other) {
+        if (!mover.isSolid) return false;
+        float top = mover.z + mover.collision.z;
+        return other.z <= top - STEP && other.z + other.collision.z > mover.z
+                && Math.abs(other.x - mover.x) < mover.collision.x + other.collision.x + BESIDE
+                && Math.abs(other.y - mover.y) < mover.collision.y + other.collision.y + BESIDE;
     }
 
     private void host(Game game) {
@@ -712,6 +754,12 @@ final class Fixtures extends Feature {
         stand.y = from.y();
         stand.z = from.z();
         entity.hit(projx, projy, damage, 0f, Weapon.DamageType.PHYSICAL, stand);
+        // From 0.5.3 a joiner says whether the blow set the thing alight (in its game: the toss is made once).
+        int flames = body.hasRemaining() ? Math.max(0, Math.min(3, body.get())) : 0;
+        if (flames > 0 && entity.isActive) {
+            burning.light(entity, flames, level);
+            Main.log("fixtures: " + from + " set " + name(entity) + " " + number + " alight");
+        }
         hitsDone++;
         urgent = true;
         Main.log("fixtures: " + from + " hit " + name(entity) + " " + number + " for " + damage + ": health " + before + " to " + hp(entity));
@@ -730,7 +778,7 @@ final class Fixtures extends Feature {
      */
     @Override
     boolean received(byte type, ByteBuffer body, Game game, Peer from) {
-        if (type < Link.FIX_MANIFEST || type > Link.FIX_USED) return false;
+        if ((type < Link.FIX_MANIFEST || type > Link.FIX_USED) && type != Link.FIX_FIRE) return false;
         if (from == null) return true;
         try {
             if (main.hosting()) {
@@ -748,6 +796,8 @@ final class Fixtures extends Feature {
                 gone(game, body);
             } else if (type == Link.FIX_STATE) {
                 state(game, body);
+            } else if (type == Link.FIX_FIRE) {
+                if (current(game, body.getInt())) burning.told(body, level);
             } else if (type == Link.FIX_USED) {
                 usedHere(game, body);
             }
@@ -838,6 +888,7 @@ final class Fixtures extends Feature {
             EntityBytes.remove(level, old);
         }
         EntityBytes.place(level, entity, tag);
+        burning.takeOff(entity);   // the host's list has what burns
         hold(entity);
         ids.bind(number, entity);
         asked.remove(number);
@@ -868,8 +919,56 @@ final class Fixtures extends Feature {
         }
         entity.isActive = false;
         EntityBytes.remove(level, entity);
+        if (how == BROKEN && entity instanceof Breakable) leave((Breakable) entity, number);
         Main.log("fixtures: " + name(entity) + " " + number + (how == BROKEN ? " broke on the host; broken here too, with no loot of its own"
                 : " is gone on the host; taken away here"));
+    }
+
+    /**
+     * Joiner: what a broken thing leaves that nobody picks up and nothing runs, made here as the game made it in the
+     * host's level: marks on the floor and areas that put an effect on whoever stands in them (the puddle of a
+     * spider's egg). The copy holds the same things the host's did. Anything else it held (a monster, loot) is the
+     * host's and comes from there. Where the game chose by chance among several, the choice is not known here, and
+     * nothing is made.
+     */
+    private void leave(Breakable broken, int number) {
+        if (broken.spawns == null || broken.spawns.size != 1) return;
+        Array<Entity> left = new Array<Entity>();
+        leavings(broken.spawns.get(0), 0f, 0f, 0f, left, 0);
+        for (int i = 0; i < left.size; i++) {
+            Entity entity = left.get(i);
+            entity.x += broken.x;
+            entity.y += broken.y;
+            entity.z += broken.z;
+            level.addEntity(entity);
+            entity.updateDrawable();
+            Main.log("fixtures: breakable " + number + " left a " + entity.getClass().getSimpleName() + " here, as on the host");
+        }
+    }
+
+    /** The marks and areas in this thing (a group or a named one of the game's holds others), each a copy at its place in it. */
+    private static void leavings(Entity entity, float x, float y, float z, Array<Entity> into, int deep) {
+        if (entity == null || deep > 8 || entity.spawnChance < 1f) return;
+        // A broken thing puts what it held exactly where it stood, whatever place that had of its own.
+        if (deep > 0) {
+            x += entity.x;
+            y += entity.y;
+            z += entity.z;
+        }
+        if (entity instanceof Prefab) {
+            Prefab prefab = (Prefab) entity;
+            if (prefab.name == null || prefab.name.isEmpty() || prefab.name.contains(",")) return;   // one of several, by chance
+            leavings(EntityManager.instance.getEntity(prefab.category, prefab.name), x, y, z, into, deep + 1);
+        } else if (entity instanceof Group) {
+            Array<Entity> held = ((Group) entity).entities;
+            for (int i = 0; i < held.size; i++) leavings(held.get(i), x, y, z, into, deep + 1);
+        } else if (entity instanceof ProjectedDecal || entity instanceof StatusEffectArea) {
+            Entity copy = EntityManager.instance.Copy(entity);
+            copy.x = x;
+            copy.y = y;
+            copy.z = z;
+            into.add(copy);
+        }
     }
 
     private void usedHere(Game game, ByteBuffer body) {
@@ -1085,16 +1184,17 @@ final class Fixtures extends Feature {
         if (!s.known || !buffered.containsKey(entity)) return;
         int expected = s.hp + BUFFER;
         int now = hp(entity);
-        if (now < expected) {
-            int damage = expected - now;
+        int flames = burning.takeOff(entity);
+        if (now < expected || flames > 0) {
+            int damage = Math.max(0, expected - now);
             Player me = Game.instance.player;
             float dx = entity.x - me.x, dy = entity.y - me.y;
             float length = Math.max(0.001f, (float) Math.hypot(dx, dy));
-            ByteBuffer body = ByteBuffer.allocate(20);
-            body.putInt(epoch).putInt(number).putInt(damage).putFloat(dx / length).putFloat(dy / length);
+            ByteBuffer body = ByteBuffer.allocate(21);
+            body.putInt(epoch).putInt(number).putInt(damage).putFloat(dx / length).putFloat(dy / length).put((byte) Math.min(3, flames));
             main.send(Link.FIX_HIT, body.array());
             hitsSent++;
-            Main.log("fixtures: hit " + name(entity) + " " + number + " for " + damage + " here; sent to the host (its health there " + s.hp + ")");
+            Main.log("fixtures: hit " + name(entity) + " " + number + " for " + damage + " here" + (flames > 0 ? " and set it alight" : "") + "; sent to the host (its health there " + s.hp + ")");
         }
         if (now != expected) setHp(entity, expected);
     }
@@ -1135,6 +1235,11 @@ final class Fixtures extends Feature {
             buffered.put(entity, hp(entity));
             setHp(entity, hp(entity) + BUFFER);
         }
+        if (entity instanceof Breakable && entity.isActive && !unbreaking.containsKey(entity)) {
+            Breakable breakable = (Breakable) entity;
+            unbreaking.put(breakable, breakable.breakDelay);
+            breakable.breakDelay = Float.MAX_VALUE;
+        }
     }
 
     /**
@@ -1151,6 +1256,7 @@ final class Fixtures extends Feature {
 
     private void unbuffer(Entity entity) {
         buffered.remove(entity);
+        if (entity instanceof Breakable) unbreaking.remove(entity);
         if (entity instanceof Mover) quietened.remove(entity);
     }
 

@@ -35,7 +35,7 @@ import java.util.Map;
  * runs the traps on the host, so none of these happen in the joiner's game by themselves. The host's game
  * watches each, once a frame, for the moment the game does the thing: a button or trigger whose state goes
  * from waiting (or triggered) to resetting (or used up) has just gone off; a mover whose animation starts or
- * finishes has just started or stopped; a trap whose countdown starts has just clicked. The joiner's game is
+ * finishes has just started or stopped (a pressure plate goes by its own rule, see pressed); a trap whose countdown starts has just clicked. The joiner's game is
  * told (Link.ECHO_FIRED, ECHO_MOVER, ECHO_SOUND), by number for what Fixtures numbers, and does what the game
  * does at that moment with its own copy: the copy's sound (the joiner's copy of the level has the same sound
  * names, so none go over the wire), its message, and, for a trigger, the game's own reaction of the one-shot
@@ -62,7 +62,7 @@ final class Echoes extends Feature {
     private static final byte TRAP_CLICK = 1;
     private static final float TRAPS_EVERY = 2f;
 
-    private static Field moverAnimation, startSound, endSound, returnStartSound, returnEndSound, movingSound, trapTimer, trapSet,
+    private static Field moverAnimation, didStart, startSound, endSound, returnStartSound, returnEndSound, movingSound, trapTimer, trapSet,
             basicStatus, buttonStatus;
     private static boolean fieldsMissing;
 
@@ -172,6 +172,10 @@ final class Echoes extends Feature {
     private void mover(int epoch, int number, Mover mover) {
         AnimationHelper animation = (AnimationHelper) get(moverAnimation(), mover);
         boolean moving = animation != null && !animation.isDonePlaying();
+        if (mover.moverEndMode == Mover.MoverEndMode.PRESSURE && get(didStart(), mover) instanceof Boolean) {
+            pressed(epoch, number, mover, (Boolean) get(didStart(), mover));
+            return;
+        }
         Boolean was = lastMoving.put(mover, moving);
         boolean back = moving ? animation.isReversed() : Boolean.TRUE.equals(lastBack.get(mover));
         lastBack.put(mover, back);
@@ -181,6 +185,22 @@ final class Echoes extends Feature {
         main.send(Link.ECHO_MOVER, body.array());
         moverEvents++;
         Main.log("echoes: mover " + number + (moving ? " started" : " stopped") + (back ? " (going back)" : "") + "; told the joiners");
+    }
+
+    /**
+     * A pressure plate. Its animation is no guide: under someone who stands or walks on it, it trembles, done and
+     * not done again many times a second, and the game plays nothing for that. The game's own sounds go by whether
+     * it has started (its didStart): one as it goes down, one once it is all the way up again. So the joiners are
+     * told those two moments, and nothing in between.
+     */
+    private void pressed(int epoch, int number, Mover mover, boolean down) {
+        Boolean was = lastMoving.put(mover, down);
+        if (was == null || was == down) return;
+        ByteBuffer body = ByteBuffer.allocate(9);
+        body.putInt(epoch).putInt(number).put(down ? START : BACK);
+        main.send(Link.ECHO_MOVER, body.array());
+        moverEvents++;
+        Main.log("echoes: pressure plate " + number + (down ? " went down" : " is up again") + "; told the joiners");
     }
 
     private void traps(Game game, int epoch) {
@@ -367,6 +387,8 @@ final class Echoes extends Feature {
         AmbientSound loop = running.remove(mover);
         if (loop != null) quiet(loop);
         String moving = (String) get(movingSound(), mover);
+        // A pressure plate is started for as long as someone stands on it, which is not as long as it moves.
+        if (mover.moverEndMode == Mover.MoverEndMode.PRESSURE) moving = null;
         if (start && moving != null && !moving.isEmpty()) running.put(mover, new AmbientSound(mover.x, mover.y, mover.z, moving, 1f, 1f, 13f));
         moverEvents++;
         Main.log("echoes: mover " + main.fixtures.ids.of(mover) + " of the host's " + (start ? "started" : "stopped") + " here"
@@ -408,6 +430,11 @@ final class Echoes extends Feature {
     private static Field moverAnimation() {
         if (moverAnimation == null) moverAnimation = field(Mover.class, "animation");
         return moverAnimation;
+    }
+
+    private static Field didStart() {
+        if (didStart == null) didStart = field(Mover.class, "didStart");
+        return didStart;
     }
 
     private static Field startSound() {
