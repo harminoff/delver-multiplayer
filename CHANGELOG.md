@@ -3,6 +3,20 @@
 The first `## ` heading is the version `tools\package-workshop.ps1` puts in the Workshop item's `version.txt`.
 For each upload, add a heading here and write the change notes for Steam in `workshop\changenotes.txt`.
 
+## 0.5.3 (not released yet)
+
+From what friends of the owner reported after playing. Plays with 0.5.0 to 0.5.2 (protocol 6).
+
+- Gold belongs to whoever picks it up. Before, the host's game split every find evenly, which players took for a
+  fault. The host's game decides, so the host needs 0.5.3; with an older host gold is still split.
+- Giving gold: the Multiplayer window has a Give gold page during a run (pause menu, Multiplayer, Give gold, or T
+  then 0). Less and More choose how much, up to all of it, and each other player has a button. Both players are
+  told. It works from anywhere on the floor. The giver needs 0.5.3, and so does the host: with an older host the
+  gold comes back after eight seconds, with a line that says why. A player with an older version can be given
+  gold, but their game says it was found.
+- For testers: `say=T:0` opens the Give gold page; the page's buttons are `menu=` steps (`Less`, `More`,
+  `Give to Ben`). The party loot script now checks that a pile is all its finder's.
+
 ## 0.5.2 (2026-12-14)
 
 - No more black and magenta screen for a player who used Delver HD and then switched it off or unsubscribed.

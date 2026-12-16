@@ -37,11 +37,11 @@ import java.util.TreeMap;
  *   13  host: takes "Test gift C" in hand and drops it with the Drop key; 16 the joiner picks it up
  *   19  joiner: the same with "Test gift D"; 22 the host picks it up
  *   25  host: a skeleton carrying "Test gold seven" (7 gold) and "Test loot E" appears beyond the joiner;
- *       26 it is killed; 30 the host picks up the gold (split 4 and 3); 33 the joiner picks up E
+ *       26 it is killed; 30 the host picks up the gold (all 7 theirs); 33 the joiner picks up E
  *   23  host: "Test late L" appears by the joiner; 24 the joiner takes it by calling the game's Item.use
  *       directly, standing for a way of picking up that Loot does not catch beforehand (asked after the fact)
  *   25  joiner: an item of this game's own making appears beside the player (it should be taken away)
- *   36  host: "Test gold five" (5 gold) appears by the joiner; 38 the joiner picks it up (3 and 2)
+ *   36  host: "Test gold five" (5 gold) appears by the joiner; 38 the joiner picks it up (all 5 theirs)
  *   39.5 host: "Test touch T", picked up by walking into it, appears by the joiner; 40.5 the joiner steps on it
  *   42  host: "Test late gold" (4 gold) between the players; at 44.5 the host presses Use on it and the
  *       joiner takes it without asking (Item.use) in the same moment: the joiner's take must be undone
@@ -71,7 +71,7 @@ import java.util.TreeMap;
  *       the Drop key, and 4.5 s later picked up by the next player (the last joiner's by the host)
  *       then gold: every player says how much they have; the host picks up 7 gold, then each joiner a pile of
  *       its own (11, 10, 13); every player says again, and the host checks each one's gain against the rule
- *       (an even share each, the finder keeps the rest) and that the gains add up to the gold put down
+ *       (the finder has all of it, nobody else any) and that the gains add up to the gold put down
  *       then three races: "Race item R" two tiles along, every player stood round it, all pressing Use at
  *       once (the host a frame before, at the same time, or two frames after telling the joiners); every
  *       player says what it holds, and the host checks the item exists exactly once
@@ -783,7 +783,7 @@ final class LootTest {
             t += 7f;
         }
 
-        // Gold, split among everyone.
+        // Gold: each pile the finder's.
         at(t, g -> report(g, GOLD_BEFORE));
         t += 2f;
         at(t, g -> putGold(g, 7, 0, hx + 1f));
@@ -937,9 +937,9 @@ final class LootTest {
         for (Integer slot : before.keySet()) expect.put(slot, 0);
         int put = 0;
         for (int[] pile : piles) {
-            int amount = pile[0], finder = pile[1], each = amount / players;
+            int amount = pile[0], finder = pile[1];
             put += amount;
-            for (Integer slot : before.keySet()) expect.put(slot, expect.get(slot) + (slot == finder ? amount - each * (players - 1) : each));
+            for (Integer slot : before.keySet()) expect.put(slot, expect.get(slot) + (slot == finder ? amount : 0));
         }
         StringBuilder line = new StringBuilder();
         boolean right = after.size() == players;

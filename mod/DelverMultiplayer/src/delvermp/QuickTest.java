@@ -13,7 +13,7 @@ import java.util.List;
  * the mod failed to catch there would never be seen. Times are seconds after this game was first in the shared
  * level with another player (the hint line appears then). Its own options:
  *
- *   say=T:N[+T:N...]  at T, press the quick key; a second later the number key N (the list shows meanwhile)
+ *   say=T:N[+T:N...]  at T, press the quick key; a second later the number key N, 0 for Give gold (the list shows meanwhile)
  *   sayburst=T:N:K    at T, K presses of the quick key and N, one pair a frame (the limit lets three through)
  *   sayhold=T:N:S     at T, the quick key pressed, then the number key N put down every frame for S seconds
  *                     without coming up, as a key held with the keyboard's repeat, then up (one message)
@@ -171,7 +171,7 @@ final class QuickTest {
     private static String hotbar(Game game, int number) {
         com.interrupt.dungeoneer.entities.Player player = game.player;
         if (player == null) return "no player";
-        Object item = number - 1 < player.inventory.size ? player.inventory.get(number - 1) : null;
+        Object item = number >= 1 && number - 1 < player.inventory.size ? player.inventory.get(number - 1) : null;
         String held = item == null ? "nothing" : ((com.interrupt.dungeoneer.entities.Item) item).name;
         if (item instanceof com.interrupt.dungeoneer.entities.items.Food || item instanceof com.interrupt.dungeoneer.entities.items.Potion) held += " (used if the key reached the game)";
         return "hotbar slot selected " + player.selectedBarItem + ", slot " + number + " holds " + held;

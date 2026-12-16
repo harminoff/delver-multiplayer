@@ -5,6 +5,7 @@ import com.badlogic.gdx.utils.Array;
 import com.badlogic.gdx.utils.IntArray;
 import com.badlogic.gdx.utils.IntMap;
 import com.badlogic.gdx.utils.IntSet;
+import com.interrupt.dungeoneer.Audio;
 import com.interrupt.dungeoneer.GameInput;
 import com.interrupt.dungeoneer.entities.Bomb;
 import com.interrupt.dungeoneer.entities.Entity;
@@ -25,19 +26,17 @@ import java.io.DataOutputStream;
 import java.io.IOException;
 import java.lang.reflect.Method;
 import java.nio.ByteBuffer;
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.Iterator;
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
 /**
  * One set of items for every game: the items lying in the shared level are the host's, and each joiner's
  * game shows them. Whoever picks one up first has it; an item any player puts down lies in the shared
- * level; gold is split among the players.
+ * level; gold is the finder's, and a player can give some of theirs to another.
  *
  * Host: every item lying in the level gets a number all games know it by (Ids, with a manifest of its
  * own, as Mirror does for monsters). An item that appears later (a monster's drops, what a crate gives,
@@ -73,10 +72,14 @@ import java.util.Set;
  * level and numbers it (PLACED); this game's copy then lies where the host has it. An item the host cannot
  * take (the party has changed level meanwhile) is sent back and goes into the inventory again.
  *
- * Gold: split evenly among the players in the level (the host, and every other player who is here and not
- * out; the one who picked it up always counts), and the one who picked it up keeps what is left over. With
- * two players that is half each, the odd coin to the finder. The host splits the host's own finds (its gold
- * rose as one of the numbered Gold items went) and the joiners' (in GIVE, with GOLD to each other sharer).
+ * Gold: whoever picks it up has all of it (until 0.5.2 the host split each find evenly). GIVE still says how
+ * much of it is the joiner's, which is now the whole find, so an older joiner's game does the same.
+ *
+ * Giving gold (giveGold, from the Multiplayer window's Give gold page): the gold leaves the giver at once. A
+ * joiner sends PAY to the host (a token of its own, the slot it is for, how much); the host adds it to its own
+ * player or sends it on as GOLD, and answers PAY with whether it was done; if not, the giver has it back. An
+ * older host knows no PAY and never answers: the gold comes back after PAY_TIMEOUT. An older joiner who is given
+ * gold takes GOLD as a find it has all of, so it has the gold, only with other words.
  */
 final class Loot extends Feature {
     /** What is shared: items lying in a level, except an arrow in flight or a lit bomb (those are attacks). */
@@ -126,8 +129,6 @@ final class Loot extends Feature {
     private float sendClock, allClock;
     private final IntMap<float[]> sent = new IntMap<float[]>();
     private final IntSet present = new IntSet();
-    /** The host's player's gold as last seen, to tell how much of a numbered Gold that went they took. */
-    private int goldSeen = -1;
     /** Who took each item that went in this level (by number): a slot, the host's 0. For a refusal's message. */
     private final IntMap<Integer> takenBy = new IntMap<Integer>();
     /** Items given to each joiner that their game has not yet said it has (GOT). */
@@ -259,7 +260,6 @@ final class Loot extends Feature {
             }
         }
         promised.clear();
-        goldSeen = game.player.gold;
         Main.log("loot: level " + epoch + " (" + level.levelName + ") has " + ids.size() + " item(s) lying, numbered 1 to " + ids.size()
                 + count(level));
         return manifest;
@@ -404,12 +404,14 @@ final class Loot extends Feature {
         level = null;
         ready = false;
         awaitingManifest = false;
-        goldSeen = -1;
+        // Gold on its way stays as it is: the host that would have answered keeps this player's character.
+        paying.clear();
         if (test != null) test.stopped();
     }
 
     @Override
     void frame(Game game, boolean together) {
+        tickPaying(game);
         if (level == null || game.level != level) return;
         if (test != null) test.frame(game, together);
         if (main.hosting()) host(game);
@@ -462,7 +464,6 @@ final class Loot extends Feature {
         }
 
         // Gone from the level: picked up by the host's player, smashed, burnt...
-        int goldGone = 0;
         Player player = game.player;
         IntArray numbers = ids.numbers().toArray();
         for (int i = 0; i < numbers.size; i++) {
@@ -471,7 +472,6 @@ final class Loot extends Feature {
             Entity gone = ids.forget(number);
             sent.remove(number);
             boolean held = gone instanceof Item && player.inventory.contains((Item) gone, true);
-            if (gone instanceof Gold) goldGone += ((Gold) gone).goldAmount;
             if (held) takenByHost++;
             if (held || gone instanceof Gold || gone instanceof Key || gone instanceof Missile || gone instanceof ItemStack) takenBy.put(number, 0);
             ByteBuffer body = ByteBuffer.allocate(8);
@@ -480,7 +480,6 @@ final class Loot extends Feature {
             Main.log("loot: " + name(gone) + " " + number + " is gone from the host's level" + (held ? " (the host's player took it)" : "")
                     + (gone instanceof Gold ? " (" + ((Gold) gone).goldAmount + " gold)" : ""));
         }
-        splitHostGold(player, goldGone);
 
         if (send && (count > 0 || all)) {
             ByteBuffer body = ByteBuffer.allocate(9 + bytes.size());
@@ -489,43 +488,120 @@ final class Loot extends Feature {
         }
     }
 
-    /**
-     * The host's player picked up gold: each other player in the level who is not out gets an even share (rounded
-     * down), and the host's player keeps the rest.
-     */
-    private void splitHostGold(Player player, int goldGone) {
-        int now = player.gold;
-        if (goldSeen >= 0 && goldGone > 0 && now > goldSeen) {
-            int found = Math.min(now - goldSeen, goldGone);
-            List<Peer> sharers = sharers(null);
-            int each = found / (sharers.size() + 1);
-            if (each > 0) {
-                player.gold -= each * sharers.size();
-                for (Peer peer : sharers) sendGold(peer, each, found, 0);
-                Main.log("loot: the host's player found " + found + " gold, split " + (sharers.size() + 1) + " ways: keeps " + (found - each * sharers.size())
-                        + ", " + each + " each to " + sharers + " (host gold " + goldSeen + " -> " + player.gold + ")");
-            } else {
-                Main.log("loot: the host's player found " + found + " gold" + (sharers.isEmpty() ? " with nobody else in the level to share it; it keeps it all"
-                        : ", too little to split " + (sharers.size() + 1) + " ways; it keeps it all"));
-            }
+    // Giving gold
+
+    /** The most gold one gift may be: far more than a run holds, and far from where the sums would run over. */
+    static final int MOST_GOLD = 1000000;
+    /** How long a joiner waits for the host's word on a gift before the gold comes back. */
+    private static final float PAY_TIMEOUT = 8f;
+
+    /** Joiner: gold this player gave, not yet answered by the host. */
+    private static final class Pay {
+        final Peer to;
+        final int amount;
+        float age;
+        /** No answer in time: the gold is back here. Kept, so that a late yes takes it away again. */
+        boolean back;
+
+        Pay(Peer to, int amount) {
+            this.to = to;
+            this.amount = amount;
         }
-        goldSeen = player.gold;
     }
 
-    /** Host: the players a find of gold is shared with besides the finder (the host's player is never in it). */
-    private List<Peer> sharers(Peer finder) {
-        List<Peer> sharers = new ArrayList<Peer>();
-        for (Peer peer : main.peers()) {
-            if (peer != finder && peer.here() && !main.downed.out(peer)) sharers.add(peer);
+    private final Map<Integer, Pay> paying = new HashMap<Integer, Pay>();
+    private int payTokens;
+
+    /** This player gives another some of their gold. The player is told how it went. */
+    void giveGold(Game game, Peer to, int amount) {
+        Player player = game.player;
+        if (amount <= 0 || amount > MOST_GOLD || player.gold < amount) {
+            main.tell("You don't have that much gold");
+            return;
         }
-        return sharers;
+        if (!main.peers().contains(to) || !to.here()) {
+            main.tell(to.name() + " is not here to take it");
+            return;
+        }
+        addGold(player, -amount);
+        if (main.hosting()) {
+            sendGift(to, amount, 0);
+            main.tell("You gave " + to.name() + " " + amount + " gold");
+        } else {
+            int token = ++payTokens;
+            paying.put(token, new Pay(to, amount));
+            ByteBuffer body = ByteBuffer.allocate(9);
+            body.putInt(token).put((byte) to.slot()).putInt(amount);
+            main.send(Link.LOOT_PAY, body.array());
+        }
+        Main.log("loot: giving " + to + " " + amount + " gold; this player's gold now " + player.gold);
     }
 
-    /** Host: this player's share of a find (found gold, found by the player in slot finder). */
-    private void sendGold(Peer peer, int share, int found, int finder) {
-        ByteBuffer body = ByteBuffer.allocate(9);
-        body.putInt(share).putInt(found).put((byte) finder);
-        main.sendTo(peer, Link.LOOT_GOLD, body.array());
+    private void addGold(Player player, int amount) {
+        player.gold = (int) Math.max(0L, Math.min(Integer.MAX_VALUE, (long) player.gold + amount));
+        goldBefore = player.gold;
+    }
+
+    /** Host: gold for this joiner from the player in slot giver. The last byte says it is a gift, not a find. */
+    private void sendGift(Peer to, int amount, int giver) {
+        ByteBuffer body = ByteBuffer.allocate(10);
+        body.putInt(amount).putInt(amount).put((byte) giver).put((byte) 1);
+        main.sendTo(to, Link.LOOT_GOLD, body.array());
+    }
+
+    /** Someone gave this player gold, which they now have. */
+    private void gotGold(Player player, Peer from, int amount) {
+        main.tell((from != null ? from.name() : "Another player") + " gave you " + amount + " gold");
+        try {
+            Audio.playSound("pu_gold.mp3", 0.3f);
+        } catch (Throwable quiet) {
+            // the gold is there without its sound
+        }
+        Main.log("loot: " + (from != null ? from : "a player") + " gave this player " + amount + " gold; gold now " + player.gold);
+    }
+
+    /** Host: a joiner gives gold to the host's player or to another joiner. */
+    private void pay(Game game, ByteBuffer body, Peer from) {
+        int token = body.getInt(), slot = body.get() & 0xff, amount = body.getInt();
+        Peer to = slot == 0 ? null : main.peer(slot);
+        boolean done = amount > 0 && amount <= MOST_GOLD && (slot == 0 || (to != null && to != from && to.here()));
+        if (done && slot == 0) {
+            addGold(game.player, amount);
+            gotGold(game.player, from, amount);
+        } else if (done) {
+            sendGift(to, amount, from.slot());
+        }
+        ByteBuffer answer = ByteBuffer.allocate(5);
+        answer.putInt(token).put((byte) (done ? 1 : 0));
+        main.sendTo(from, Link.LOOT_PAY, answer.array());
+        Main.log("loot: " + from + " gives " + amount + " gold to " + (slot == 0 ? "the host" : to != null ? to : "slot " + slot)
+                + (done ? "" : ": not done, it goes back to them"));
+    }
+
+    /** Joiner: the host's word on gold this player gave. */
+    private void paid(Game game, ByteBuffer body) {
+        Pay pay = paying.remove(body.getInt());
+        boolean done = body.get() != 0;
+        if (pay == null) return;
+        if (done) {
+            if (pay.back) addGold(game.player, -pay.amount);
+            main.tell("You gave " + pay.to.name() + " " + pay.amount + " gold");
+        } else {
+            if (!pay.back) addGold(game.player, pay.amount);
+            main.tell(pay.to.name() + " could not take it. Your gold is back");
+        }
+        Main.log("loot: the host " + (done ? "passed on" : "sent back") + " " + pay.amount + " gold for " + pay.to + "; this player's gold now " + game.player.gold);
+    }
+
+    private void tickPaying(Game game) {
+        if (paying.isEmpty()) return;
+        float delta = Gdx.graphics.getDeltaTime();
+        for (Pay pay : paying.values()) {
+            if (pay.back || (pay.age += delta) < PAY_TIMEOUT) continue;
+            pay.back = true;
+            addGold(game.player, pay.amount);
+            main.tell("Your gold is back: the host's game did not answer. It may need a newer version of the mod");
+        }
     }
 
     private boolean changed(int number, Entity entity) {
@@ -615,24 +691,10 @@ final class Loot extends Feature {
         }
         Item item = (Item) entity;
         int share = 0;
-        Player player = game.player;
         if (item instanceof Gold) {
             int amount = ((Gold) item).goldAmount;
-            List<Peer> sharers = sharers(from);
-            boolean hostShares = !main.downed.meOut();
-            int ways = 1 + sharers.size() + (hostShares ? 1 : 0);
-            int each = amount / ways;
-            share = amount - each * (ways - 1);   // the one who picked it up keeps what is left over
-            if (hostShares) {
-                player.gold += each;
-                if (goldSeen >= 0) goldSeen += each;
-            }
-            if (each > 0) {
-                for (Peer peer : sharers) sendGold(peer, each, amount, from.slot);
-            }
-            Main.log("loot: " + from + " found " + amount + " gold, split " + ways + " ways: " + share + " for them, " + each + (ways > 2 ? " each" : "") + " for "
-                    + (hostShares ? "the host" : "") + (hostShares && !sharers.isEmpty() ? " and " : "") + (sharers.isEmpty() ? "" : sharers.toString())
-                    + (hostShares ? "" : " (the host is out)") + " (host gold now " + player.gold + ")");
+            share = amount;
+            Main.log("loot: " + from + " found " + amount + " gold, all theirs");
         }
         ids.forget(number);
         sent.remove(number);
@@ -707,6 +769,7 @@ final class Loot extends Feature {
                 else if (type == Link.LOOT_TAKE) take(game, body, from);
                 else if (type == Link.LOOT_DROP) drop(game, body, from);
                 else if (type == LOOT_GOT) got(body, from);
+                else if (type == Link.LOOT_PAY) pay(game, body, from);
             } else if (!from.isHost()) {
                 Main.log("loot: a message of type " + type + " came from " + from + ", not the host; ignored");
             } else if (type == Link.LOOT_GIVE && test != null && test.loseGive(body.getInt(4))) {
@@ -729,6 +792,8 @@ final class Loot extends Feature {
                 returned(game, body);
             } else if (type == Link.LOOT_GOLD) {
                 gold(game, body);
+            } else if (type == Link.LOOT_PAY) {
+                paid(game, body);
             }
         } catch (RuntimeException bad) {
             Main.log("loot: a message of type " + type + " could not be read: " + bad);
@@ -1092,11 +1157,16 @@ final class Loot extends Feature {
     private void gold(Game game, ByteBuffer body) {
         int share = body.getInt(), found = body.getInt();
         int finder = body.hasRemaining() ? body.get() & 0xff : 0;
+        boolean gift = body.hasRemaining() && body.get() != 0;
         if (share < 0 || share > found) throw new IllegalArgumentException("a share of " + share + " of " + found + " gold");
         Player player = game.player;
-        player.gold += share;
-        goldBefore = player.gold;
+        addGold(player, share);
         Peer who = main.peer(finder);
+        if (gift) {
+            gotGold(player, who, share);
+            return;
+        }
+        // Only a host of 0.5.2 or before, which splits each find.
         main.tell((who != null ? who.name() : "Another player") + " found " + found + " gold: " + share + " is yours");
         Main.log("loot: " + (who != null ? who : "player " + finder) + " found " + found + " gold; this player's share is " + share + ", gold now " + player.gold);
     }

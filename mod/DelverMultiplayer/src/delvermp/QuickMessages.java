@@ -31,7 +31,7 @@ import java.util.Map;
  * and nothing a stranger types is ever shown (Link.SAY, Link.SAID).
  *
  * How a player says one: the quick key opens a small list at the left of the screen; a number key 1 to 9 says that
- * line and closes the list; the quick key again closes it, and so does a menu opening or eight seconds passing.
+ * line and closes the list; 0 opens the Multiplayer window's Give gold page instead; the quick key again closes it, and so does a menu opening or eight seconds passing.
  * While the list is open the number keys are kept from the game, so the hotbar does not change. Both keys are
  * caught as they reach the game's list of key events (Use.KeyCatcher), outside this mod's frame: the mod's frame
  * runs before the game takes in a frame's keys, and the game acts on a key and clears it in the same frame, so a
@@ -89,6 +89,8 @@ final class QuickMessages extends Feature implements Use.KeyCatcher {
     private boolean open;
     private float openedAt;
     private final IntArray picked = new IntArray();
+    /** 0 was pressed in the list: the Give gold page is to open (written by caught(), as picked is). */
+    private boolean giveGold;
 
     private final Limit mine = new Limit(SEND_BURST, SEND_REFILL);
     private float tooFastAt = -9f;
@@ -209,7 +211,11 @@ final class QuickMessages extends Feature implements Use.KeyCatcher {
         if (pressed >= com.badlogic.gdx.Input.Keys.NUM_0 && pressed <= com.badlogic.gdx.Input.Keys.NUM_9) number = pressed - com.badlogic.gdx.Input.Keys.NUM_0;
         if (pressed >= com.badlogic.gdx.Input.Keys.NUMPAD_0 && pressed <= com.badlogic.gdx.Input.Keys.NUMPAD_9) number = pressed - com.badlogic.gdx.Input.Keys.NUMPAD_0;
         if (number < 0) return false;
-        // A number the list has is said; 0 does nothing. Either way the hotbar does not take it.
+        // A number the list has is said; 0 opens the Give gold page. Either way the hotbar does not take it.
+        if (number == 0) {
+            giveGold = true;
+            open = false;
+        }
         if (number >= 1 && number <= COUNT) {
             picked.add(number);
             open = false;
@@ -244,6 +250,10 @@ final class QuickMessages extends Feature implements Use.KeyCatcher {
         if (open && now - openedAt > LIST_SECONDS) open = false;
         for (int i = 0; i < picked.size; i++) say(picked.get(i), now);
         picked.clear();
+        if (giveGold) {
+            giveGold = false;
+            main.menu.openGiveGold();
+        }
         if (!hinted && together) {
             hinted = true;
             addLine(GREY + "Quick messages: press " + keyName() + ", then a number" + END, now, 8f);
@@ -487,6 +497,8 @@ final class QuickMessages extends Feature implements Use.KeyCatcher {
                     listTable.add(label(KEY + n + END + "  " + words(n), scale)).left().padBottom(scale);
                     listTable.row();
                 }
+                listTable.add(label(KEY + "0" + END + "  Give gold", scale)).left().padTop(2f * scale);
+                listTable.row();
                 listTable.add(label(KEY + keyName() + END + "  " + GREY + "close" + END, scale)).left().padTop(2f * scale);
                 listTable.pack();
             }

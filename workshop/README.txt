@@ -5,7 +5,7 @@ Delver Multiplayer
 
 Co-op for Delver, for two to eight players: you and your friends in the same dungeon, in the same run.
 The host's game runs the world; all of you fight the same monsters, share the loot (first come; gold
-split evenly; experience for your own kills), take the stairs together, and revive each other. At zero
+is its finder's, and you can give each other some; experience for your own kills), take the stairs together, and revive each other. At zero
 health you are knocked down with 16 seconds on the clock (2 less each further time) and can crawl; another
 player stands over you and holds Use for 3 seconds. Out of time, you watch the others and are back beside
 them on the next floor. Each of you starts the run with a new character, and the run is saved on the
@@ -94,6 +94,8 @@ If joining fails, send us multiplayer-log.txt and modloader-log.txt from Delver'
 
 IN A RUN
 
+  T, then 0              opens the Give gold page: choose how much, then who gets it. It is also in
+                         the pause menu, under Multiplayer.
   T, then 1 to 9         says a quick message to everyone: 1 Thanks, 2 Over here, 3 Help, 4 Wait,
                          5 Let's go, 6 Yes, 7 No, 8 Sorry, 9 Take this. The others see who said it
                          and where they are. T again closes the list; while it is open the number

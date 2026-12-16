@@ -46,10 +46,12 @@ health; a crawl is 0.5 tiles a second; the count of knock-downs starts again wit
 the game is closed and the run continued.
 
 ### Loot: one world, first come (built)
-Every item exists once; whoever picks it up has it. Players can drop items for each other. Gold is split
-evenly among the players when anyone picks it up.
+Every item exists once; whoever picks it up has it. Players can drop items for each other. Gold belongs
+to whoever picks it up, and players can give each other gold (decided by the owner on 2026-12-16; until 0.5.2 it
+was split evenly).
 
-As built: the host decides who was first. The one who picks gold up keeps the odd coin. A key is used from
+As built: the host decides who was first. Gold is given from a menu page, from anywhere on the
+floor. A key is used from
 the pack of the player who opens the door.
 
 ### Characters: fresh for each run (built, for two players)
@@ -94,8 +96,8 @@ Defaults chosen on 2026-12-13 while building; the owner can change any of them.
   on. The run ends when every player is knocked down or out. A down player whose last partner leaves gets up.
 - **Out**: the view follows the nearest standing player and moves to another when that one goes down or
   leaves. Everyone who was out stands beside the party on the next floor.
-- **Loot**: first come among all players, decided by the host. Gold is split evenly among the players in the
-  level who are not out; the finder keeps what is left over. An item given to a player who left before their
+- **Loot**: first come among all players, decided by the host. Gold is all its finder's; anyone can give
+  gold to any other player on the floor. An item given to a player who left before their
   game had it goes back on the floor.
 - **Experience** goes to the player who hurt the monster last; a monster nobody had hurt counts for the host.
 - **Joining**: several players, at the camp before the first descent; a player already in the run can come

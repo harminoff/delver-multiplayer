@@ -1,9 +1,10 @@
-[b]0.5.2[/b]
+[b]0.5.3[/b]
 
-One fix. It plays with 0.5.0 and 0.5.1.
+From what players told us. It plays with 0.5.0 to 0.5.2, but the host needs 0.5.3 for both of these.
 
 [list]
-[*]No more black and magenta screen after Delver HD is switched off or unsubscribed. Delver HD's setup names its screen filter in the game's options, and the name stays when Delver HD goes; the game then painted the background of the main menu and every level black and magenta. Now the game is drawn without a filter until Delver HD is on again, or until you choose another filter in Options > Graphics. Your options file is not changed.
+[*]Gold now belongs to whoever picks it up. It is no longer split between the players.
+[*]Give gold to another player: press T then 0, or open Multiplayer in the pause menu and choose Give gold. Pick how much, then who gets it.
 [/list]
 
 Tested with games on one PC.

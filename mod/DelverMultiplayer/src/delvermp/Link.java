@@ -95,10 +95,13 @@ abstract class Link {
     /**
      * 96 to 111: Loot, the items lying in the shared level. TAKE is the joiner asking for one, GIVE and
      * REFUSE the host's answer; DROP is an item the joiner put down, PLACED and RETURNED the host's answer.
+     * GOLD, host to joiner: gold for this player, from 0.5.3 only a gift from another player. PAY (from 0.5.3),
+     * joiner to host: gold this player gives another; host to joiner: whether it was done. A host that does not
+     * know PAY never answers, and the giver has the gold back.
      */
     static final byte LOOT_MANIFEST = 96, LOOT_REPORT = 97, LOOT_SPAWN = 98, LOOT_DESPAWN = 99, LOOT_STATE = 100, LOOT_ASK = 101,
             LOOT_TAKE = 102, LOOT_GIVE = 103, LOOT_REFUSE = 104, LOOT_DROP = 105, LOOT_PLACED = 106, LOOT_RETURNED = 107,
-            LOOT_GOLD = 108, LOOT_GOT = 109, LOOT_TEST = 111;
+            LOOT_GOLD = 108, LOOT_GOT = 109, LOOT_PAY = 110, LOOT_TEST = 111;
     /**
      * 64 to 79: things in flight (Flight), each game of its own side's: arrows, spells, monsters' missiles, lit
      * bombs, the joiner's thrown items. SPAWN, the thing whole as it first flies; STATE, where each is and its
@@ -158,7 +161,7 @@ abstract class Link {
      *   LEVEL, HIT, HURT, PUSH, AFFLICT, MOVED, MIRROR_*, FIX_* (but those below), ECHO_*, LOOT_* (but those below),
      *              GO, AT, ALL_DOWN: the host's world, host to joiner only
      *   MIRROR_REPORT, MIRROR_ASK, MIRROR_HURT, MIRROR_LOOT, FIX_REPORT, FIX_ASK, FIX_USE, FIX_HIT, LOOT_REPORT,
-     *   LOOT_ASK, LOOT_TAKE, LOOT_DROP, LOOT_GOT (a joiner has the item it was given), RESEND: a joiner asking the host, or telling it what it did to the host's
+     *   LOOT_ASK, LOOT_TAKE, LOOT_DROP, LOOT_PAY, LOOT_GOT (a joiner has the item it was given), RESEND: a joiner asking the host, or telling it what it did to the host's
      *              world; the host's answer is the host's to send (to that joiner, or to all)
      *   REVIVING, REVIVE: meant for one player, the one being revived: sent with Main.sendTo (TO, see direct)
      *   LOOT_TEST  a test's script between two games

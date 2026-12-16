@@ -77,8 +77,8 @@ eight players with a mod check (see [Mods](#mods)), on the Steam Workshop (see [
   their own experience and kill count: a kill and its experience go to the player who hurt the monster
   last (burning, poison and traps count for whoever hurt it last). The players cannot hurt each other.
 - Both players share one set of items. What one picks up is gone for the other (the host decides who was
-  first); what one drops, or a dead monster or broken crate leaves, the other can pick up. Gold is split
-  evenly, and the one who picks it up keeps the odd coin.
+  first); what one drops, or a dead monster or broken crate leaves, the other can pick up. Gold belongs
+  to whoever picks it up, and a player can give some to another (0.5.3; before, it was split evenly).
 - The level's doors, buttons, Use triggers, movers (gates, platforms, pressure plates, falling floors),
   spikes and breakables are the host's in both games. The joiner's game runs none of them on its own. A
   joiner's Use on a door or button is done by the host's game with the joiner's keys, and a joiner's hit on
@@ -362,6 +362,7 @@ own menu parts, with everything the keys below do and what used to be set in tex
   Refresh; without Steam it says so.
 - Or type the host's address and press **Join**. The address is remembered.
 - **End the session** (host) or **Leave** (joiner), once a session is on.
+- **Give gold**, in a run with others (0.5.3): choose how much with Less and More, then press the player's button.
 - **Your player**: your name (when Steam does not give one), the figure your partner sees you as, with its
   picture, whether names are shown over heads, and whether quick messages are on (0.5.1).
 
@@ -374,6 +375,7 @@ It never leaves a room or a run.
   6 Yes, 7 No, 8 Sorry, 9 Take this. T again closes the list. While the list is open the number keys don't
   use the hotbar. If T is one of your key bindings, the next free letter of Y, G, H, B, N, U, Z, X, V is used
   (the tick box in **Your player** says which); `quickkey` in `multiplayer-settings.txt` names another.
+- **T, then 0** opens the Give gold page (0.5.3).
 - **The map** shows the other players: squares and edge arrows on the small map in the corner, squares with
   names on the whole map.
 - **The stairs** take the party only when everyone has pressed Use on them (in the camp, on the button beside
@@ -549,7 +551,7 @@ play is a new `Feature` on the list in `Main`, with message types from a range o
 |---------|------|
 | `Monsters` (with `RemotePlayer`, `Paths`, `JoinerHash`) | host: knockback, pushes, status effects and teleport traps on the joiner go to the joiner's game; monsters and what they shoot deal with both players |
 | `Mirror` (with `Fight`, `Ailments`) | joiner: shows the host's monsters and their status effects, and sends the host what the joiner does to them; whose kill a death was, and the experience for that player |
-| `Loot` | the items lying in the level are the host's: pickups, drops, gold |
+| `Loot` | the items lying in the level are the host's: pickups, drops, gold (the finder's), and gold one player gives another (`giveGold`: `Link.LOOT_PAY` to the host and its answer, `LOOT_GOLD` to the one who gets it) |
 | `Fixtures` | doors, buttons, triggers, movers, spikes and breakables are the host's |
 | `Echoes` | joiner: the sounds and messages of the host's buttons, triggers, movers and traps, and the lights and emitters a trigger switches |
 | `PartyStairs` (with `StairsGate`) | the stairs rule, the way out of the dungeon and the orb; a Use on a button that opens stairs is a Use on the stairs; `StairsGate` is the game's level change screen with one question first (a subclass put in `GameApplication.levelChangeScreen` while a session is on) |

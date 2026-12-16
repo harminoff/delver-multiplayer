@@ -24,6 +24,7 @@ import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
 import com.badlogic.gdx.scenes.scene2d.utils.TextureRegionDrawable;
 import com.badlogic.gdx.utils.Array;
 import com.interrupt.dungeoneer.GameApplication;
+import com.interrupt.dungeoneer.game.Game;
 import com.interrupt.dungeoneer.overlays.Overlay;
 import com.interrupt.dungeoneer.overlays.OverlayManager;
 import com.interrupt.dungeoneer.overlays.PauseOverlay;
@@ -75,6 +76,8 @@ final class Menu {
     private Screen menuScreen;
     private TextButton menuButton;
     private Label menuLine;
+    /** The steps of the Give gold page's Less and More; after the last one below what the player has, all of it. */
+    private static final int[] GIFTS = {1, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000};
     private Overlay pauseSeen;
     private TextButton pauseButton;
     private Runnable wanted;
@@ -159,6 +162,19 @@ final class Menu {
         }
         Main.log("menu: opened the window on the host's mods");
         return true;
+    }
+
+    /** Opens the window on its Give gold page, over the game being played (the quick key, then 0). */
+    void openGiveGold() {
+        if (open != null || Main.playing() == null || OverlayManager.instance == null) return;
+        if (!main.connected() || main.peers().isEmpty()) {
+            main.tell("Nobody is here to give gold to");
+        } else if (main.downed.meDown()) {
+            main.tell("Not while you are down");
+        } else {
+            OverlayManager.instance.push(new Window(true).withGold());
+            Main.log("menu: opened the window on Give gold");
+        }
     }
 
     // The game's own menus
@@ -384,6 +400,19 @@ final class Menu {
             this.dimScreen = inGame;
         }
 
+        /** The Give gold page: how much a press gives, what it shows (drawn again when that changes), its age. */
+        private boolean goldPage, goldAlone;
+        private int giving = 10;
+        private String goldShown = "";
+        private float goldAge;
+
+        Window withGold() {
+            goldPage = true;
+            goldAlone = stageTable == null;   // opened on this page (the quick key): Back closes the window
+            goldAge = 0f;
+            return this;
+        }
+
         /** Shown first on the Mods page, against the host's list. */
         Window withMods(java.util.List<Mods.Entry> host) {
             modsPage = true;
@@ -468,6 +497,10 @@ final class Menu {
             if (status != null) status.setText(statusText());
             if (stageTable != null && shown == Session.State.HOSTING && !playerPage && !partyShown.equals(partyNow())) makeLayout();
             if (stageTable != null && main.session.inRoom() && !playerPage && !invitePage && !modsPage && !roomShown.equals(main.session.roomNow())) makeLayout();
+            if (goldPage && stageTable != null) {
+                goldAge += delta;
+                if (!goldShown.equals(goldNow())) makeLayout();
+            }
             if ((friendsPage || publicPage) && stageTable != null) {
                 lookClock += delta;
                 if (lookClock > 4f) {
@@ -560,12 +593,18 @@ final class Menu {
             boolean room = shown == Session.State.ROOM || shown == Session.State.IN_ROOM;
             if (!room) invitePage = false;
             if (shown != Session.State.IDLE) publicPage = false;
-            Label header = label(modsPage ? (modsHost != null ? "The host's mods" : "Mods") : playerPage ? "Your player" : invitePage ? "Invite a Steam friend" : room ? "Waiting room"
+            if (!canGive()) goldPage = false;
+            Label header = label(goldPage ? "Give gold" : modsPage ? (modsHost != null ? "The host's mods" : "Mods") : playerPage ? "Your player" : invitePage ? "Invite a Steam friend" : room ? "Waiting room"
                     : friendsPage && shown == Session.State.IDLE ? "Steam friends hosting" : publicPage ? "Public games" : "Multiplayer");
             heading = header.getText().toString();
             header.setAlignment(1);
             content.add(header).colspan(3).width(210f).padBottom(2f);
             content.row();
+            if (goldPage) {
+                status = null;
+                goldPage(content);
+                return content;
+            }
             if (modsPage) {
                 status = null;
                 modsPage(content);
@@ -698,6 +737,16 @@ final class Menu {
                     partyShown = partyNow();
                     sizeRow(content, (main.peers().size() + 1) + " of " + Session.partySize() + " players", true);
                 }
+                if (canGive()) {
+                    content.add(add(content, "Give gold", new Runnable() {
+                        @Override
+                        public void run() {
+                            withGold();
+                            makeLayout();
+                        }
+                    })).colspan(3).fillX().padTop(4f);
+                    content.row();
+                }
             }
 
             Table foot = new Table();
@@ -718,6 +767,86 @@ final class Menu {
             })).align(16);
             content.add(foot).colspan(3).fillX().padTop(8f);
             return content;
+        }
+
+        private boolean canGive() {
+            return inGame && main.connected() && !main.peers().isEmpty() && Main.playing() != null;
+        }
+
+        /** What the Give gold page shows, as one string. */
+        private String goldNow() {
+            Game game = Main.playing();
+            StringBuilder now = new StringBuilder().append(game == null ? 0 : game.player.gold).append('/').append(giving).append('/').append(goldSaid());
+            for (Peer peer : main.peers()) now.append('/').append(peer.slot()).append(peer.here()).append(peer.name());
+            return now.toString();
+        }
+
+        /** The last thing the mod told the player since the page opened (how a gift went), for a few seconds. */
+        private String goldSaid() {
+            return saidClock < goldAge && saidClock < 6f ? said : "";
+        }
+
+        /** Give gold: how much (Less, More, up to all of it), and a button for each other player. */
+        private void goldPage(Table content) {
+            goldShown = goldNow();
+            final Game game = Main.playing();
+            final int gold = game.player.gold;
+            final int amount = Math.min(giving, gold);
+            content.add(note(gold == 0 ? "You have no gold." : "You have " + gold + " gold.", Color.WHITE)).colspan(3).width(210f).padTop(4f);
+            content.row();
+            if (gold > 0) {
+                Table row = new Table();
+                row.add(add(content, "Less", new Runnable() {
+                    @Override
+                    public void run() {
+                        int less = 1;
+                        for (int one : GIFTS) if (one < amount) less = one;
+                        giving = less;
+                        makeLayout();
+                    }
+                }));
+                Label much = label(amount + " gold" + (amount == gold ? " (all)" : ""));
+                much.setAlignment(1);
+                row.add(much).expandX().fillX();
+                row.add(add(content, "More", new Runnable() {
+                    @Override
+                    public void run() {
+                        int more = gold;
+                        for (int i = GIFTS.length - 1; i >= 0; i--) if (GIFTS[i] > amount && GIFTS[i] < gold) more = GIFTS[i];
+                        giving = more;
+                        makeLayout();
+                    }
+                }));
+                content.add(row).colspan(3).fillX().padTop(4f).padBottom(4f);
+                content.row();
+                for (final Peer peer : main.peers()) {
+                    String who = shortName(peer.name(), 20);
+                    if (peer.here()) {
+                        TextButton give = add(content, "Give to " + who, new Runnable() {
+                            @Override
+                            public void run() {
+                                Game now = Main.playing();
+                                if (now != null) main.loot.giveGold(now, peer, amount);
+                                makeLayout();
+                            }
+                        });
+                        content.add(give).colspan(3).fillX().padTop(2f);
+                    } else {
+                        content.add(note(who + " is not on this floor yet", Color.GRAY)).colspan(3).width(210f).padTop(2f);
+                    }
+                    content.row();
+                }
+            }
+            content.add(note(goldSaid(), new Color(0.93f, 0.79f, 0.19f, 1f))).colspan(3).width(210f).padTop(4f);
+            content.row();
+            content.add(add(content, "Back", new Runnable() {
+                @Override
+                public void run() {
+                    goldPage = false;
+                    if (goldAlone) close();
+                    else makeLayout();
+                }
+            })).colspan(3).align(8).padTop(4f);
         }
 
         /**
