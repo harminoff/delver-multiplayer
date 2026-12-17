@@ -79,7 +79,7 @@ Read the README section you need before changing that part; do not re-research w
    by the same factor, damage and numbers unchanged (`Toughness`; RULES.md "Difficulty"). Tested with one, two
    and four games on one PC; the 0.5 still needs tuning by play.
 4. Downed rough edges (a down player's screen shows 1 health, no pause menu while down, an out player still
-   hears from where they fell and holds a plate down).
+   holds a plate down, and hears running water from where they fell).
 5. Partner visuals (the partner is a monster figure, whatever they carry).
 6. More than two players: released as 0.4.0, up to eight at the host's choice (above); not played by
    people.

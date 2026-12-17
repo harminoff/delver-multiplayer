@@ -51,6 +51,11 @@ From what friends of the owner reported after playing. Plays with 0.5.0 to 0.5.2
   damage the thrower would take; it can knock a player down. Swords, arrows, wands and other thrown things still
   do nothing to other players. The host's bombs hurt guests of any version when the host has 0.5.3; a guest's bomb
   hurts each player who has 0.5.3 (for another guest to be shown it, the host passes it on in every version).
+- A player who is out hears what is round the player they watch. The game goes by where the body lies, so once the
+  party was about twelve tiles away its fights, doors and monsters were silent. Sounds near the body are no longer
+  heard. Running water is still heard from the body. Only the player who is out needs 0.5.3.
+- That a player is out is said once, when their time runs out. It was said again every fifteen seconds until the next
+  floor, to the player who was out and to everyone else. Each player needs 0.5.3 for their own screen.
 - The first flame on a door is on the door. The game put it in the corner of the map, for the host as well.
 - For testers: `burns`, `furniture=`, `faint`, `torch=`, `torchdoor`, `firebomb=`, `bombkind=`, `handbomb` and `beside=` set things alight and log what burns in each
   game (`BurnTest`).
@@ -59,7 +64,7 @@ From what friends of the owner reported after playing. Plays with 0.5.0 to 0.5.2
 - For testers: `pit=T` takes both players to the spider pit, `pitwatch` logs what moves and comes there, `pitgo=` and
   `pitwalk=` put and walk a player, and `wiring` lists what sets off what in a level (`PitTest`).
 - For testers: `sounds` counts the sounds a game starts and logs any that repeat, with what asked for them;
-  `eggs=`, `break=`, `tread=`, `puddle=` and `pad=` set up the two faults above (`SoundTest`).
+  `eggs=`, `break=`, `tread=`, `puddle=` and `pad=` set up the two faults above, and `chirp=` makes a sound by the other player and one by this one's body (`SoundTest`).
 - For testers: `say=T:0` opens the Give gold page; the page's buttons are `menu=` steps (`Less`, `More`,
   `Give to Ben`). The party loot script now checks that a pile is all its finder's.
 

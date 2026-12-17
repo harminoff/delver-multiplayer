@@ -36,6 +36,8 @@ import java.util.TreeMap;
  *   tread=T     at T, step on the nearest spider egg that breaks when stepped on, and stay there
  *   puddle=T    joiner: at T, put the puddle a broken egg leaves under the nearest monster in this game, where
  *               a level that was sent after an egg broke has one
+ *   chirp=T     every two seconds from T on, a sound of the game's where the first other player stands, and a
+ *               different one where this player's body is, both quiet twelve tiles off (with sounds: which are heard)
  *   pad=T:S     host: at T, put the game's pressure trap on the floor one tile along, stand on it for S seconds,
  *               walking about on it, and step off again
  */
@@ -45,10 +47,11 @@ final class SoundTest extends Feature {
     private static final String[] EGGS = {"Spider_Egg_0", "Spider_Egg_1", "Hanging_Spider_Egg_0", "Hanging_Spider_Egg_1"};
 
     private final boolean on = Dev.has("sounds");
-    private final float eggsAt = number("eggs", 0), treadAt = number("tread", 0), puddleAt = number("puddle", 0), padAt = number("pad", 0), padFor = number("pad", 1);
+    private final float eggsAt = number("eggs", 0), treadAt = number("tread", 0), puddleAt = number("puddle", 0), padAt = number("pad", 0), padFor = number("pad", 1), chirpAt = number("chirp", 0);
+    private float chirpClock;
     private final float[] breakAt = times("break");
     /** Nothing here runs in a game nobody asked it of. */
-    private final boolean wanted = on || eggsAt >= 0f || treadAt >= 0f || puddleAt >= 0f || padAt >= 0f || breakAt.length > 0;
+    private final boolean wanted = on || eggsAt >= 0f || treadAt >= 0f || puddleAt >= 0f || chirpAt >= 0f || padAt >= 0f || breakAt.length > 0;
     private boolean eggsDone, treadDone, puddleDone, padOn, padDone;
     private int broken;
     private boolean slowed;
@@ -149,6 +152,12 @@ final class SoundTest extends Feature {
             }
         }
         pad(me);
+        if (due(chirpAt) && (chirpClock += delta) >= 2f && main.firstPeer() != null) {
+            chirpClock = 0f;
+            Peer peer = main.firstPeer();
+            Audio.playPositionedSound("clang.mp3", new com.badlogic.gdx.math.Vector3(peer.x(), peer.y(), peer.z()), 0.8f, 12f);
+            Audio.playPositionedSound("splash2.mp3", new com.badlogic.gdx.math.Vector3(me.x, me.y, me.z), 0.8f, 12f);
+        }
     }
 
     private void pad(Player me) {

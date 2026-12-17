@@ -273,8 +273,8 @@ looks or sounds are each player's own business.
   its ribs, the animated skull is a blue blob with a pale patch, and a worm keeps its red feelers. A texture
   mod that changes a single pixel of a sheet loses that sheet's shipped backs. There are only fronts and backs, no side views; a monster that is dying or
   dead, a corpse, and everything that is not a monster keep the game's art. A down player's own screen shows 1 health, and the
-  pause menu doesn't open while down. A player who is out keeps hearing sounds from where they fell, and
-  holds down a pressure plate they fell on.
+  pause menu doesn't open while down. A player who is out hears what is round the player they
+  watch (0.5.3), but running water still from where they fell, and holds down a pressure plate they fell on.
 - Where the stairs up from Dungeon 1 lead is the host's player's: a player who came down by a warp they can
   go back through (the camp's way into its first level) goes back to the camp by them, as in the game alone,
   and the joiner's game follows the host's on it. In the ending, if the host goes on from the win screen to
@@ -516,7 +516,7 @@ Each feature's own test options are listed at the top of its test class:
 | `FightTest` | `arm=ITEM`, `fight=T`, `toss=T`, `aim=player`, `reach`, `fightfor=S`, `away=T`, `potion=TYPE`, host `bait=ITEM` | `"tough,dungeon,arena,clear,spawn=SKELETON,quit=80" "arena,tough,arm=Iron sword,fight=6,reach,quit=70"` |
 | `LootTest` | `loot` (a scripted run of pickups, drops, races and a level change, in both games) | `"tough,dungeon,arena,clear,loot,quit=185" "arena,tough,loot,quit=175"` |
 | `FixturesTest` | `opendoor=T`, `watchdoor=T`, `gate` (with sounds and a linked light), `lock`, `key=T`, `press=T`, `smash=T`, `plate=T` | `"tough,dungeon,arena,clear,opendoor=6,gate,lock,press=24,smash=30,onward=60,quit=95" "arena,tough,watchdoor=3,opendoor=12:21,key=16,press=17,smash=38,plate=46,quit=90"` |
-| `SoundTest` (0.5.3) | `sounds` (count the sounds this game starts; one that starts five times or more in a second is logged as "REPEATING", with the code that asked for it), host `eggs=T`, `pad=T:S`; either `break=T+T`, `tread=T`; joiner `puddle=T` | `--fresh-coop "tough,dungeon,arena,clear,sounds,eggs=3,spawn=ZOMBIE,spawnhp=500,pad=30:8,quit=75" "arena,tough,sounds,tread=5,puddle=14,quit=65"`: no REPEATING line but `torch.mp3` as a level starts, and the same few `trap_activate.mp3` in both games |
+| `SoundTest` (0.5.3) | `sounds` (count the sounds this game starts; one that starts five times or more in a second is logged as "REPEATING", with the code that asked for it), host `eggs=T`, `pad=T:S`; either `break=T+T`, `tread=T`; joiner `puddle=T`; either `chirp=T` (a sound by the other player and one by this player's body) | `--fresh-coop "tough,dungeon,arena,clear,sounds,eggs=3,spawn=ZOMBIE,spawnhp=500,pad=30:8,quit=75" "arena,tough,sounds,tread=5,puddle=14,quit=65"`: no REPEATING line but `torch.mp3` as a level starts, and the same few `trap_activate.mp3` in both games |
 | `BurnTest` (0.5.3) | `burns` (log which doors and breakables burn in this game, and with how many flames), host `furniture=T`, `faint`; either `torch=T:N`, `torchdoor`, `beside=T`, `bombkind=NAME`, `handbomb` (it goes off in the hand), `firebomb=T` (with FightTest's `fight=T`, `aim=player`: the attack key lights and throws it, the drop key does not light it) | `--fresh-coop "tough,dungeon,arena,clear,furniture=3,burns,quit=70" "arena,tough,burns,torch=6:2,quit=62"`, then `torch=6:2` on the host instead: the "burning here" lines show the same numbers and counts in both logs, under a second apart by their own clocks |
 | `PitTest` (0.5.3) | host `pit=T` (T seconds after both are in a dungeon level, warp to the spider pit); either `pitwatch` (log what moves, comes and goes off), `pitgo=T:X:Y+...` (be put there), `pitwalk=T:X:Y:S` (walk that way for S seconds), `wiring` (list what sets off what in each level). A guest at the pillar: host `tough,dungeon,arena,clear,pit=3,pitwatch,quit=85`, guest `arena,tough,pitwatch,pitgo=3:3.6:10.5+16:9.8:11.36+20:6:3.5,pitwalk=5:2.31:10.5:3,quit=77` |
 | `CorpseTest` (0.5.3) | host `corpses=T:N`, `corpseburn`, `corpsequick`, `corpserise=T`; either `corpselog`, `corpsehit=T:D+...`, `corpsehack=T:S` (real swings), `corpsepush=T`, `corpseboom=T`. Host `tough,dungeon,arena,clear,corpses=3:5,corpseburn,corpselog,corpsehit=22:6,corpsepush=26,quit=75`, guest `arena,tough,corpselog,corpsehit=24:5+30:4+33:4+36:4,corpsepush=28,corpseboom=40,quit=67`: the `corpselog` lines of both games should agree |
@@ -568,7 +568,7 @@ play is a new `Feature` on the list in `Main`, with message types from a range o
 | `NameTag` (in `Main`) | the other player's name over their head: the game's own `Text`, turned to this game's camera every frame |
 | `Menus` | open menus don't stop the game while connected (`Overlay.pausesGame` cleared, and put back when the connection ends); first on the list. While Escape is held over a menu the flag goes back for that frame and `Menus.escapeCheck` (last in `Main`'s frame) runs the world's turn itself |
 | `Flight` | things in flight: each game sends what its own side has flying, the other shows a harmless copy; the joiner's arrows that land become drops |
-| `Downed` | knocked down, crawling, revive, out until the next floor; last on the list, so it sees a fall to zero health before the game does |
+| `Downed` | knocked down, crawling, revive, out until the next floor; last on the list, so it sees a fall to zero health before the game does. `Ears` (0.5.3) is what an out player hears |
 | `Backs` (with `ShippedBacks` and `BackPainter`; not on the list: `Main` calls it every frame of the co-op game, joined or not) | monsters seen from behind: a back sheet for each monster sheet (the shipped one, else painted), which way each monster faces, front or back in each game |
 
 `Toughness` (0.4.0) is not on the list either: `Main` calls it every frame the host plays the co-op run, joined
@@ -1046,6 +1046,11 @@ not (they live outside it); a monster or frame they did not cover keeps the pain
   host's game does that itself when a joiner is near); of several flames on one thing it often fails to take away
   one that burnt out, which then goes on burning; and it hangs the first flame of a level's door at 0, 0 in the map
   unless the door already has a list of what hangs from it.
+- What an out player hears (`Ears`, 0.5.3). The game works out a sound's volume from its own player, and one that
+  would be silent is made, never started, and cleared away in the same frame, so nothing that looks at the level each
+  frame sees it. While this player is out, the level's list of things to clear away (`toDelete`, transient, so never
+  saved) is one that looks at what is put on it, and the sound is started from where the view is. Tested on 2026-12-16
+  with two and three games on one PC, the host out and a guest out, by counting the sounds started; not listened to.
 - Players' bombs (0.5.3). Nothing is hurt twice because each player is hurt in one place. The host's bombs, lit or
   thrown, take their turn with the stand-ins in the level (`Monsters.hazard`), so what they do reaches a guest as a
   monster's bomb does. A guest's bomb ends in that guest's game, and each other game does to its own player what the

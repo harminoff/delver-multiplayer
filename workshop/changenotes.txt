@@ -1,6 +1,6 @@
 [b]0.5.3[/b]
 
-From what players told us. It plays with 0.5.0 to 0.5.2, but the host needs 0.5.3 for most of these, and each guest needs it for the last five.
+From what players told us. It plays with 0.5.0 to 0.5.2, but the host needs 0.5.3 for most of these, and each guest needs it for the last seven.
 
 [list]
 [*]Gold now belongs to whoever picks it up. It is no longer split between the players.
@@ -13,6 +13,8 @@ From what players told us. It plays with 0.5.0 to 0.5.2, but the host needs 0.5.
 [*]Fixed: everyone now sees the flames a Fire Bomb leaves on the floor, not only the player who threw it.
 [*]Fixed: corpses now take blows and burst for everyone together, and a burning one burns guests too.
 [*]New: bombs and thrown potions hurt the other players too, so mind where you throw. A thrown healing potion heals them. Swords, arrows and spells still pass your friends by.
+[*]Fixed: when you are out, you now hear what is around the player you are watching, not what is around your body.
+[*]Fixed: the message that a player is out no longer comes back every 15 seconds.
 [/list]
 
 Tested with games on one PC.

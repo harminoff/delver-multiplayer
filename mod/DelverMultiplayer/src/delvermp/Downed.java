@@ -21,7 +21,6 @@ import com.interrupt.dungeoneer.tiles.Tile;
 
 import java.lang.reflect.Field;
 import java.nio.ByteBuffer;
-import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -98,7 +97,7 @@ final class Downed extends Feature {
     private static final float STATE_EVERY = 1f, STATE_EVERY_DOWN = 0.25f, PROGRESS_EVERY = 0.1f;
     /** A revive in progress stops the countdown for this long after each word of it from the other game. */
     private static final float PAUSE_HOLD = 0.4f;
-    private static final float STATUS_EVERY = 0.1f, REMIND_EVERY = 15f;
+    private static final float STATUS_EVERY = 0.1f;
     /** Out: the view sits this far behind the player followed (at most) and this far above their eyes. */
     private static final float WATCH_BACK = 1.4f, WATCH_LIFT = 0.2f;
     /** Turning with the keys while knocked down, radians a second. */
@@ -155,7 +154,7 @@ final class Downed extends Feature {
     /** Holding Use over a player someone else is already reviving: who that someone is (else null). */
     private Peer blockedBy;
     private boolean inReach;
-    private float stateClock, progressClock, statusClock, remindClock;
+    private float stateClock, progressClock, statusClock;
     private int lastWhole = -1;
     /** Out: the player whose view this one follows; null when nobody standing is in the level. */
     private Peer following;
@@ -174,6 +173,9 @@ final class Downed extends Feature {
     /** Keys taken out of the game's input while reviving (attack, drop), given back from the keyboard afterwards. */
     private final Array<Integer> heldBack = new Array<Integer>();
     private static Field[] mouseFlags;
+
+    /** Out: what is heard, from where the view is. */
+    private final Ears ears = new Ears();
 
     /** For the stand-in of a knocked-down player: darker. */
     private final Color downTint = new Color(0.6f, 0.2f, 0.2f, 1f);
@@ -344,6 +346,12 @@ final class Downed extends Feature {
         if (state == KNOCKED) countDown(game, delta);
         if (state == KNOCKED) crawl(game, delta);
         else if (state == OUT) watch(game, delta);
+        if (state == OUT && !ending) {
+            float[] view = watchingFrom(player);
+            ears.at(game, view[0], view[1], delta);
+        } else {
+            ears.off();
+        }
         revive(game, delta);
         showStandIns();
         status(delta);
@@ -385,7 +393,6 @@ final class Downed extends Feature {
                 }
             }
             if (other.state == OUT && was != OUT) {
-                remindClock = 0f;
                 main.tell(Partner(from) + " ran out of time: they will be back at the next floor");
             }
             if (other.state == UP && was != UP) main.tell(was == OUT ? Partner(from) + " is back" : Partner(from) + " is back up");
@@ -429,6 +436,7 @@ final class Downed extends Feature {
 
     @Override
     void levelShared(Game game) {
+        ears.off();
         Player player = game.player;
         boolean newFloor = main.hosting() ? game.level != lastLevel : main.sharedLevelId() != lastLevelId;
         lastLevel = game.level;
@@ -492,6 +500,7 @@ final class Downed extends Feature {
 
     @Override
     void stopped() {
+        ears.off();
         others.clear();
         turnedAway.clear();
         inReach = false;
@@ -639,7 +648,6 @@ final class Downed extends Feature {
         player.dyingAnimation = view;
         player.yrot = -0.25f;
         keepDown(player);
-        remindClock = 0f;
         sendState();
         main.tell("Out of time: you will be back at the next floor");
         Main.log("out of time after knock-down " + timesDown + ": out until the next floor; the body stays at " + round(player.x) + ", " + round(player.y)
@@ -698,6 +706,7 @@ final class Downed extends Feature {
     private void end(Game game, String why) {
         ending = true;
         endedGame = game;
+        ears.off();
         reviving = 0f;
         target = null;
         blockedBy = null;
@@ -1110,10 +1119,12 @@ final class Downed extends Feature {
         }
     }
 
-    /** One line on screen for the state of things, refreshed often so it neither stacks up nor flickers. */
+    /**
+     * One line on screen for the state of things, refreshed often so it neither stacks up nor flickers. That somebody
+     * is out is said once, when it happens: nothing can be done about it, so it is not said again.
+     */
     private void status(float delta) {
         statusClock += delta;
-        remindClock += delta;
         String text = null;
         boolean many = main.peers().size() > 1;
         if (state == KNOCKED) {
@@ -1136,10 +1147,6 @@ final class Downed extends Feature {
                 text = Partner(down) + " is down: " + (int) Math.ceil(Math.max(0f, secondsLeft(down))) + " s left" + (more > 0 ? " (and " + more + " more)" : "")
                         + "\nStand over them and hold " + useKey() + " for " + (int) REVIVE_SECONDS + " seconds";
             }
-        } else if (remindClock >= REMIND_EVERY && (state == OUT || (state == UP && anyOut()))) {
-            remindClock = 0f;
-            Game.ShowMessage(state == OUT ? "You are out: you will be back at the next floor" : outLine(), 3f);
-            return;
         }
         if (text != null && statusClock >= STATUS_EVERY) {
             statusClock = 0f;
@@ -1161,23 +1168,6 @@ final class Downed extends Feature {
             }
         }
         return best;
-    }
-
-    private boolean anyOut() {
-        for (Peer peer : main.peers()) {
-            if (out(peer)) return true;
-        }
-        return false;
-    }
-
-    /** "Your partner is out: ...", or with more players, who is. */
-    private String outLine() {
-        List<Peer> gone = new ArrayList<Peer>();
-        for (Peer peer : main.peers()) {
-            if (out(peer)) gone.add(peer);
-        }
-        if (main.peers().size() < 2) return "Your partner is out: they will be back at the next floor";
-        return PartyStairs.nameList(gone) + (gone.size() > 1 ? " are" : " is") + " out: back at the next floor";
     }
 
     /** For the log: "the other player" with two players, else who ("player 2 (Ben)"). */

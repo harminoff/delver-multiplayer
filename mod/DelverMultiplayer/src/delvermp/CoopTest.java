@@ -353,6 +353,7 @@ final class CoopTest extends Feature {
             }
         }
         out.append("; health ").append(player.hp).append(" of ").append(player.maxHp);
+        if (Game.messageTimer > 0f && Game.message.size > 0) out.append("; on screen: ").append(Game.message.toString(" / "));
         Main.log(out.toString());
     }
 
