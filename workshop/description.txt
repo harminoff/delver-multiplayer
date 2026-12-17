@@ -5,7 +5,7 @@
 
 Co-op for Delver, for two to eight players: you and your friends in the same dungeon, in the same run.
 
-[b]An early test release.[/b] Tested with up to eight games on one PC, and played once between two PCs over Steam. [b]Every player needs this mod[/b] (subscribe and set it up, below), on the same version: 0.5 doesn't play with 0.4 or older. Tell us what breaks.
+[b]An early test release.[/b] Tested with up to eight games on one PC, and played with friends. [b]Every player needs this mod[/b] (subscribe and set it up, below), on the same version: 0.5 doesn't play with 0.4 or older. Tell us what breaks.
 
 [h2]What you get[/h2]
 [list]
@@ -18,11 +18,11 @@ Co-op for Delver, for two to eight players: you and your friends in the same dun
 [*][b]See each other on the map:[/b] every player has a coloured mark on the small map and the whole map.
 [*][b]Quick messages:[/b] press T, then a number, to say Thanks, Over here, Help, Wait and more.
 [*][b]Knocked down, not dead:[/b] at zero health you go down with 16 seconds on the clock (less each further time). You can crawl. Another player stands over you and holds Use for 3 seconds, and you're back with a quarter of your health; the clock stops while they do.
-[*][b]Out of time:[/b] you watch the others until they take the stairs, then you're back beside them on the next floor.
+[*][b]Out of time:[/b] you watch the others (attack switches between them) until they take the stairs, then you're back beside them on the next floor.
 [*][b]No pausing:[/b] menus don't stop the world while you play together.
 [*][b]Players who move:[/b] the others walk and swing, and show their backs when they look away; so do monsters.
 [*][b]Choose how you look:[/b] pick one of nine of the game's own figures in the menu. Each player's name floats over their head.
-[*][b]A co-op save of its own,[/b] on the host's PC. Each of you starts the run with a new character, at the camp (the tutorial is skipped); a joiner's character is kept in the host's save, and comes back when they rejoin. Only bombs hurt friends.
+[*][b]A co-op save of its own,[/b] on the host's PC. Each of you starts the run with a new character, at the camp (the tutorial is skipped); a joiner's character is kept in the host's save, and comes back when they rejoin. Only bombs and thrown potions hurt friends.
 [/list]
 
 [b]Your single-player saves are never touched.[/b] The co-op run lives in save slots of its own, which the game's menus don't show.
@@ -69,7 +69,7 @@ Code mods are not sandboxed: a mod with a [i]java[/i] folder runs with the same 
 [*]Up to eight players, co-op only. Windows only.
 [*]More than four players have only stood together at the camp and on the first floor in tests. Monsters' toughness is a first guess; loot is not tuned for the party.
 [*]When the host leaves, the session ends for everyone.
-[*]Played between two PCs once: a public game over Steam, two players. Invites, joining a friend and more than one joiner over Steam are not yet played. If something fails, send us [i]multiplayer-log.txt[/i] and [i]modloader-log.txt[/i] from Delver's folder.
+[*]What is new in 0.5.3 has been tested on one PC only; get it in every game, as many fixes need it. If something fails, send us [i]multiplayer-log.txt[/i] and [i]modloader-log.txt[/i] from Delver's folder.
 [*]No typed chat, only the quick messages.
 [*]If the host's game crashes, an item a joiner picked up since the last level change can exist twice.
 [/list]

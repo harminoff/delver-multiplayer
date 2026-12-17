@@ -6,9 +6,9 @@ same dungeon, in the same run (up to eight, at the host's choice, since 0.4.0). 
 [RULES.md](RULES.md) (how a co-op run plays, and which rules are decided) and [CHANGELOG.md](CHANGELOG.md).
 Read the README section you need before changing that part; do not re-research what it already records.
 
-## Where it stands (2026-12-14)
+## Where it stands (2026-12-16)
 
-- **Released: 0.5.2** (2026-12-14, uploaded when the owner asked; 0.5.0 and 0.5.1 went up the same day), on the Steam Workshop as item **3855135530**, which is **public** (the
+- **Released: 0.5.3** (2026-12-16, uploaded when the owner asked; 0.5.0, 0.5.1 and 0.5.2 went up on 2026-12-14), on the Steam Workshop as item **3855135530**, which is **public** (the
   owner asked for that on 2026-12-13). 0.3.5 was uploaded from commit `f0803a7`; 0.4.0 and 0.5.0 are the
   commits headed "Release 0.4.0" and "Release 0.5.0", and 0.5.1 is `accaceb` ("Release 0.5.1: ..."). The GitHub remote `origin` is private;
   this file is on `master` (before 2026-12-13 it lived only on a local `claude-md` branch, now behind).
@@ -57,6 +57,11 @@ Read the README section you need before changing that part; do not re-research w
   Still never played: an invite sent and accepted, a friend joining from the friends list, more than one
   joiner over Steam, the joiner's own log. One Steam account cannot be both players, so on this PC a
   Steam-on pair gets as far as the lobby and the lists, and then the connection breaks.
+- **0.5.3** (2026-12-16, the commit headed "Release 0.5.3"): what the owner's friends reported after playing. Gold is
+  its finder's and can be given; repeating sounds, egg webs, fire, the Pit's pillar and corpses are the same in every
+  game; bombs and thrown potions hurt players; the door out of the dungeon and the ending work for guests; an out
+  player's view is steady, hears the party and switches with attack. Still protocol 6. Tested with two to four games
+  on one PC; not between two PCs, not over Steam, not with a real gamepad.
 - **0.5.2** (2026-12-14, the commit headed "Release 0.5.2"): the black and magenta screen. A
   friend, and then the owner, saw the level behind the main menu and every level drawn flat black and
   magenta with this mod on and Delver HD off. Cause: Delver HD's setup writes its screen filter into the
@@ -65,7 +70,7 @@ Read the README section you need before changing that part; do not re-research w
   mod's own launch line has now been used on the owner's real game (`multiplayer-setup-log.txt` is there).
 - Current limits, in full: "What it does not do yet" in the README. The main ones: up to eight players
   (two in the released version); co-op only, no other way of playing yet; players hurt each other only with bombs and
-  thrown potions (0.5.3, not released);
+  thrown potions (0.5.3);
   the whole party is always in one level; Windows only; no classes; only monsters' health (and their
   experience) is tuned for the number of players, by a first guess (0.4.0; nothing in 0.3.5); the run lives on the host's PC and ends for all when the host leaves; an item can exist twice after a host crash; a partner can still crash
   your game (memory) or cheat with their own character and drops; public games have no block list or chat,

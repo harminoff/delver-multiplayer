@@ -21,4 +21,4 @@ From what players told us. It plays with 0.5.0 to 0.5.2, but the host needs 0.5.
 [*]Fixed: when anyone finishes the game at the very end, host or guest, everyone has won.
 [/list]
 
-Tested with games on one PC.
+Everyone should have 0.5.3: Steam updates it by itself. Tested with several games on one PC.

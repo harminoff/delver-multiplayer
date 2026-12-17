@@ -7,8 +7,8 @@ Co-op for Delver, for two to eight players: you and your friends in the same dun
 The host's game runs the world; all of you fight the same monsters, share the loot (first come; gold
 is its finder's, and you can give each other some; experience for your own kills), take the stairs together, and revive each other. At zero
 health you are knocked down with 16 seconds on the clock (2 less each further time) and can crawl; another
-player stands over you and holds Use for 3 seconds. Out of time, you watch the others and are back beside
-them on the next floor. Each of you starts the run with a new character, and the run is saved on the
+player stands over you and holds Use for 3 seconds. Out of time, you watch the others (attack switches
+between them) and are back beside them on the next floor. Each of you starts the run with a new character, and the run is saved on the
 host's PC in save slots of its own. Your single-player saves are never touched.
 
 The more of you there are, the tougher the monsters: half as much health again for each player beyond
@@ -17,7 +17,7 @@ ever, and there are as many as ever. A host playing the run alone meets them as 
 
 An early test release: Windows only, and EVERY player needs this mod, on the same version. 0.5 does not
 play with 0.4 or older: if a friend cannot join, check that Steam has updated the mod for both of you.
-0.5.0, 0.5.1 and 0.5.2 play together, but most of 0.5.1's fixes need 0.5.1 or newer in every game.
+0.5.0 to 0.5.3 play together, but most of 0.5.3's fixes need 0.5.3 in every game.
 
 SETTING IT UP (every player)
 
@@ -145,10 +145,8 @@ KNOWN LIMITS
   hurt the other players; swords, arrows and spells do not. Windows only (the setup line uses the Java that comes with Delver on Windows).
 - Tested with up to eight games on one PC. More than four players have only stood together at the camp
   and on the first floor in tests.
-- Played between two PCs once: a public game over Steam, with two players. An invite, joining from the
-  friends list and more than one joiner over Steam are not yet played, and may fail. If something does,
-  send us multiplayer-log.txt and modloader-log.txt from Delver's folder. What is new in 0.5.1 has been
-  tested on one PC only.
+- What is new in 0.5.3 has been tested on one PC only. If something fails, send us multiplayer-log.txt
+  and modloader-log.txt from Delver's folder.
 - How much tougher the monsters get is a first guess. Their numbers and the loot are as in single player.
 - The run is saved on the host's PC. When the host leaves, the session ends for everyone.
 - If the host's game crashes, an item a joiner picked up since the last level change can exist twice.

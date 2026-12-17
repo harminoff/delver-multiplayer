@@ -3,7 +3,7 @@
 The first `## ` heading is the version `tools\package-workshop.ps1` puts in the Workshop item's `version.txt`.
 For each upload, add a heading here and write the change notes for Steam in `workshop\changenotes.txt`.
 
-## 0.5.3 (not released yet)
+## 0.5.3 (2026-12-16)
 
 From what friends of the owner reported after playing. Plays with 0.5.0 to 0.5.2 (protocol 6).
 

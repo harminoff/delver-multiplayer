@@ -5,7 +5,7 @@ same dungeon (see [More than two players](#more-than-two-players)). The host's g
 see, fight, pick up and use. The first co-op rules (stairs, downed and revive, shared loot and experience)
 are in. Most of it has been tested with games on one PC; one game has been played between two PCs, over Steam, with two
 players (0.5.0).
-The rules it is being built towards are in [RULES.md](RULES.md). The current release is **0.5.2**, for up to
+The rules it is being built towards are in [RULES.md](RULES.md). The current release is **0.5.3**, for up to
 eight players with a mod check (see [Mods](#mods)), on the Steam Workshop (see [Getting it](#getting-it-steam-workshop)); what changed in each version is in
 [CHANGELOG.md](CHANGELOG.md).
 
