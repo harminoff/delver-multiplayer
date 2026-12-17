@@ -122,8 +122,12 @@ final class NameTag {
         if (GameManager.renderer != null && GameManager.renderer.camera != null) {
             // The camera's x and z are the world's x and y.
             Vector3 camera = GameManager.renderer.camera.position;
-            tag.rotation.z = (float) Math.toDegrees(Math.atan2(camera.x - tag.x, camera.z - tag.y));
-            distance = (float) Math.hypot(camera.x - tag.x, camera.z - tag.y);
+            // In a Custom Game level of floors, a player on another floor is drawn at the spot on the camera's floor right
+            // above or below where they stand.
+            float[] by = Floors.shift(level, tag.x, tag.y, camera.x, camera.z);
+            float x = tag.x + by[0], y = tag.y + by[1];
+            tag.rotation.z = (float) Math.toDegrees(Math.atan2(camera.x - x, camera.z - y));
+            distance = (float) Math.hypot(camera.x - x, camera.z - y);
         }
         // Over the camera itself the letters would be edge-on or a smear: the renderer skips a hidden entity.
         tag.hidden = distance < TOO_NEAR;

@@ -141,6 +141,26 @@ public final class Main implements Runnable {
     };
     /** Messages received, in order, each with who sent it, waiting for a level to be in play. */
     private final Array<Mail> mail = new Array<Mail>();
+    /** Joiner: the layout of the level of floors about to come (Floors, Link.FLOORS), or null for a plain level. */
+    private String floorsText;
+    /** Whether Custom Game has been told that other players share this game's level (Floors.partner). */
+    private boolean floorsTold;
+    /**
+     * For Custom Game: what this mod gives its turn or places in a level of floors, so that mod doesn't. On the host the
+     * monsters and things that hurt a player that take their turn here (Monsters.runs); on a joiner every monster and every
+     * item the host's game says where it is.
+     */
+    private final java.util.function.Predicate<Object> runHere = new java.util.function.Predicate<Object>() {
+        @Override
+        public boolean test(Object thing) {
+            Game game = Game.instance;
+            if (!(thing instanceof Entity) || !connected() || game == null || game.level != shared || sharedId == 0) return false;
+            if (hosting) return monsters.runs(game, (Entity) thing);
+            return thing instanceof com.interrupt.dungeoneer.entities.Monster || loot.hosts((Entity) thing);
+        }
+    };
+    /** The other players' name tags, for Custom Game (reused each frame while the number of players stays the same). */
+    private Entity[] tagsGiven = new Entity[0];
 
     private static final class Mail {
         final Peer from;
@@ -252,6 +272,10 @@ public final class Main implements Runnable {
         receive();
         checkLinks();
         if (hosting && rosterDirty && !peers.isEmpty()) sendRoster();
+        if (connected() != floorsTold) {
+            floorsTold = connected();
+            Floors.partner(floorsTold ? runHere : null);
+        }
 
         victory.look();
 
@@ -286,6 +310,7 @@ public final class Main implements Runnable {
         backs.frame(game, together);
         // After Downed has said whether each stand-in shows, and after it has been placed.
         for (Peer peer : peersView) peer.tag.frame(game, peer.standIn, peer.look, peer.name(), downed.knocked(peer));
+        if (isShared(game.level) && Floors.on(game.level)) floorsFrame(game);
         // Last: Escape held over a menu stops the game's tick as alone, and the world's turn is taken here instead.
         menus.escapeCheck(game);
     }
@@ -302,6 +327,10 @@ public final class Main implements Runnable {
             // A player who left meanwhile: what they said is not delivered.
             if (!peers.contains(message.from) || message.from.muted) continue;
             try {
+                if (message.type == Link.FLOORS) {
+                    if (message.from.isHost() && !hosting) floorsText = new String(message.body, Characters.UTF8);
+                    continue;
+                }
                 if (message.type == Link.LEVEL) {
                     if (message.from.isHost()) takeLevel(game, message.body);
                     continue;
@@ -588,8 +617,12 @@ public final class Main implements Runnable {
             if (mail.get(i).from == peer) mail.removeIndex(i);
         }
         removeStandIn(peer);
+        // Before the features forget them: whether they carried the orb, and where they stood.
+        boolean carried = stairs.carriesOrb(peer), there = peer.here();
+        float x = peer.x(), y = peer.y(), z = peer.z();
         for (Feature feature : features) feature.left(peer);
         session.peerLeft(peer, why);
+        stairs.orbStays(playing(), peer, carried, there, x, y, z);
         tell(why != null ? peer.name() + " is gone: " + why : peer.name() + " left");
         rosterDirty = true;
         if (peers.isEmpty()) {
@@ -736,6 +769,7 @@ public final class Main implements Runnable {
                 return;
             }
             case Link.LEVEL:
+            case Link.FLOORS:
                 return;   // never a joiner's to send
             case Link.ROSTER:
             case Link.FROM:
@@ -932,17 +966,24 @@ public final class Main implements Runnable {
             return;
         }
         byte[] packed = null;
+        String floors = null;
         for (Peer peer : peersView) {
             if (!peer.levelOwed) continue;
             peer.levelOwed = false;
+            if (floors == null) floors = floorsFor(game);
+            if (!floors.isEmpty() && !session.knowsFloors(peer)) {
+                sendAway(peer, FLOORS_UNKNOWN);
+                continue;
+            }
             if (packed == null) packed = pack(game.level);
             if (packed == null) {
                 tell("Could not send this level to " + peer.name());
                 continue;
             }
             removeStandIn(peer);
+            if (!floors.isEmpty()) peer.link.send(Link.FLOORS, floors.getBytes(Characters.UTF8));
             peer.link.send(Link.LEVEL, levelMessage(game, packed));
-            log("sent level " + sharedId + " (" + game.level.levelName + ", " + packed.length / 1024 + " KB) to " + peer + " alone");
+            log("sent level " + sharedId + " (" + game.level.levelName + ", " + packed.length / 1024 + " KB" + (floors.isEmpty() ? "" : ", a level of floors") + ") to " + peer + " alone");
             for (Feature feature : features) feature.levelSentTo(game, peer);
         }
     }
@@ -950,9 +991,15 @@ public final class Main implements Runnable {
     private void sendLevelToAll(Game game) {
         levelToAll = false;
         shared = game.level;
+        String floors = floorsFor(game);
         for (Peer peer : peersView) {
             peer.levelOwed = false;
             removeStandIn(peer);
+        }
+        if (!floors.isEmpty()) {
+            for (Peer peer : new ArrayList<Peer>(peersView)) {
+                if (!session.knowsFloors(peer)) sendAway(peer, FLOORS_UNKNOWN);
+            }
         }
         byte[] level = pack(game.level);
         if (level == null) {
@@ -962,9 +1009,64 @@ public final class Main implements Runnable {
         }
         sharedId = ++levelsSent;
         byte[] message = levelMessage(game, level);
-        for (Peer peer : peersView) peer.link.send(Link.LEVEL, message);
-        log("sent level " + sharedId + " (" + game.level.levelName + ", " + level.length / 1024 + " KB)" + (peers.size() > 1 ? " to all " + peers.size() + " joiners" : ""));
+        byte[] layout = floors.isEmpty() ? null : floors.getBytes(Characters.UTF8);
+        for (Peer peer : peersView) {
+            if (layout != null) peer.link.send(Link.FLOORS, layout);
+            peer.link.send(Link.LEVEL, message);
+        }
+        log("sent level " + sharedId + " (" + game.level.levelName + ", " + level.length / 1024 + " KB" + (layout == null ? "" : ", a level of floors, its layout "
+                + layout.length + " bytes") + ")" + (peers.size() > 1 ? " to all " + peers.size() + " joiners" : ""));
         for (Feature feature : features) feature.levelShared(game);
+    }
+
+    private static final String FLOORS_UNKNOWN = "The host is playing a Custom Game level of floors, which needs a newer version of the multiplayer mod";
+
+    /**
+     * Host: the layout of the level about to be sent, if Custom Game made it one of floors ("" for any other level). The
+     * game's copying is made quick again first: a big level saved or sent leaves it slow.
+     */
+    private static String floorsFor(Game game) {
+        String layout = Floors.layout(game.level);
+        if (layout == null) return "";
+        Floors.quickCopies();
+        return layout;
+    }
+
+    /** Host: this player's game can't play the level being shared; they are told why and let go. */
+    private void sendAway(Peer peer, String why) {
+        log("sending " + peer + " away: " + why);
+        peer.link.send(Link.END, Session.text(why));
+        peer.link.finish(500);
+        dropPeer(peer, why);
+    }
+
+    /**
+     * In a level of floors (Custom Game), each frame: the other players' name tags (the only writing it draws on other
+     * floors), and on the host, every other player as the chase sees them (where, down or not, carrying the orb).
+     */
+    private void floorsFrame(Game game) {
+        int tags = 0;
+        for (Peer peer : peersView) if (peer.tag.tag() != null) tags++;
+        if (tagsGiven.length != tags) tagsGiven = new Entity[tags];
+        int i = 0;
+        for (Peer peer : peersView) if (peer.tag.tag() != null) tagsGiven[i++] = peer.tag.tag();
+        Floors.nameTags(tagsGiven);
+        if (!hosting) return;
+        java.util.List<Player> at = new ArrayList<Player>();
+        java.util.List<Boolean> down = new ArrayList<Boolean>(), carries = new ArrayList<Boolean>();
+        for (Peer peer : peersView) {
+            Player stand = peer.here() ? monsters.remote(peer) : null;
+            if (stand == null) continue;
+            at.add(stand);
+            down.add(downed.down(peer));
+            carries.add(stairs.carriesOrb(peer));
+        }
+        boolean[] d = new boolean[at.size()], c = new boolean[at.size()];
+        for (int k = 0; k < d.length; k++) {
+            d[k] = down.get(k);
+            c[k] = carries.get(k);
+        }
+        Floors.others(at.toArray(new Player[0]), d, c);
     }
 
     /** A LEVEL message: the level's number, the host's level number and where the host stands, then the level. */
@@ -1020,6 +1122,14 @@ public final class Main implements Runnable {
 
     /** Swaps this game's level for the host's, the way the game itself changes level. */
     private void takeLevel(Game game, byte[] body) {
+        String floors = floorsText;
+        floorsText = null;
+        if (floors != null && !Floors.known()) {
+            // The mod check makes this all but impossible (Custom Game changes the game, so both have it or neither).
+            log("the host's level is one of floors, and Custom Game is not here to play it");
+            tell("The host is playing a Custom Game level: you need the Custom Game mod to join it");
+            return;
+        }
         try {
             DataInputStream in = new DataInputStream(new ByteArrayInputStream(body));
             int id = in.readInt();
@@ -1054,6 +1164,8 @@ public final class Main implements Runnable {
             setLevelNum(game, levelNum);
             player.levelNum = levelNum;
             level.setPlayer(player);
+            // A level of floors is made one again before it is set going (its paths are set up quickly then).
+            if (floors != null && !Floors.take(level, floors)) throw new IOException("its floors could not be read");
             level.init(Level.Source.LEVEL_LOAD);
             // The level's music and ambient sound, as the game's own change of level starts them.
             try {
@@ -1077,7 +1189,7 @@ public final class Main implements Runnable {
             if (dev != null) dev.levelTaken(game, x, y);
             for (Feature feature : features) feature.levelShared(game);
             tell("You are in the host's level");
-            log("took level " + id + " (" + level.levelName + ", " + bytes.length / 1024 + " KB); music " + (com.interrupt.dungeoneer.Audio.music != null && com.interrupt.dungeoneer.Audio.music.isPlaying() ? "playing (" + level.music + ")" : "not playing (" + level.music + ")"));
+            log("took level " + id + " (" + level.levelName + ", " + bytes.length / 1024 + " KB" + (floors != null ? ", a level of floors" : "") + "); music " + (com.interrupt.dungeoneer.Audio.music != null && com.interrupt.dungeoneer.Audio.music.isPlaying() ? "playing (" + level.music + ")" : "not playing (" + level.music + ")"));
         } catch (Throwable problem) {
             problem.printStackTrace();
             tell("Could not load the host's level: " + problem);
@@ -1138,6 +1250,17 @@ public final class Main implements Runnable {
         // A save takes it out of the level (it does not persist); it goes back the next frame.
         Array<Entity> loose = game.level.non_collidable_entities;
         if (!loose.contains(standIn, true)) loose.add(standIn);
+        if (Floors.on(game.level)) {
+            // On another floor now (Custom Game): from the same spot on that floor, so the stand-in is seen to walk on
+            // rather than leap across the map.
+            float[] by = Floors.shift(game.level, peer.fromX, peer.fromY, peer.x, peer.y);
+            if (by[0] != 0f || by[1] != 0f) {
+                peer.fromX += by[0];
+                peer.fromY += by[1];
+                standIn.x += by[0];
+                standIn.y += by[1];
+            }
+        }
         // At an even pace from where it is to where they are, over the time between two of their positions (they come
         // about twenty times a second, not quite evenly); a jump (stairs, a teleport) is not walked.
         float passed = Gdx.graphics.getDeltaTime();

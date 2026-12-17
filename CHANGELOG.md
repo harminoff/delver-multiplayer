@@ -3,6 +3,21 @@
 The first `## ` heading is the version `tools\package-workshop.ps1` puts in the Workshop item's `version.txt`.
 For each upload, add a heading here and write the change notes for Steam in `workshop\changenotes.txt`.
 
+## 0.6.0 (2026-12-17)
+
+Plays with 0.5.0 to 0.5.3 (protocol 6) in the normal dungeon.
+
+- The orb is never lost with a player. A player carrying it who runs out of time puts it down where they fell, and one
+  who leaves, or whose game closes, leaves it where they stood (it is taken out of the character kept for them), so
+  another player can take it on. Before, it stayed in their pack and nobody else could finish the run. A player who is
+  only knocked down keeps it. The carrier's own game needs 0.6.0 for the first; the host for the second.
+- Custom Game's levels (Workshop item 3857804938, version 0.2.0 or later): its pit, maze and stacked dungeon are many
+  floors in one level, and a co-op run can now be played in one when its host has a style chosen in Custom Game's menu.
+  Players see each other on other floors, monsters go for the players on their own floor, the level's door is the way out,
+  and a player who is out is back when the party reaches a floor it has not been on. Every player needs both mods and
+  0.6.0: a guest with an older version is told so and let go. Without Custom Game nothing changes.
+- Tried with two and three games on one PC. Not over Steam.
+
 ## 0.5.3 (2026-12-16)
 
 From what friends of the owner reported after playing. Plays with 0.5.0 to 0.5.2 (protocol 6).

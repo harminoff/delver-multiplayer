@@ -22,6 +22,12 @@ final class Paths extends Pathfinding {
     };
 
     @Override
+    public void InitForLevel(com.interrupt.dungeoneer.game.Level level) {
+        // A Custom Game level of floors is set up quickly by that mod: the game's own way takes minutes on a big one.
+        if (!Floors.paths(this, level)) super.InitForLevel(level);
+    }
+
+    @Override
     public void tick(float delta) {
         sinceUpdate += delta;
         if (sinceUpdate > PathUpdateTime) {

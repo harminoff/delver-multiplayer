@@ -1,24 +1,10 @@
-[b]0.5.3[/b]
+[b]0.6.0[/b]
 
-From what players told us. It plays with 0.5.0 to 0.5.2, but the host needs 0.5.3 for most of these, and each guest needs it for the last ten.
+It plays with 0.5.0 to 0.5.3 in the normal dungeon.
 
 [list]
-[*]Gold now belongs to whoever picks it up. It is no longer split between the players.
-[*]Give gold to another player: press T then 0, or open Multiplayer in the pause menu and choose Give gold. Pick how much, then who gets it.
-[*]Fixed: a pressure plate under somebody played its sound over and over for the guests.
-[*]Fixed: after a guest stepped on a spider's egg, the host could hear hits over and over.
-[*]Fixed: guests can lower the pillar that holds the key in the spider pit. Before, only the host could.
-[*]Fixed: guests now see the web a broken spider's egg leaves, and are slowed by it like the host.
-[*]Fixed: burning furniture and doors now show the same flames for everyone, and a guest's fire sets things alight for the host too.
-[*]Fixed: everyone now sees the flames a Fire Bomb leaves on the floor, not only the player who threw it.
-[*]Fixed: corpses now take blows and burst for everyone together, and a burning one burns guests too.
-[*]New: bombs and thrown potions hurt the other players too, so mind where you throw. A thrown healing potion heals them. Swords, arrows and spells still pass your friends by.
-[*]Fixed: when you are out, you now hear what is around the player you are watching, not what is around your body.
-[*]Fixed: the message that a player is out no longer comes back every 15 seconds.
-[*]Fixed: the view no longer shakes when you are out and watching another player.
-[*]New: when you are out, attack (left click) switches to the next player to watch.
-[*]Fixed: the way out of the dungeon opens for the party whoever carries the orb, not only the host.
-[*]Fixed: when anyone finishes the game at the very end, host or guest, everyone has won.
+[*]Changed: the orb is never lost with a player. If the player carrying it runs out of time, it drops where they fell. If they leave or their game closes, it is left where they stood. Anyone can pick it up and carry on. Before, it stayed in their pack and the others could not finish. A player who is only knocked down keeps it.
+[*]New: co-op in the levels of the Custom Game mod (its pit, maze and stacked dungeon), when the host has chosen a style in Custom Game's menu. Every player needs both mods and 0.6.0.
 [/list]
 
-Everyone should have 0.5.3: Steam updates it by itself. Tested with several games on one PC.
+Everyone should have 0.6.0: Steam updates it by itself. Tested with several games on one PC, not yet over Steam.

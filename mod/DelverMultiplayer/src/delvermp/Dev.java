@@ -86,6 +86,8 @@ import com.interrupt.dungeoneer.tiles.Tile;
  *   modsoffat=T:A+B  as modsoff, T seconds after the start (a player switching mods in the game's own Mods menu)
  *   modsquiet   joiner in a waiting room: does not tell the host when its mods change (to see the check on WELCOME)
  *   protocol=N  say protocol N instead of Session.PROTOCOL (5 is 0.4.0's), to see an older or newer game refused
+ *   nofloors    joiner: its HELLO does not say it knows Custom Game's levels of floors (Link.FLOORS), as 0.5.3's does not,
+ *               to see a host sharing one send it away
  *
  * Every two seconds in a game, a "me ..." line says where this player is and where the first other player is
  * shown, and how many frames a second the game draws; while connected, a "players:" line says, for each other player by slot and name, where

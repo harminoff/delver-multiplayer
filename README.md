@@ -244,6 +244,32 @@ looks or sounds are each player's own business.
   with others shows "This run was played with other mods" in the waiting room, with what changed, and is
   allowed.
 
+## Custom Game's levels of floors
+
+Custom Game (Workshop item 3857804938) lays several floors side by side in one level, drawn stacked. When its host
+has a style chosen in Custom Game's menu, a new co-op run is played in one such level (from 0.6.0 and Custom Game 0.2.0), for any
+number of players. `Floors.java` is this mod's side, found by name; without Custom Game, or with it off, nothing changes.
+
+- **Sending it.** The host sends the level as any other, and just before it the layout (`Link.FLOORS`, 9), only to a
+  game whose HELLO ends with a byte saying it knows that message. A game that doesn't (0.5.3, or the test option
+  `nofloors`) is sent away with a line saying why. No new protocol number: an older game never reads the byte.
+- **Monsters.** Distances between a monster and a player are taken as if the floors were stacked, so a monster goes for
+  the nearest player it can see, on its floor or through a hole; a turn against a player on another floor is Custom
+  Game's (with the player's stand-in moved to the stacked spot). Custom Game gives every other monster off the host's
+  floor its turn; which game's turn it is is settled once a frame, whichever mod runs first.
+- **Experience.** Custom Game holds back a monster's experience off the host's floor; a joiner's kill still gets it, once.
+- **The way out** is the level's door: it waits for the party and opens when anyone carries the orb, as the dungeon's does.
+- **The orb is never lost with a player** (from 0.6.0, in any level): a carrier who runs out of time puts it down where
+  they fell, and one who leaves or whose game closes leaves it where they stood, taken out of the character kept for
+  them. 0.5.3 kept it in their pack. A player who is only knocked down keeps it.
+- **Out until the next floor.** A level of floors has no next floor, so a player who is out is back beside the player
+  who got there when a standing player stands on a floor the party has not been on: before the orb is taken, one deeper
+  than any; after, one higher than any since. A player who is out watches the others on any floor.
+- Name tags, which way monsters and players face, and the stand-ins' walk are worked out from the stacked spot.
+
+Tried with two and three games on one PC, on a 3-floor pit, maze and dungeon: Custom Game's README, "Co-op", has
+what was tried. Not over Steam.
+
 ## What it does not do yet
 
 - From 0.5.1's additions: there is no typed chat, only the nine quick messages, and no way to mute one player's.

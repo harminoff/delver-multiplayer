@@ -102,6 +102,12 @@ final class Toughness {
         return monster.givesExp ? 3 + monster.level : 0;
     }
 
+    /** What the monster would be worth were it giving experience (Custom Game holds it back for a frame at a time). */
+    static int experienceIfGiven(Monster monster) {
+        int base = 3 + monster.level;
+        return Math.max(base, Math.round(base * given(monster)));
+    }
+
     /** What the monster is worth to whoever kills it: the game's experience times the factor it was given. */
     static int experience(Monster monster) {
         int base = gameExperience(monster);

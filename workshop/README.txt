@@ -8,7 +8,7 @@ The host's game runs the world; all of you fight the same monsters, share the lo
 is its finder's, and you can give each other some; experience for your own kills), take the stairs together, and revive each other. At zero
 health you are knocked down with 16 seconds on the clock (2 less each further time) and can crawl; another
 player stands over you and holds Use for 3 seconds. Out of time, you watch the others (attack switches
-between them) and are back beside them on the next floor. Each of you starts the run with a new character, and the run is saved on the
+between them) and are back beside them on the next floor. If you carried the orb, it drops where you fell (or where you stood, if you leave) for the others to take. Each of you starts the run with a new character, and the run is saved on the
 host's PC in save slots of its own. Your single-player saves are never touched.
 
 The more of you there are, the tougher the monsters: half as much health again for each player beyond

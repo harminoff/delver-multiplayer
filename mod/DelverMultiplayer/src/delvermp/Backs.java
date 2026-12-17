@@ -432,6 +432,7 @@ final class Backs {
         float delta = Math.min(Gdx.graphics.getDeltaTime(), 0.1f);
         boolean hosting = main.hosting();
         framesBack = 0;
+        floors = Floors.on(level);
         Array<Entity> entities = level.entities;
         for (int i = 0; i < entities.size; i++) {
             Entity entity = entities.get(i);
@@ -511,7 +512,8 @@ final class Backs {
             // A player's rot is atan2(x, y) of the way they look.
             double rot = peer.rot();
             face.angle = degrees((float) Math.cos(rot), (float) Math.sin(rot));
-            float away = Math.abs(wrap(face.angle - degrees(cameraY - standIn.y, cameraX - standIn.x)));
+            float[] at = stacked(standIn, cameraX, cameraY);
+            float away = Math.abs(wrap(face.angle - degrees(cameraY - at[1], cameraX - at[0])));
             int settled = settle(face, away, delta);
             back = face.back;
             if (logChanges && settled != SAME) {
@@ -591,9 +593,29 @@ final class Backs {
         face.angle = wrap(face.angle + Math.max(-step, Math.min(step, off)));
     }
 
+    /** Whether this frame's level is a Custom Game level of floors (Floors). */
+    private boolean floors;
+    private final float[] stackedAt = new float[2];
+
+    /**
+     * Where a thing is seen from the camera: where it is, or in a level of floors, the spot on the camera's floor right
+     * above or below it (Custom Game draws another floor's things there).
+     */
+    private float[] stacked(Entity thing, float cameraX, float cameraY) {
+        stackedAt[0] = thing.x;
+        stackedAt[1] = thing.y;
+        if (!floors) return stackedAt;
+        float[] by = new float[2];
+        Floors.shift(thing.x, thing.y, cameraX, cameraY, by);
+        stackedAt[0] += by[0];
+        stackedAt[1] += by[1];
+        return stackedAt;
+    }
+
     /** Front or back, from where this game's camera is, with the dead band and the dwell. */
     private boolean decide(Monster monster, Face face, float cameraX, float cameraY, float delta) {
-        float toCamera = degrees(cameraY - monster.y, cameraX - monster.x);
+        float[] at = stacked(monster, cameraX, cameraY);
+        float toCamera = degrees(cameraY - at[1], cameraX - at[0]);
         float away = Math.abs(wrap(face.angle - toCamera));
         int settled = settle(face, away, delta);
         if (settled == FIRST) {
