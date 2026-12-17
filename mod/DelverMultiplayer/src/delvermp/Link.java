@@ -67,6 +67,13 @@ abstract class Link {
      */
     static final byte MIRROR_VOICES = 26;
     /**
+     * 27 to 30: corpses (Corpses, from 0.5.3). CORPSES, host to joiner: every corpse in the level, its number, place,
+     * health and flame. CORPSE_HIT, joiner to host: what this player did to one. CORPSE_ASK, joiner to host: this
+     * game has no such corpse; CORPSE, the answer, the corpse whole. Each starts with the host's count of levels
+     * shared (Mirror's). A game that does not know these takes no notice, and its corpses are its own.
+     */
+    static final byte CORPSES = 27, CORPSE_HIT = 28, CORPSE_ASK = 29, CORPSE = 30;
+    /**
      * 32 to 35: quick messages (QuickMessages), a number from a short fixed list, never text: each game shows its
      * own words for it. SAY, joiner to host: this player says number N (a byte). SAID, host to joiners: the
      * player in slot S says N (two bytes; S 0 for the host's own player). The host takes a joiner's SAY, checks
@@ -106,7 +113,8 @@ abstract class Link {
      * 64 to 79: things in flight (Flight), each game of its own side's: arrows, spells, monsters' missiles, lit
      * bombs, the joiner's thrown items. SPAWN, the thing whole as it first flies; STATE, where each is and its
      * speed, twenty times a second; GONE, it ended (a hit, a burst) or came to rest; BOOM, an explosion that no
-     * flight ended in, as a place and a colour. Each starts with the host's count of levels shared (Mirror's).
+     * flight ended in, as a place and a colour (and from 0.5.3, when it was a player's bomb in the hand or a potion
+     * that broke at once, its damage, reach, push, kind and potion type: 14 bytes at the end). Each starts with the host's count of levels shared (Mirror's).
      * A game that does not know these (0.3.3 and before) takes no notice and shows nothing in flight. FLAMES (from
      * 0.5.3), the flames a Fire Bomb of that side's left on the floor, all of them each time; an older game takes
      * no notice, and an older host does not pass it on.

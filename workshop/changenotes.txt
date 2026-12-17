@@ -1,6 +1,6 @@
 [b]0.5.3[/b]
 
-From what players told us. It plays with 0.5.0 to 0.5.2, but the host needs 0.5.3 for most of these, and each guest needs it for the last three.
+From what players told us. It plays with 0.5.0 to 0.5.2, but the host needs 0.5.3 for most of these, and each guest needs it for the last five.
 
 [list]
 [*]Gold now belongs to whoever picks it up. It is no longer split between the players.
@@ -11,6 +11,8 @@ From what players told us. It plays with 0.5.0 to 0.5.2, but the host needs 0.5.
 [*]Fixed: guests now see the web a broken spider's egg leaves, and are slowed by it like the host.
 [*]Fixed: burning furniture and doors now show the same flames for everyone, and a guest's fire sets things alight for the host too.
 [*]Fixed: everyone now sees the flames a Fire Bomb leaves on the floor, not only the player who threw it.
+[*]Fixed: corpses now take blows and burst for everyone together, and a burning one burns guests too.
+[*]New: bombs and thrown potions hurt the other players too, so mind where you throw. A thrown healing potion heals them. Swords, arrows and spells still pass your friends by.
 [/list]
 
 Tested with games on one PC.

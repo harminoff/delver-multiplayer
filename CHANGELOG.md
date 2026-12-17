@@ -32,16 +32,30 @@ From what friends of the owner reported after playing. Plays with 0.5.0 to 0.5.2
   need 0.5.3 for this; with an older version on either side it is as it was. Burning things burn whoever stands in
   them, guests too.
 - The flames a Fire Bomb scatters over the floor are seen by everyone. Only the player who threw it saw them. They
-  still burn only that player, the monsters and the furniture, since players' bombs do not hurt other players. The
+  burn every player who stands in them. The
   game that threw it and each game that watches need 0.5.3, and the host for a guest's bomb to reach other guests.
 - A guest can lower the pillar with the key on it in the spider pit, by walking into it as the host does. The host's
   game saw a guest standing on top of a moving block, but not one pushing against its side. This goes for every
   block that starts when a player walks into it. Only the host needs 0.5.3. The pit's three spider ambushes were tried too, with a guest
   alone at each: they already went off in 0.5.2. The big one, six spiders at the door beside the way in, comes
   five seconds after someone walks past, and only once.
+- Corpses are the same in every game. A corpse takes a few blows, or fire or an explosion, and bursts; each game
+  counted only its own player's, so one burst for one player and lay whole for the others. Now the host's world
+  counts everyone's: a corpse is struck, pushed about, burns and bursts in all games together, for a player who
+  joins later too. A corpse that rises again leaves every game. The host and each guest need 0.5.3; with an older
+  version on either side that guest's corpses are their own, as before. A burning corpse burns the guests who stand
+  in its flames too, not only the host.
+- Bombs and thrown potions hurt the other players. One that hits a player goes off on them (a potion) or drops at
+  their feet (a bomb with its fuse), and its blast hurts and pushes whoever is near, with the potion's effect: poison,
+  paralysis, or a healing potion's healing. A bomb that goes off in the hand hurts those beside it too. It is the
+  damage the thrower would take; it can knock a player down. Swords, arrows, wands and other thrown things still
+  do nothing to other players. The host's bombs hurt guests of any version when the host has 0.5.3; a guest's bomb
+  hurts each player who has 0.5.3 (for another guest to be shown it, the host passes it on in every version).
 - The first flame on a door is on the door. The game put it in the corner of the map, for the host as well.
-- For testers: `burns`, `furniture=`, `faint`, `torch=`, `torchdoor`, `firebomb=` and `beside=` set things alight and log what burns in each
+- For testers: `burns`, `furniture=`, `faint`, `torch=`, `torchdoor`, `firebomb=`, `bombkind=`, `handbomb` and `beside=` set things alight and log what burns in each
   game (`BurnTest`).
+- For testers: `corpses=T:N` makes corpses; `corpsehit=`, `corpsehack=`, `corpsepush=`, `corpseboom=`, `corpseburn` and
+  `corpserise=` do things to them, and `corpselog` logs each game's (`CorpseTest`).
 - For testers: `pit=T` takes both players to the spider pit, `pitwatch` logs what moves and comes there, `pitgo=` and
   `pitwalk=` put and walk a player, and `wiring` lists what sets off what in a level (`PitTest`).
 - For testers: `sounds` counts the sounds a game starts and logs any that repeat, with what asked for them;

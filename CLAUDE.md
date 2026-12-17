@@ -64,7 +64,8 @@ Read the README section you need before changing that part; do not re-research w
   behaviour). `LostFilter` drops a filter whose files are missing, in memory only, at the start. The
   mod's own launch line has now been used on the owner's real game (`multiplayer-setup-log.txt` is there).
 - Current limits, in full: "What it does not do yet" in the README. The main ones: up to eight players
-  (two in the released version); co-op only, no other way of playing yet; players cannot hurt each other;
+  (two in the released version); co-op only, no other way of playing yet; players hurt each other only with bombs and
+  thrown potions (0.5.3, not released);
   the whole party is always in one level; Windows only; no classes; only monsters' health (and their
   experience) is tuned for the number of players, by a first guess (0.4.0; nothing in 0.3.5); the run lives on the host's PC and ends for all when the host leaves; an item can exist twice after a host crash; a partner can still crash
   your game (memory) or cheat with their own character and drops; public games have no block list or chat,
@@ -268,7 +269,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/upload-workshop.ps1 -C
     every player's READY); "out" exists (`Downed`: hidden from the others, the view follows someone still
     playing); kills, experience and gold are per player on the host; the host decides every pickup and
     gold split (`Loot`).
-  - Missing: players cannot hurt each other (a player is drawn in the other games as a non-solid sprite
+  - Missing: players cannot hurt each other except with bombs and thrown potions (0.5.3; a player is drawn in the other games as a non-solid sprite
     that weapons pass through, and `RemotePlayer.hit` drops a hit from a player), so any fighting between
     players means building hit detection, the message to the victim's game, and who checks it. The game
     holds one level at a time and every joiner plays in a copy of the host's, so a player who "does not

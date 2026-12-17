@@ -2,6 +2,7 @@ package delvermp;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.Color;
+import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.Array;
 import com.badlogic.gdx.utils.IntArray;
 import com.badlogic.gdx.utils.IntMap;
@@ -12,15 +13,19 @@ import com.interrupt.dungeoneer.entities.Explosion;
 import com.interrupt.dungeoneer.entities.Item;
 import com.interrupt.dungeoneer.entities.Monster;
 import com.interrupt.dungeoneer.entities.Particle;
+import com.interrupt.dungeoneer.entities.Player;
 import com.interrupt.dungeoneer.entities.items.FusedBomb;
+import com.interrupt.dungeoneer.entities.items.Potion;
 import com.interrupt.dungeoneer.entities.items.Weapon;
 import com.interrupt.dungeoneer.entities.projectiles.BeamProjectile;
 import com.interrupt.dungeoneer.entities.projectiles.MagicMissileProjectile;
 import com.interrupt.dungeoneer.entities.projectiles.Missile;
 import com.interrupt.dungeoneer.entities.projectiles.Projectile;
+import com.interrupt.dungeoneer.entities.spells.SplashExplosion;
 import com.interrupt.dungeoneer.game.Game;
 import com.interrupt.dungeoneer.game.Level;
 import com.interrupt.dungeoneer.partitioning.SpatialHash;
+import com.interrupt.dungeoneer.statuseffects.StatusEffect;
 
 import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
@@ -47,7 +52,9 @@ import java.util.Set;
  * moved from what the sending game says twenty times a second, carried on along its last speed in
  * between. When the thing ends in the sending game, the copy ends too: a spell bursts and a bomb goes off
  * the game's own way, but with an empty spatial hash in place for that moment, so the burst finds nobody
- * to hurt or push, and any explosion it leaves to go off later has no damage, push or effect. An arrow that
+ * to hurt or push, and any explosion it leaves to go off later has no damage, push or effect. Only a bomb, or a
+ * potion thrown, hurts other players (0.5.3): the host's finds the joiners' stand-ins in the host's game (Monsters),
+ * and a joiner's does to each other game's own player what it would (hurtMe). An arrow that
  * stops (in a wall, on the floor) just goes: it is an item lying in the level then, which Loot shares.
  *
  * Explosions that no flight ended in (a potion that broke on impact, a trap) are seen by the light every
@@ -219,12 +226,77 @@ final class Flight extends Feature {
             if ((shownEnds.get(i)[2] -= delta) <= 0f) shownEnds.removeIndex(i);
         }
         if (together && main.mirror.ready()) {
+            contact(game, delta);
             send(game, delta);
             byte[] burning = flames.tell(level, main.mirror.epoch(), delta);
             if (burning != null) main.send(Link.FLY_FLAMES, burning);
         }
         show(game, delta);
-        flames.show(delta);
+        flames.show(game, main, level, delta);
+    }
+
+    /** How near a player a thrown potion has to come to break on them: the two bodies touching. */
+    private static final float TOUCH = 0.4f;
+
+    /**
+     * A thrown potion goes off at once against a monster (Bomb.tick, Potion.encroached), and a thrown bomb drops at
+     * its feet (Item.bonkEntity): against another player too, whom the game lets a player's thrown things through.
+     * Only its own game knows where a thing really is, so this is its to say. Not the thrower, nor a monster's.
+     */
+    private void contact(Game game, float delta) {
+        float ticks = Math.min(delta, 0.083f) * 60f * game.GetGameTimeScale();
+        Array<Entity> things = level.entities;
+        for (int i = 0, size = things.size; i < size; i++) {
+            Entity thing = things.get(i);
+            if (!(thing instanceof Bomb || thing instanceof Potion || thing instanceof FusedBomb && ((FusedBomb) thing).isLit)) continue;
+            if (!thing.isActive || thing.owner != null || copies.contains(thing) || !main.hosting() && !flying(thing)) continue;
+            if (thing instanceof Bomb ? ((Bomb) thing).countdownTimer <= 0f
+                    : Math.abs(thing.xa) + Math.abs(thing.ya) + Math.abs(thing.za) <= 0.1f) continue;
+            Peer hit = null;
+            for (Peer peer : main.peers()) {
+                if (peer.here() && !main.downed.down(peer) && touched(thing, peer, ticks)) hit = peer;
+            }
+            if (hit == null) continue;
+            Main.log("flight: " + describe(thing) + " hit " + hit);
+            if (thing instanceof Bomb) ((Bomb) thing).countdownTimer = 0f;
+            else if (thing instanceof Potion) ((Potion) thing).activateExplosion(true);
+            else thing.xa = thing.ya = 0f;
+        }
+    }
+
+    /** Whether the thing touched this player anywhere on its way over the last frame: a fast one is past them in two. */
+    private static boolean touched(Entity thing, Peer peer, float ticks) {
+        for (int back = 0; back < 4; back++) {
+            float ago = ticks * back / 4f;
+            float x = thing.x - thing.xa * ago, y = thing.y - thing.ya * ago, z = thing.z - thing.za * ago;
+            if (Math.abs(peer.x() - x) <= TOUCH && Math.abs(peer.y() - y) <= TOUCH && z <= peer.z() + 0.8f && z + 0.3f >= peer.z()) return true;
+        }
+        return false;
+    }
+
+    /** This game's potions that broke this frame: against a monster one is an explosion within the same frame, and no Bomb is ever seen to end. */
+    private final Array<Potion> broke = new Array<Potion>();
+
+    private Potion brokeNear(Entity light) {
+        for (Potion potion : broke) {
+            if (Math.abs(potion.x - light.x) < ENDED_NEAR && Math.abs(potion.y - light.y) < ENDED_NEAR) return potion;
+        }
+        return null;
+    }
+
+    /**
+     * A bomb that goes off in its thrower's hand is never in the level, so no flight of it ends: what it was, seen
+     * while still held, goes with its explosion (the end of FLY_BOOM). Gone from the hand a frame later, it is the one
+     * that went off. The game sets a bomb off again every frame it is still in the hand: the others are hurt once.
+     */
+    private FusedBomb held, spent;
+    private boolean heldWentOff;
+
+    private void hand(Game game) {
+        heldWentOff = held != null && held != spent && !held.isActive && !mine.containsKey(held);
+        Item now = game.player.GetHeldItem();
+        if (heldWentOff) return;
+        held = now instanceof FusedBomb && ((FusedBomb) now).isLit ? (FusedBomb) now : null;
     }
 
     // Sending
@@ -233,6 +305,7 @@ final class Flight extends Feature {
         int epoch = main.mirror.epoch();
         present.clear();
         endedAt.clear();
+        broke.clear();
         Array<Entity>[] lists = Ids.lists(level);
         for (int tag = 0; tag < 2; tag++) {
             Array<Entity> list = lists[tag];
@@ -258,7 +331,8 @@ final class Flight extends Feature {
             body.putInt(epoch).putInt(number).putFloat(entity.x).putFloat(entity.y).putFloat(entity.z).put(how);
             main.send(Link.FLY_GONE, body.array());
             gonesSent++;
-            if (how == HIT) endedAt.add(new float[] {entity.x, entity.y});
+            if (how == HIT && entity instanceof Potion) broke.add((Potion) entity);
+            else if (how == HIT) endedAt.add(new float[] {entity.x, entity.y});
             else rested.add(entity);
             if (Dev.on()) {
                 Main.log("flight: " + describe(entity) + " " + number + " " + (how == HIT ? "ended" : "came to rest") + " at "
@@ -271,7 +345,9 @@ final class Flight extends Feature {
             }
         }
 
+        hand(game);
         explosions(epoch);
+        if (heldWentOff) held = null;
 
         sendClock += delta;
         if (sendClock < SEND_EVERY || mine.isEmpty()) return;
@@ -340,9 +416,23 @@ final class Flight extends Feature {
             if (!main.hosting() && main.loot.hostItemWentOffNear(entity.x, entity.y)) continue;
             DynamicLight light = (DynamicLight) entity;
             // The light starts at the explosion's colour times its light boost (1.6), 0.2 above it.
-            ByteBuffer body = ByteBuffer.allocate(28);
+            boolean inHand = heldWentOff && Math.hypot(light.x - Game.instance.player.x, light.y - Game.instance.player.y) < 1f;
+            Potion potion = inHand ? null : brokeNear(light);
+            ByteBuffer body = ByteBuffer.allocate(inHand || potion != null ? 42 : 28);
             body.putInt(epoch).putFloat(light.x).putFloat(light.y).putFloat(light.z - 0.2f)
                     .putFloat(light.lightColor.x / 1.6f).putFloat(light.lightColor.y / 1.6f).putFloat(light.lightColor.z / 1.6f);
+            if (inHand) {
+                body.putFloat(held.explosionDamage).putFloat(held.explosionRadius).putFloat(held.explosionImpulse)
+                        .put((byte) (held.explosionDamageType == null ? 0 : held.explosionDamageType.ordinal())).put((byte) -1);
+                heldWentOff = false;
+                spent = held;
+                held = null;
+            } else if (potion != null) {
+                SplashExplosion splash = new SplashExplosion();
+                body.putFloat(potion.getExplosionDamageAmount()).putFloat(splash.radius * 4f).putFloat(splash.physicsForce)
+                        .put((byte) potion.getExplosionDamageType().ordinal()).put((byte) potion.potionType.ordinal());
+                broke.removeValue(potion, true);
+            }
             main.send(Link.FLY_BOOM, body.array());
             boomsSent++;
             if (Dev.on()) Main.log("flight: an explosion here at " + Mirror.round(light.x) + ", " + Mirror.round(light.y) + "; sent");
@@ -474,7 +564,7 @@ final class Flight extends Feature {
         entity.x = x;
         entity.y = y;
         entity.z = z;
-        if (how == HIT) end(entity);
+        if (how == HIT) end(entity, from);
         // Come to rest: only its own game makes it a drop (and the host shows that to everyone); here the copy just goes.
         take(entity);
         endedCount++;
@@ -502,11 +592,90 @@ final class Flight extends Feature {
             }
         });
         boomsShown++;
+        if (body.remaining() >= 14) {
+            Explosion blast = new Explosion();
+            blast.x = x;
+            blast.y = y;
+            blast.z = z;
+            blast.damage = body.getFloat();
+            blast.impulseDistance = body.getFloat();
+            blast.impulseAmount = body.getFloat();
+            int kind = body.get();
+            Weapon.DamageType[] kinds = Weapon.DamageType.values();
+            blast.damageType = kind < 0 || kind >= kinds.length ? Weapon.DamageType.PHYSICAL : kinds[kind];
+            int brew = body.get();
+            if (brew >= 0 && brew < Potion.PotionType.values().length) {
+                Potion potion = new Potion();
+                potion.potionType = Potion.PotionType.values()[brew];
+                blast.applyStatusEffect = potion.getStatusEffect();
+            }
+            hurtMe(blast, from, brew < 0 ? "bomb in the hand" : "potion");
+        }
         if (Dev.on()) Main.log("flight: an explosion in " + from + "'s game at " + Mirror.round(x) + ", " + Mirror.round(y) + "; shown here");
     }
 
-    /** A copy's ending, the game's own way, with nobody to hurt. */
-    private void end(final Entity entity) {
+    /**
+     * Another player's bomb went off: it does to this game's player what the same bomb of their own would, by the
+     * game's own rule for explosions (how far, how much, its status effect), and to nothing else: the monsters, the
+     * furniture and the thrower are its own game's. The explosion seen is the copy's (harmlessly).
+     */
+    private void hurtMe(Explosion blast, Peer from, String what) {
+        Player me = Game.instance.player;
+        if (Game.instance.gameOver || main.downed.meDown() || me.isDead) return;
+        // What the other game says of it is held to what the game's own bombs and potions can do.
+        if (!(blast.damage >= 0f && blast.impulseDistance > 0f && Math.abs(blast.impulseAmount) <= 10f)) return;
+        blast.damage = Math.min(blast.damage, 30f);
+        blast.impulseDistance = Math.min(blast.impulseDistance, 6f);
+        blast.impulseAmount = Math.max(0f, Math.min(blast.impulseAmount, 1f));
+        double off = Math.sqrt((me.x - blast.x) * (me.x - blast.x) + (me.y - blast.y) * (me.y - blast.y) + (me.z - blast.z) * (me.z - blast.z));
+        if (off > blast.impulseDistance) return;
+        int before = me.hp;
+        final float mod = 1f - Math.min((float) off / blast.impulseDistance, 1f);
+        Vector3 away = new Vector3(me.x - blast.x, me.y - blast.y, me.z - blast.z).nor().scl(blast.impulseAmount * mod);
+        me.applyPhysicsImpulse(away);
+        int damage = (int) (blast.interpolation.apply(mod) * blast.damage);
+        if (damage > 0) me.hit(away.x, away.y, damage, 0f, blast.damageType, null);
+        // As for an effect the host's world puts on a joiner: only its kind and time are the other game's.
+        StatusEffect theirs = blast.applyStatusEffect;
+        StatusEffect effect = theirs == null || theirs.statusEffectType == null || !(theirs.timer > 0f) ? null : StatusEffect.getStatusEffect(theirs.statusEffectType);
+        if (effect != null) {
+            effect.timer = Math.min(theirs.timer * 0.7f, 3000f);
+            me.addStatusEffect(effect);
+        }
+        Main.log("flight: " + from + "'s " + what + " went off " + Mirror.round((float) off) + " tiles from this player: health " + before + " to " + me.hp
+                + (effect != null ? ", " + effect.statusEffectType : ""));
+    }
+
+    /** What a joiner's bomb does to this player; the host's own bombs find the joiners in the host's game (Monsters). */
+    private void hurtMe(Entity entity, Peer from) {
+        if (from.isHost()) return;
+        Explosion blast = new Explosion();
+        blast.x = entity.x;
+        blast.y = entity.y;
+        blast.z = entity.z + entity.yOffset;
+        if (entity instanceof FusedBomb) {
+            FusedBomb bomb = (FusedBomb) entity;
+            blast.impulseDistance = bomb.explosionRadius;
+            blast.impulseAmount = bomb.explosionImpulse;
+            blast.damage = (int) bomb.explosionDamage;
+            blast.damageType = bomb.explosionDamageType;
+        } else if (entity instanceof Bomb && entity.owner == null) {
+            Bomb bomb = (Bomb) entity;
+            SplashExplosion splash = new SplashExplosion();   // what Bomb.explode casts, for its reach and push
+            blast.z += 0.2f - 0.45f;
+            blast.impulseDistance = splash.radius * 4f;
+            blast.impulseAmount = splash.physicsForce;
+            blast.damage = (int) bomb.explosionDamage;
+            blast.damageType = bomb.explosionDamageType;
+            blast.applyStatusEffect = bomb.applyStatusEffect;
+        } else return;
+        if (blast.damageType == null) blast.damageType = Weapon.DamageType.PHYSICAL;
+        hurtMe(blast, from, describe(entity));
+    }
+
+    /** A copy's ending, the game's own way, with nobody to hurt but, for a bomb, this player. */
+    private void end(final Entity entity, Peer from) {
+        hurtMe(entity, from);
         harmlessly(entity.x, entity.y, new Runnable() {
             @Override
             public void run() {

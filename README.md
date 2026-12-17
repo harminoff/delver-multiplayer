@@ -69,13 +69,15 @@ eight players with a mod check (see [Mods](#mods)), on the Steam Workshop (see [
   items, lit bombs and thrown potions, and the explosions they end in. Each game sends what its own side
   has in flight, and the other shows a copy of it that never runs, so what it hits is still worked out in
   the game it was shot, cast or thrown in, as before. A spell's burst and a bomb going off are shown the
-  game's own way where nobody can be hurt by them. An arrow of the joiner's that misses and lands goes
+  game's own way where nobody can be hurt by them, except that a bomb or thrown potion hurts this game's
+  own player too (0.5.3). An arrow of the joiner's that misses and lands goes
   to the host's level like anything the joiner drops, for either player to pick up.
 - The joiner fights the host's monsters with any weapon, bow, wand or thrown item. Hits land on the host's
   real monster with the game's own rules (hurt, knockback, stun, poison, fire, slow, paralysis). Health
   stays in step, and a monster that dies dies in both games, leaving its corpse. Each player has
   their own experience and kill count: a kill and its experience go to the player who hurt the monster
-  last (burning, poison and traps count for whoever hurt it last). The players cannot hurt each other.
+  last (burning, poison and traps count for whoever hurt it last). The players hurt each other only with
+  bombs and thrown potions (0.5.3).
 - Both players share one set of items. What one picks up is gone for the other (the host decides who was
   first); what one drops, or a dead monster or broken crate leaves, the other can pick up. Gold belongs
   to whoever picks it up, and a player can give some to another (0.5.3; before, it was split evenly).
@@ -515,8 +517,9 @@ Each feature's own test options are listed at the top of its test class:
 | `LootTest` | `loot` (a scripted run of pickups, drops, races and a level change, in both games) | `"tough,dungeon,arena,clear,loot,quit=185" "arena,tough,loot,quit=175"` |
 | `FixturesTest` | `opendoor=T`, `watchdoor=T`, `gate` (with sounds and a linked light), `lock`, `key=T`, `press=T`, `smash=T`, `plate=T` | `"tough,dungeon,arena,clear,opendoor=6,gate,lock,press=24,smash=30,onward=60,quit=95" "arena,tough,watchdoor=3,opendoor=12:21,key=16,press=17,smash=38,plate=46,quit=90"` |
 | `SoundTest` (0.5.3) | `sounds` (count the sounds this game starts; one that starts five times or more in a second is logged as "REPEATING", with the code that asked for it), host `eggs=T`, `pad=T:S`; either `break=T+T`, `tread=T`; joiner `puddle=T` | `--fresh-coop "tough,dungeon,arena,clear,sounds,eggs=3,spawn=ZOMBIE,spawnhp=500,pad=30:8,quit=75" "arena,tough,sounds,tread=5,puddle=14,quit=65"`: no REPEATING line but `torch.mp3` as a level starts, and the same few `trap_activate.mp3` in both games |
-| `BurnTest` (0.5.3) | `burns` (log which doors and breakables burn in this game, and with how many flames), host `furniture=T`, `faint`; either `torch=T:N`, `torchdoor`, `beside=T`, `firebomb=T` (with FightTest's `fight=T`, `aim=player`: the attack key lights and throws it, the drop key does not light it) | `--fresh-coop "tough,dungeon,arena,clear,furniture=3,burns,quit=70" "arena,tough,burns,torch=6:2,quit=62"`, then `torch=6:2` on the host instead: the "burning here" lines show the same numbers and counts in both logs, under a second apart by their own clocks |
+| `BurnTest` (0.5.3) | `burns` (log which doors and breakables burn in this game, and with how many flames), host `furniture=T`, `faint`; either `torch=T:N`, `torchdoor`, `beside=T`, `bombkind=NAME`, `handbomb` (it goes off in the hand), `firebomb=T` (with FightTest's `fight=T`, `aim=player`: the attack key lights and throws it, the drop key does not light it) | `--fresh-coop "tough,dungeon,arena,clear,furniture=3,burns,quit=70" "arena,tough,burns,torch=6:2,quit=62"`, then `torch=6:2` on the host instead: the "burning here" lines show the same numbers and counts in both logs, under a second apart by their own clocks |
 | `PitTest` (0.5.3) | host `pit=T` (T seconds after both are in a dungeon level, warp to the spider pit); either `pitwatch` (log what moves, comes and goes off), `pitgo=T:X:Y+...` (be put there), `pitwalk=T:X:Y:S` (walk that way for S seconds), `wiring` (list what sets off what in each level). A guest at the pillar: host `tough,dungeon,arena,clear,pit=3,pitwatch,quit=85`, guest `arena,tough,pitwatch,pitgo=3:3.6:10.5+16:9.8:11.36+20:6:3.5,pitwalk=5:2.31:10.5:3,quit=77` |
+| `CorpseTest` (0.5.3) | host `corpses=T:N`, `corpseburn`, `corpsequick`, `corpserise=T`; either `corpselog`, `corpsehit=T:D+...`, `corpsehack=T:S` (real swings), `corpsepush=T`, `corpseboom=T`. Host `tough,dungeon,arena,clear,corpses=3:5,corpseburn,corpselog,corpsehit=22:6,corpsepush=26,quit=75`, guest `arena,tough,corpselog,corpsehit=24:5+30:4+33:4+36:4,corpsepush=28,corpseboom=40,quit=67`: the `corpselog` lines of both games should agree |
 | `BacksTest` | `backart=DIR`, `backhash`, `look`, `watch`, `shift=T:D`, `shiftturn=A`, `snap=DIR` | `"tough,dungeon,arena,clear,spawn=SKELETON,spawntoward,look,backart=../backart,snap=../snaps,quit=85" "arena,tough,beside=5,look,shift=28:4,snap=../snaps,quit=78"` |
 | `Dev` (figures) | `figure=NAME` (`_` for a space), `figurekey=T[:S]`, `mainmenu=T`, `tags=on\|off`; host `plaza` (stands at the edge of an open floor; joiners with `spot=DX:DY` stand in view: the Workshop's party picture, see `workshop\UPLOAD.md`) | `--fresh-coop "tough,dungeon,arena,figure=GOBLIN_WARRIOR,quit=75" "arena,tough,figure=MAGE,figurekey=55,quit=67"` |
 | `MenuTest` | `menu=T:STEP+T:STEP...`: at T seconds do STEP, as a player's clicks would. Steps: `mainmenu`, `open`, `pause`, `close`, `address TEXT`, `name TEXT`, `shot NAME` (a picture in `test\menu`), or the text of a button or tick box (`Host a co-op run`, `Join address`, `Your player`, `Next figure`, `Names over heads`, `Leave`, `Back`; in the waiting room `Start the run`, `Remove`, `Close the room`, `Invite a Steam friend`, `Ready`, `Leave the room`). A host given menu steps is not sent F9 either. `oldhello` (joiner): say only what 0.3.4 says on joining | `tools/run-test.sh host "size=1280:720,menu=4:mainmenu+6:open+8:Host a co-op run,quit=60" 47805` (started by hand: `run-pair.sh` presses the keys; a joiner given `menu=` steps is not sent F10, so `run-pair.sh --steam "steamself,lobby=invisible,quit=66" "steamself,size=1280:720,menu=6:mainmenu+24:open+25:Join a Steam friend+29:shot friends+30:Join friend 1,quit=46"` shows the friends list with the host in it) |
@@ -554,6 +557,7 @@ play is a new `Feature` on the list in `Main`, with message types from a range o
 |---------|------|
 | `Monsters` (with `RemotePlayer`, `Paths`, `JoinerHash`) | host: knockback, pushes, status effects and teleport traps on the joiner go to the joiner's game; monsters and what they shoot deal with both players |
 | `Mirror` (with `Fight`, `Ailments`) | joiner: shows the host's monsters and their status effects, and sends the host what the joiner does to them; whose kill a death was, and the experience for that player |
+| `Corpses` (0.5.3) | corpses: the host counts what everyone does to them, and every game shows the same ones, where they lie, burning and burst |
 | `Loot` | the items lying in the level are the host's: pickups, drops, gold (the finder's), and gold one player gives another (`giveGold`: `Link.LOOT_PAY` to the host and its answer, `LOOT_GOLD` to the one who gets it) |
 | `Fixtures` | doors, buttons, triggers, movers, spikes and breakables are the host's |
 | `Echoes` | joiner: the sounds and messages of the host's buttons, triggers, movers and traps, and the lights and emitters a trigger switches |
@@ -964,7 +968,7 @@ not (they live outside it); a monster or frame they did not cover keeps the pain
     host's did; 35 hits still reached the joiner as before. A picture from the joiner shows one in the air
     in front of the archer.
   - The joiner's bow at a skeleton: every arrow shown in the host's game for its flight; the hits landed
-    on the host's skeleton as before. Arrows aimed past the host (players can't hurt each other): 6 came to
+    on the host's skeleton as before. Arrows aimed past the host (players can't hurt each other with them): 6 came to
     rest, 5 went into the host's level as drops and 1 went out of play in the joiner's game first, as it
     would alone. A settling arrow that crept about was sent once, not again and again.
   - The joiner's missile wand: 9 magic missiles shown and burst in the host's game; the skeleton went from
@@ -1042,9 +1046,26 @@ not (they live outside it); a monster or frame they did not cover keeps the pain
   host's game does that itself when a joiner is near); of several flames on one thing it often fails to take away
   one that burnt out, which then goes on burning; and it hangs the first flame of a level's door at 0, 0 in the map
   unless the door already has a list of what hangs from it.
+- Players' bombs (0.5.3). Nothing is hurt twice because each player is hurt in one place. The host's bombs, lit or
+  thrown, take their turn with the stand-ins in the level (`Monsters.hazard`), so what they do reaches a guest as a
+  monster's bomb does. A guest's bomb ends in that guest's game, and each other game does to its own player what the
+  game's own explosion would (`Flight.hurtMe`), from the copy it already has of the bomb. The game lets what a player
+  throws pass through players, so the thrower's game looks for a hit itself (`Flight.contact`). A bomb held too long
+  is never in the level and goes off again every frame it stays in the hand: the first blast is sent with its strength
+  at the end of `FLY_BOOM`, the rest only to be seen. An attack-key tap drinks a potion; the drop key throws it (`toss=`).
+  Tested on 2026-12-16 with two and three games on one PC: host to guest, guest to host, guest to guest, bombs, Fire
+  Bombs and their flames, poison and paralysis, healing (host to guest), a guest knocked down, and with 0.5.2 on
+  either side. Not tested: between two PCs, and a lightly tossed potion that breaks on a monster beside a player.
 - A Fire Bomb's flames (`FloorFlames`, 0.5.3) hang from particles, which are never saved or sent, so only the game
   whose bomb it was had them. That game goes on doing the burning and tells the others where each flame is
-  (`Link.FLY_FLAMES`, passed on by the host like the rest of what flies); they show flames that hurt nobody.
+  (`Link.FLY_FLAMES`, passed on by the host like the rest of what flies); they show flames that
+  burn only their own player.
+- Corpses (`Corpses`, 0.5.3) are things of their own in the game, with ten health, made in each game when a monster
+  dies there. The host numbers its own and tells everyone all of them when one changes and every two seconds. A
+  guest's game pairs each with its nearest corpse of the same monster, and sends what its own player did to one.
+  One it has no corpse for (the monster died before the guest ever saw it) it asks for. A burst corpse stays in the
+  level, hidden, with no health. The game moves nothing far from its own player, so the host runs a corpse that is
+  moving or burning near a guest.
 - A block that starts when a player walks into it (`Mover`, ON_PLAYER_TOUCH: the spider pit's pillar with the key)
   is told by the player's own step, which then stops short: the player never overlaps it. So the host looks for a
   guest's stand-in within 0.05 of its side (`Fixtures.against`, 0.5.3), besides one standing on it. The pit is

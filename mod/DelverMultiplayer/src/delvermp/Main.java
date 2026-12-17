@@ -125,6 +125,7 @@ public final class Main implements Runnable {
         menus,   // first: the others ask whether a menu stops the game
         monsters,
         mirror,
+        new Corpses(),   // after Mirror: its level count, and a death is told before the corpse it left
         new CoopTest(),
         flight,   // after Mirror (its level count) and before Loot (a landed arrow is a drop before Loot sweeps strays)
         loot,
@@ -133,7 +134,7 @@ public final class Main implements Runnable {
         stairs,
         new MapMarks(),   // the other players on the maps
         new QuickMessages(),   // quick messages: the quick key, then a number
-        new SoundTest(), new BurnTest(), new PitTest(),   // test games only
+        new SoundTest(), new BurnTest(), new PitTest(), new CorpseTest(),   // test games only
         downed,   // last: it must see a fall to zero health from anything above before the game's tick does
     };
     /** Messages received, in order, each with who sent it, waiting for a level to be in play. */

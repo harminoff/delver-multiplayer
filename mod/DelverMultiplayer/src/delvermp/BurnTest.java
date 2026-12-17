@@ -28,6 +28,8 @@ import com.interrupt.managers.EntityManager;
  *                  has burned here once (so in the game that strikes, the coin the game tosses comes up)
  *   firebomb=T     at T, put a Fire Bomb in this player's hand (one that is no dud); FightTest's toss=T throws it
  *   beside=T       at T, stand beside the nearest thing that burns here (a fire's reach away) and stay there
+ *   bombkind=NAME  the bomb firebomb= gives (Fire_Bomb unless given; Bomb, Arrow_Bomb)
+ *   handbomb       that bomb is lit in the hand and goes off there
  *   torchdoor      torch= strikes doors that can break instead
  */
 final class BurnTest extends Feature {
@@ -76,12 +78,16 @@ final class BurnTest extends Feature {
         if (torchAt >= 0f && clock > torchAt) strike(me, delta);
         if (bombAt >= 0f && clock > bombAt && !bombed) {
             bombed = true;
-            FusedBomb bomb = (FusedBomb) find("Fire_Bomb");
+            FusedBomb bomb = (FusedBomb) find(Dev.value("bombkind") == null ? "Fire_Bomb" : Dev.value("bombkind"));
             bomb.wasSpawned = true;
             bomb.isDud = false;
             if (!me.addToInventory(bomb, false)) me.inventory.set(me.heldItem != null ? me.heldItem : 0, bomb);
             me.equip(bomb, false);
-            Main.log("burn test: a Fire Bomb in hand");
+            if (Dev.has("handbomb")) {
+                bomb.isLit = true;
+                bomb.countdownTimer = 60f;
+            }
+            Main.log("burn test: a " + bomb.name + " in hand");
         }
         if (besideAt >= 0f && clock > besideAt && !beside) {
             Entity near = null;

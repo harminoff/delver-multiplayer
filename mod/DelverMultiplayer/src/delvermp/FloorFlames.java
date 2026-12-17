@@ -5,6 +5,7 @@ import com.badlogic.gdx.utils.IntMap;
 import com.interrupt.dungeoneer.entities.Entity;
 import com.interrupt.dungeoneer.entities.Fire;
 import com.interrupt.dungeoneer.entities.Particle;
+import com.interrupt.dungeoneer.game.Game;
 import com.interrupt.dungeoneer.game.Level;
 
 import java.nio.ByteBuffer;
@@ -19,8 +20,8 @@ import java.util.Set;
  * a level, so only the game whose bomb it was had them. That game still does all the burning with them: its own
  * player, the monsters and the furniture (the last two through Fight and Fixtures, when it is a joiner's). It tells
  * the others where each is and how far burnt down (Link.FLY_FLAMES): all of them, twenty times a second while any
- * moves and once a second while they burn. The others show a Fire for each that hurts nobody, since the players'
- * bombs don't hurt other players.
+ * moves and once a second while they burn. The others show a Fire for each, which burns their own player and nobody
+ * else, by the game's own rule: a player's bomb hurts every player.
  */
 final class FloorFlames {
     private static final float QUICK = 0.05f, EVERY = 1f;
@@ -42,6 +43,8 @@ final class FloorFlames {
     private static final class Shown {
         Fire fire;
         float x, y, z;
+        /** The game's ticks until it next burns this player, if they stand in it. A flame burns on its first turn. */
+        float burnIn;
     }
 
     private static final class Theirs {
@@ -168,7 +171,8 @@ final class FloorFlames {
     }
 
     /** Every frame: they slide to where their own game last said they are. */
-    void show(float delta) {
+    void show(Game game, Main main, Level level, float delta) {
+        float ticks = Burning.ticks(game, main);
         float ease = Math.min(1f, delta * 15f);
         for (Theirs theirs : shown.values()) {
             theirs.silent += delta;
@@ -181,6 +185,10 @@ final class FloorFlames {
                 s.fire.y += (s.y - s.fire.y) * ease;
                 s.fire.z += (s.z - s.fire.z) * ease;
                 Burning.keepToSee(s.fire);
+                s.burnIn -= ticks;
+                if (s.burnIn > 0f || ticks == 0f) continue;
+                s.burnIn = s.fire.hurtTime;
+                Burning.burnMe(s.fire, game.player, level, "a bomb's flame on the floor");
             }
         }
     }

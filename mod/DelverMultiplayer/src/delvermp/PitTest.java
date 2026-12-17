@@ -78,7 +78,7 @@ final class PitTest extends Feature {
         }
     }
 
-    private static float[][] plan(String option) {
+    static float[][] plan(String option) {
         String value = Dev.value(option);
         if (value == null) return new float[0][];
         String[] steps = value.split("\\+");

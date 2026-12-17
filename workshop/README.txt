@@ -141,8 +141,8 @@ friends.
 
 KNOWN LIMITS
 
-- Up to eight players, co-op only: players cannot hurt each other, and the whole party is always on one
-  floor. Windows only (the setup line uses the Java that comes with Delver on Windows).
+- Up to eight players, co-op only, and the whole party is always on one floor. Bombs and thrown potions
+  hurt the other players; swords, arrows and spells do not. Windows only (the setup line uses the Java that comes with Delver on Windows).
 - Tested with up to eight games on one PC. More than four players have only stood together at the camp
   and on the first floor in tests.
 - Played between two PCs once: a public game over Steam, with two players. An invite, joining from the

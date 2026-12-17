@@ -22,7 +22,7 @@ Co-op for Delver, for two to eight players: you and your friends in the same dun
 [*][b]No pausing:[/b] menus don't stop the world while you play together.
 [*][b]Players who move:[/b] the others walk and swing, and show their backs when they look away; so do monsters.
 [*][b]Choose how you look:[/b] pick one of nine of the game's own figures in the menu. Each player's name floats over their head.
-[*][b]A co-op save of its own,[/b] on the host's PC. Each of you starts the run with a new character, at the camp (the tutorial is skipped); a joiner's character is kept in the host's save, and comes back when they rejoin. You can't hurt each other.
+[*][b]A co-op save of its own,[/b] on the host's PC. Each of you starts the run with a new character, at the camp (the tutorial is skipped); a joiner's character is kept in the host's save, and comes back when they rejoin. Only bombs hurt friends.
 [/list]
 
 [b]Your single-player saves are never touched.[/b] The co-op run lives in save slots of its own, which the game's menus don't show.

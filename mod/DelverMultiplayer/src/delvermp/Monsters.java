@@ -11,6 +11,8 @@ import com.interrupt.dungeoneer.entities.Item;
 import com.interrupt.dungeoneer.entities.Monster;
 import com.interrupt.dungeoneer.entities.Player;
 import com.interrupt.dungeoneer.entities.Trap;
+import com.interrupt.dungeoneer.entities.items.FusedBomb;
+import com.interrupt.dungeoneer.entities.items.Potion;
 import com.interrupt.dungeoneer.entities.items.Weapon;
 import com.interrupt.dungeoneer.entities.spells.Teleport;
 import com.interrupt.dungeoneer.entities.projectiles.BeamProjectile;
@@ -53,8 +55,8 @@ import java.util.Map;
  * level's hash is one (JoinerHash) that also finds every standing joiner's stand-in, so those monsters stop at
  * the joiners and their arrows, spells and explosions hit them. The monsters' missiles and bombs (a monster's
  * thrown potion), and explosions and traps, take their turn here for that reason, with the host's player in
- * its own seat; the host's own weapons, spells and thrown potions take theirs in the game's loop, where no
- * stand-in is found, so the players never hurt each other.
+ * its own seat; the host's own weapons and spells take theirs in the game's loop, where no
+ * stand-in is found, so they never hurt another player. Bombs and thrown potions do, whoever's (0.5.3).
  *
  * What is done to a stand-in is sent to that player's game alone: a swing to be rolled against their armour
  * (Link.HIT), or damage already decided (Link.HURT); what moved it, a monster's knockback or an explosion's
@@ -623,14 +625,18 @@ final class Monsters extends Feature {
 
     /**
      * A monster's arrow, spell or thrown thing (or a bomb from its potion), or an explosion or trap (which
-     * hurt everyone). Not a monster (they have their own turns) and nothing a player threw or cast (the
-     * players don't hurt each other): a bomb is a thrown potion going off, so it is a player's unless a
-     * monster's potion made it. (A player's explosions go off in the game's own loop, where no joiner is
-     * found: the game's spells and potions make them and they explode on their first turn.)
+     * hurt everyone), or any bomb with its fuse lit or potion thrown, whoever threw it: a player's hurts the other players too.
+     * (A joiner's bomb is no bomb of this level's: each other game does what it does to its own player, see
+     * Flight.) Not a monster (they have their own turns) and nothing else a player threw or cast, which goes
+     * through the other players. (A player's spells burst in the game's own loop, where no joiner is found: they
+     * explode on their first turn.)
      */
     private static boolean hazard(Entity entity) {
         if (entity instanceof Monster) return false;
         if (entity.owner instanceof Monster) return true;
+        if (entity instanceof Bomb && !Flight.isCopy(entity)) return true;
+        if (entity instanceof FusedBomb && ((FusedBomb) entity).isLit && !Flight.isCopy(entity)) return true;
+        if (entity instanceof Potion && !Flight.isCopy(entity) && Math.abs(entity.xa) + Math.abs(entity.ya) + Math.abs(entity.za) > 0.1f) return true;
         return entity instanceof Explosion || entity instanceof Trap;
     }
 
@@ -744,7 +750,7 @@ final class Monsters extends Feature {
         if (entity instanceof BeamProjectile) return "beam" + from;
         if (entity instanceof Projectile) return "projectile" + from;
         if (entity instanceof Explosion) return "explosion" + from;
-        if (entity instanceof Bomb) return "bomb";
+        if (entity instanceof Bomb) return "bomb" + from;
         if (entity instanceof Trap) return "trap";
         if (entity instanceof Item && ((Item) entity).name != null) return ((Item) entity).name + from;
         return entity.getClass().getSimpleName() + from;

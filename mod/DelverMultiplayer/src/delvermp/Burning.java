@@ -60,7 +60,7 @@ final class Burning {
     private boolean hostTells;
     private final IntMap<Shown> shown = new IntMap<Shown>();
     /** Holds this player alone, for the moment the flames look for somebody to burn. */
-    private final SpatialHash onlyMe = new SpatialHash(JoinerHash.CELL), nothing = new SpatialHash(JoinerHash.CELL);
+    private static final SpatialHash onlyMe = new SpatialHash(JoinerHash.CELL), nothing = new SpatialHash(JoinerHash.CELL);
 
     Burning(Fixtures fixtures) {
         this.fixtures = fixtures;
@@ -270,9 +270,7 @@ final class Burning {
 
     /** Joiner, every frame: the flames go where the thing goes, and go with it. */
     void show(Game game, Level level) {
-        boolean still = game.gameOver || fixtures.main.downed.meDown()
-                || (OverlayManager.instance != null && OverlayManager.instance.shouldPauseGame());
-        float ticks = still ? 0f : Math.min(Gdx.graphics.getDeltaTime(), 0.083f) * 60f * game.GetGameTimeScale();
+        float ticks = ticks(game, fixtures.main);
         IntArray ended = null;
         for (IntMap.Entry<Shown> entry : shown.entries()) {
             Entity entity = fixtures.ids.get(entry.key);
@@ -287,27 +285,43 @@ final class Burning {
             s.burnIn -= ticks;
             if (s.burnIn > 0f || s.fires.size == 0) continue;
             s.burnIn = s.fires.first().hurtTime;
-            for (int n = 0; n < s.fires.size; n++) burnMe(s.fires.get(n), game.player, level);
+            for (int n = 0; n < s.fires.size; n++) burnMe(s.fires.get(n), game.player, level, "a burning thing");
         }
         for (int i = 0; ended != null && i < ended.size; i++) shown.remove(ended.get(i));
     }
 
+    /** How many of the game's ticks this frame is for a flame shown here; none while this player cannot be burnt. */
+    static float ticks(Game game, Main main) {
+        boolean still = game.gameOver || main.downed.meDown() || (OverlayManager.instance != null && OverlayManager.instance.shouldPauseGame());
+        return still ? 0f : Math.min(Gdx.graphics.getDeltaTime(), 0.083f) * 60f * game.GetGameTimeScale();
+    }
+
     /** One flame's turn at burning, the game's own, with nobody in the level but this player. */
-    private void burnMe(Fire fire, Player me, Level level) {
+    static void burnMe(Fire fire, Player me, Level level, String what) {
+        int before = me.hp;
+        alone(me, level, new Runnable() {
+            @Override
+            public void run() {
+                fire.burn(level);
+            }
+        });
+        if (me.hp < before) Main.log("burnt by " + what + " here: health " + before + " to " + me.hp);
+    }
+
+    /** Runs something that looks for whom to hurt, with nobody and nothing in the level but this player. */
+    static void alone(Player me, Level level, Runnable what) {
         SpatialHash hash = level.spatialhash, fixed = level.staticSpatialhash;
         onlyMe.Flush();
         onlyMe.AddEntity(me);
         nothing.Flush();
         level.spatialhash = onlyMe;
         level.staticSpatialhash = nothing;
-        int before = me.hp;
         try {
-            fire.burn(level);
+            what.run();
         } finally {
             level.spatialhash = hash;
             level.staticSpatialhash = fixed;
         }
-        if (me.hp < before) Main.log("fixtures: burnt by a burning thing here: health " + before + " to " + me.hp);
     }
 
     /** A flame that burns down and goes out, only to be seen: it hurts nobody and spreads nowhere, and is never saved. */

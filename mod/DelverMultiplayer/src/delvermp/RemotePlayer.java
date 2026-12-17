@@ -5,6 +5,7 @@ import com.badlogic.gdx.utils.Array;
 import com.interrupt.dungeoneer.entities.Entity;
 import com.interrupt.dungeoneer.entities.Explosion;
 import com.interrupt.dungeoneer.entities.Player;
+import com.interrupt.dungeoneer.entities.items.FusedBomb;
 import com.interrupt.dungeoneer.entities.items.Weapon;
 import com.interrupt.dungeoneer.statuseffects.StatusEffect;
 
@@ -99,7 +100,9 @@ final class RemotePlayer extends Player {
     /** A projectile, a thrown thing or an explosion. Player.hit would flash and shake the host's screen. */
     @Override
     public void hit(float projx, float projy, int damage, float knockback, Weapon.DamageType damageType, Entity instigator) {
-        if (instigator instanceof Player) return;   // the players don't hurt each other
+        if (instigator instanceof Player) return;   // the players' weapons and spells don't hurt each other
+        // A bomb a player threw hurts when it goes off, not by landing (a joiner's is the same: Flight.contact).
+        if (instigator instanceof FusedBomb && instigator.owner == null) return;
         if (damage <= 0) return;   // the game takes nothing for nothing (not even a status effect)
         hits.add(new Hit(false, damage, damageType, instigator instanceof Explosion ? BLAST : SHOT, turnOf));
     }
