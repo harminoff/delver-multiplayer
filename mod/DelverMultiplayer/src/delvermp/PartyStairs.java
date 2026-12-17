@@ -15,6 +15,7 @@ import com.interrupt.dungeoneer.game.Game;
 import com.interrupt.dungeoneer.game.Level;
 import com.interrupt.dungeoneer.input.Actions;
 import com.interrupt.dungeoneer.input.ReadableKeys;
+import com.interrupt.dungeoneer.tiles.ExitTile;
 import com.interrupt.managers.StringManager;
 
 import java.lang.reflect.Field;
@@ -60,6 +61,10 @@ import java.util.Map;
  * in both games when either player picks up the orb: the game ties its harder monsters, its music and which
  * triggers and people a level keeps to that flag.
  *
+ * On most first floors the way out is no stairs but a door in the wall, part of the level's tiles (ExitTile), which
+ * lets out whoever uses it with the orb in their own pack. Such a door is taken here as stairs up where it is (exits):
+ * a Use on it waits for the party, and the orb counts in anyone's pack.
+ *
  * More than two players. Every game says its READY to the host, which passes it on, so every game knows where
  * every player waits. The host takes the party through when every player who is not out is in the level and at
  * the same stairs (or warp), and nobody is knocked down; a player who leaves the session, or runs out of time,
@@ -72,6 +77,8 @@ final class PartyStairs extends Feature {
     static final float REACH = 1.5f;
     /** The game's own reach for using stairs (Stairs.use). */
     private static final float USE_REACH = 1.1f;
+    /** The same two for a door in the wall, from the middle of its tile: nobody can stand in it. */
+    private static final float DOOR_REACH = 2.2f;
     /** Two reports of the stairs are the same stairs when this near, in tiles. */
     private static final float SAME = 0.75f;
     private static final float SAY_EVERY = 1f, SHOW_EVERY = 2f, GO_TIMEOUT = 3f;
@@ -86,6 +93,8 @@ final class PartyStairs extends Feature {
         float x, y;
         /** The orb in their pack, and whether the escape has begun in their game. */
         boolean orb, escape;
+        /** Whether their game takes the door out of the dungeon as stairs (0.5.3). */
+        boolean knowsDoor;
     }
 
     /** Every other player's READY, by Peer (none yet: waiting at nothing). */
@@ -126,7 +135,7 @@ final class PartyStairs extends Feature {
     /** Joiner: seconds since the host said the party goes (nobody is "at" anything until the level changes); under 0 when not. */
     private float toldToGo = -1f;
     private byte saidOrb = -1;
-    static final byte HAS_ORB = 1, ESCAPING = 2, WAY_OUT_HERE = 4;
+    static final byte HAS_ORB = 1, ESCAPING = 2, WAY_OUT_HERE = 4, KNOWS_DOOR = 8;
     /**
      * Joiner: whether the host's game says the stairs up in the shared level are the way out; null until it has
      * said. Where the stairs up lead is the host's player's: a player who came down by the camp's warp goes back
@@ -240,7 +249,7 @@ final class PartyStairs extends Feature {
                 // Where that player stands, or (when their game has said it is at the stairs before saying where it
                 // stands) at the stairs themselves.
                 float x = goingWith.x(), y = goingWith.y(), z = goingWith.z();
-                if (Math.hypot(x - through.x, y - through.y) > REACH) {
+                if (!near(x, y, through, player)) {
                     x = through.x;
                     y = through.y;
                     com.interrupt.dungeoneer.tiles.Tile tile = game.level.getTileOrNull((int) Math.floor(x), (int) Math.floor(y));
@@ -313,6 +322,7 @@ final class PartyStairs extends Feature {
             boolean had = said.orb;
             said.orb = (orb & HAS_ORB) != 0;
             said.escape = (orb & ESCAPING) != 0;
+            said.knowsDoor = (orb & KNOWS_DOOR) != 0;
             // Where the stairs up lead is the host's word only.
             if (!main.hosting() && from.isHost() && saysOrb) hostSaysWayOut = (orb & WAY_OUT_HERE) != 0;
             if (said.orb != had) Main.log(said.orb ? them(from) + " carries the orb" : them(from) + " no longer carries the orb");
@@ -577,7 +587,7 @@ final class PartyStairs extends Feature {
 
     /** At the stairs or warp: within reach of them, or within reach of or in a trigger that sets them off. */
     private boolean near(float x, float y, Entity at, Player player) {
-        if (Math.hypot(x - at.x, y - at.y) <= REACH) return true;
+        if (Math.hypot(x - at.x, y - at.y) <= (isDoor(at) ? DOOR_REACH : REACH)) return true;
         if (!(at instanceof TriggeredWarp) && !(at instanceof Stairs)) return false;
         for (Trigger trigger : setOffBy(at)) {
             if (trigger.isActive && (Math.hypot(x - trigger.x, y - trigger.y) <= REACH || touching(x, y, player, trigger))) return true;
@@ -640,6 +650,7 @@ final class PartyStairs extends Feature {
             ready(opened, "Use on the " + centered.getClass().getSimpleName() + " that opens them");
             return;
         }
+        if (centered == null && (centered = doorUsed(game)) != null) stairs = true;
         if (!stairs && !warp) return;
         Use.consume(game);
         lastCaught = centered;
@@ -648,6 +659,48 @@ final class PartyStairs extends Feature {
             return;
         }
         ready(centered, "Use");
+    }
+
+    // The door out of the dungeon (an ExitTile in the level's tiles)
+
+    private static Level exitsOf;
+    private static final Array<Entity> exits = new Array<Entity>();
+
+    /** The level's doors out, each as stairs up in the middle of its tile. These are never put in the level. */
+    private static Array<Entity> exits(Level level) {
+        if (level == exitsOf) return exits;
+        exits.clear();
+        exitsOf = level;
+        if (level.tiles == null || Dev.has("nodoor")) return exits;   // nodoor: the test of what happens without it
+        for (int i = 0; i < level.tiles.length; i++) {
+            if (!(level.tiles[i] instanceof ExitTile)) continue;
+            Stairs door = new Stairs(Stairs.StairDirection.up);
+            door.x = i % level.width + 0.5f;
+            door.y = i / level.width + 0.5f;
+            exits.add(door);
+        }
+        return exits;
+    }
+
+    private static boolean isDoor(Entity at) {
+        return exits.contains(at, true);
+    }
+
+    /** The door out a Use now would reach, as the game looks for it (Player.Use) when nothing else is in the way. */
+    private static Entity doorUsed(Game game) {
+        if (exits(game.level).size == 0 || Game.camera == null) return null;
+        for (int i = 1; i < 10; i++) {
+            float step = i / 6f * 0.95f;
+            int x = (int) Math.floor(game.player.x + Game.camera.direction.x * step), y = (int) Math.floor(game.player.y + Game.camera.direction.z * step);
+            com.interrupt.dungeoneer.tiles.Tile tile = game.level.getTile(x, y);
+            if (tile == null || !tile.blockMotion) continue;
+            for (int at = 0; at < exits.size; at++) {
+                Entity door = exits.get(at);
+                if ((int) door.x == x && (int) door.y == y) return door;
+            }
+            return null;
+        }
+        return null;
     }
 
     // The way out and the orb
@@ -695,9 +748,9 @@ final class PartyStairs extends Feature {
 
     /** What this game says of the orb with its READY (and the host's, whether the stairs up here are the way out). */
     private byte orb(Player player) {
-        if (player == null) return 0;
+        if (player == null) return KNOWS_DOOR;
         boolean wayOutHere = main.hosting() && wayOutHere(Game.instance);
-        return (byte) ((holdsOrb(player) ? HAS_ORB : 0) | (player.isHoldingOrb ? ESCAPING : 0) | (wayOutHere ? WAY_OUT_HERE : 0));
+        return (byte) ((holdsOrb(player) ? HAS_ORB : 0) | (player.isHoldingOrb ? ESCAPING : 0) | (wayOutHere ? WAY_OUT_HERE : 0) | KNOWS_DOOR);
     }
 
     /** The game's own message for a player at the way out without the orb. */
@@ -737,6 +790,8 @@ final class PartyStairs extends Feature {
     private boolean same(Entity at, Peer peer) {
         if (theirHeld.get(peer) == at) return true;
         Waiting said = waiting.get(peer);
+        // A game before 0.5.3 never says it waits at the door: beside it is at it.
+        if (isDoor(at) && said != null && !said.knowsDoor) return peer.here() && Math.hypot(peer.x() - at.x, peer.y() - at.y) <= DOOR_REACH;
         return said != null && said.kind != NONE && said.kind == kind(at) && Math.hypot(said.x - at.x, said.y - at.y) <= SAME;
     }
 
@@ -891,7 +946,7 @@ final class PartyStairs extends Feature {
         return false;
     }
 
-    /** The level's three lists of entities (stairs are usually among the static ones). */
+    /** The level's three lists of entities (stairs are usually among the static ones), and its doors out. */
     @SuppressWarnings("unchecked")
     private static Array<Entity>[] lists(Level level) {
         Array<Entity> none = new Array<Entity>(0);
@@ -899,6 +954,7 @@ final class PartyStairs extends Feature {
             level.entities == null ? none : level.entities,
             level.static_entities == null ? none : level.static_entities,
             level.non_collidable_entities == null ? none : level.non_collidable_entities,
+            exits(level),
         };
     }
 

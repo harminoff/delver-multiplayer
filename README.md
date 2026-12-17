@@ -48,12 +48,12 @@ eight players with a mod check (see [Mods](#mods)), on the Steam Workshop (see [
   message and how often a player speaks before passing it on, and every game checks again.
 - Escape works as alone while others are connected (0.5.1): it opens and closes the pause menu and closes the
   menu on top, and the world goes on. In the Multiplayer window it goes back a page.
-- The way out of the dungeon (the stairs up from Dungeon 1, as the game has it) waits for the party like any
+- The way out of the dungeon (the door, or the stairs up, of Dungeon 1) waits for the party like any
   stairs, and the orb counts in either player's pack. Without it, a Use on the way out shows the game's own
   "cannot leave without the orb" in that player's game and nobody waits there. With it, the party goes out
   together: the host's game makes the game's own escape (to its ending level, which the joiner is sent like
-  any level), and in the ending each player finishes the game the game's own way, in their own game. The
-  escape begins in both games when either player picks up the orb: the harder monsters, the music, and
+  any level), and in the ending the first player to finish, host or guest, finishes it for everyone: each game
+  shows its own win screen (0.5.3, `Victory`). The escape begins in both games when either player picks up the orb: the harder monsters, the music, and
   which people and triggers a level keeps follow it, so both games agree.
 - A co-op run has a save of its own on the host's PC, apart from the three single-player slots, which the
   mod never reads, writes or deletes. Every player starts a run with a new character, at the camp: a co-op
@@ -273,12 +273,11 @@ looks or sounds are each player's own business.
   its ribs, the animated skull is a blue blob with a pale patch, and a worm keeps its red feelers. A texture
   mod that changes a single pixel of a sheet loses that sheet's shipped backs. There are only fronts and backs, no side views; a monster that is dying or
   dead, a corpse, and everything that is not a monster keep the game's art. A down player's own screen shows 1 health, and the
-  pause menu doesn't open while down. A player who is out hears what is round the player they
-  watch (0.5.3), but running water still from where they fell, and holds down a pressure plate they fell on.
+  pause menu doesn't open while down. A player who is out goes from one standing player to the
+  next with attack, and hears what is round the one they watch (0.5.3), but running water still from where they fell, and holds down a pressure plate they fell on.
 - Where the stairs up from Dungeon 1 lead is the host's player's: a player who came down by a warp they can
   go back through (the camp's way into its first level) goes back to the camp by them, as in the game alone,
-  and the joiner's game follows the host's on it. In the ending, if the host goes on from the win screen to
-  the menu before the joiner has finished, the joiner goes back to the menu without the game's win screen.
+  and the joiner's game follows the host's on it.
 - The joiner's character is kept the moment the host receives it, but the host's levels are saved only at a
   level change or on leaving. If the host's game crashes, an item the joiner took since then exists twice.
 - What the other game sends (levels, items, monsters, characters) is loaded only as the kinds of things a
@@ -512,7 +511,7 @@ Each feature's own test options are listed at the top of its test class:
 |-------|---------|---------|
 | `MirrorTest` | host `lure=S`, `kill=S`, `onward=S`; joiner `drop=N`, `stray`, `face` | `"tough,dungeon,arena,monster,lure=4,kill=40,onward=55,quit=110" "arena,tough,face,quit=100"` |
 | `HazardTest` | host `clear`, `spawn=NAME`, `spawnby=me`, `spawntoward`, `root`, `blast=N` with `blasteffect=TYPE`, `ail=TYPE` (with spawn), `teletrap`; joiner `beside=D` | `"tough,dungeon,arena,clear,spawn=ARCHER,root,quit=85" "arena,tough,quit=75"` |
-| `CoopTest` | `stairs=T[:T]`, `upstairs=T[:T]`, `warp=T`, `portal=T`, `firewarp=T`, `down=T[:T]`, `downcount=N`, `revive=T[:T]`, `tease=T[:T]`, `crawl=T[:T]` with `crawlfor=S`, `leave=T`, `coop`, `pausemenu=T[:T]`, host `wayout`, host `layorb=T`, `takeorb=T`, `endgame=T` | `"tough,dungeon,stairs=20:50,down=22,quit=95" "tough,stairs=25,revive=35,quit=88"`; the way out: `"tough,dungeon,wayout,upstairs=10:36:56,layorb=42,endgame=85,quit=125" "tough,upstairs=11:37:57,takeorb=47,endgame=72,quit=135"` |
+| `CoopTest` | `stairs=T[:T]`, `upstairs=T[:T]`, `warp=T`, `portal=T`, `firewarp=T`, `down=T[:T]`, `downcount=N`, `revive=T[:T]`, `tease=T[:T]`, `crawl=T[:T]` with `crawlfor=S`, `leave=T`, `coop`, `pausemenu=T[:T]`, host `wayout`, host `layorb=T`, `takeorb=T`, `endgame=T`, host `toending=T`, `talk=T`, `nodoor`, `shake`, `watchnext=T[:T]`, `watchclick=T[:T]`, `watchpad=T[:T]` | `"tough,dungeon,stairs=20:50,down=22,quit=95" "tough,stairs=25,revive=35,quit=88"`; the way out: `"tough,dungeon,wayout,upstairs=10:36:56,layorb=42,endgame=85,quit=125" "tough,upstairs=11:37:57,takeorb=47,endgame=72,quit=135"` |
 | `FightTest` | `arm=ITEM`, `fight=T`, `toss=T`, `aim=player`, `reach`, `fightfor=S`, `away=T`, `potion=TYPE`, host `bait=ITEM` | `"tough,dungeon,arena,clear,spawn=SKELETON,quit=80" "arena,tough,arm=Iron sword,fight=6,reach,quit=70"` |
 | `LootTest` | `loot` (a scripted run of pickups, drops, races and a level change, in both games) | `"tough,dungeon,arena,clear,loot,quit=185" "arena,tough,loot,quit=175"` |
 | `FixturesTest` | `opendoor=T`, `watchdoor=T`, `gate` (with sounds and a linked light), `lock`, `key=T`, `press=T`, `smash=T`, `plate=T` | `"tough,dungeon,arena,clear,opendoor=6,gate,lock,press=24,smash=30,onward=60,quit=95" "arena,tough,watchdoor=3,opendoor=12:21,key=16,press=17,smash=38,plate=46,quit=90"` |
@@ -562,13 +561,14 @@ play is a new `Feature` on the list in `Main`, with message types from a range o
 | `Fixtures` | doors, buttons, triggers, movers, spikes and breakables are the host's |
 | `Echoes` | joiner: the sounds and messages of the host's buttons, triggers, movers and traps, and the lights and emitters a trigger switches |
 | `PartyStairs` (with `StairsGate`) | the stairs rule, the way out of the dungeon and the orb; a Use on a button that opens stairs is a Use on the stairs; `StairsGate` is the game's level change screen with one question first (a subclass put in `GameApplication.levelChangeScreen` while a session is on) |
+| `Victory` (0.5.3) | one player finishing the game in the ending level finishes it for everyone (`Link.WON`) |
 | `MapMarks` | the other players on the small map (an Actor first in the game's HUD stage, drawn in the small map's own coordinates) and on the whole map (an Actor in `MapOverlay`'s stage); no messages of its own |
 | `QuickMessages` | quick messages: the quick key and a number, caught as they reach the game's key list (`Use.KeyCatcher`); `Link.SAY` to the host, `Link.SAID` from it; lines and the list are Labels on the game's HUD stage |
 | `Figure` (in `Main`) | how the other player looks: the monster they chose (sent as `Link.FIGURE`), with the game's own frames for standing, walking, winding up, attacking and lying |
 | `NameTag` (in `Main`) | the other player's name over their head: the game's own `Text`, turned to this game's camera every frame |
 | `Menus` | open menus don't stop the game while connected (`Overlay.pausesGame` cleared, and put back when the connection ends); first on the list. While Escape is held over a menu the flag goes back for that frame and `Menus.escapeCheck` (last in `Main`'s frame) runs the world's turn itself |
 | `Flight` | things in flight: each game sends what its own side has flying, the other shows a harmless copy; the joiner's arrows that land become drops |
-| `Downed` | knocked down, crawling, revive, out until the next floor; last on the list, so it sees a fall to zero health before the game does. `Ears` (0.5.3) is what an out player hears |
+| `Downed` | knocked down, crawling, revive, out until the next floor; last on the list, so it sees a fall to zero health before the game does. `Ears` (0.5.3) is what an out player hears. An out player's attack goes on to the next player to watch (`nextToWatch`, no message to anyone); the view keeps clear of walls but not of things standing in the level |
 | `Backs` (with `ShippedBacks` and `BackPainter`; not on the list: `Main` calls it every frame of the co-op game, joined or not) | monsters seen from behind: a back sheet for each monster sheet (the shipped one, else painted), which way each monster faces, front or back in each game |
 
 `Toughness` (0.4.0) is not on the list either: `Main` calls it every frame the host plays the co-op run, joined
@@ -992,16 +992,22 @@ not (they live outside it); a monster or frame they did not cover keeps the pain
     game shows "Cannot leave without the orb. The door is stuck."
   - A warp puts a "travel path" on the player, and stairs keep it: stairs up from a level reached under one
     go back through the warp (`Game.doLevelExit`) instead. The first Dungeon 1 of a new game is reached from
-    the way-in level, and in the tests it had either no stairs up (the player drops in) or stairs up that led
+    the way-in level, and in the tests it had either a door out in the wall (below) or stairs up that led
     back to the camp; the Dungeon 1 below the camp's own stairs down has the way out. The test helper's
     descent (`dungeon`) left the host with that path and the joiner without it, so the two games disagreed on
     where the same stairs led until the host's game said.
+  - Most first floors have no stairs up but a door: an `ExitTile` among the level's tiles, which makes the same
+    call as the stairs when a Use lands on it. It is not an entity, so until 0.5.3 the party rule did not see it: a
+    Use went straight to the game, which looks only in that player's own pack. `PartyStairs.exits` now gives the
+    rule a stand-in `Stairs` at each, never put in the level. Others have a button that opens hidden stairs.
+    READY's orb byte says whether a game knows the door (8); a player whose game does not counts as at it when near.
   - `Player.isHoldingOrb` is not "has the orb": the orb's pickup sets it for good, and it means the escape
     has begun. The game ties to it its faster, harder monster spawns, a chase near the stairs up, the escape's
     flashes and shakes, the action music, and which triggers and people a level keeps when it is loaded. The
     way out looks in the pack instead.
-  - The ending level holds a `TriggeredGameOver` used with Use; it is one of the triggers that act only on the
-    player who sets them off, so each game already runs its own.
+  - The ending level holds a message to talk to, which at its end sets off a `TriggeredGameOver`; both act only on
+    the player who sets them off, so each game runs its own. Since 0.5.3 a game that comes to its win screen says so
+    (`Link.WON`) and the others, if they are in the ending level, go to theirs.
 - Tests of the way out, 2026-12-13, each a pair of games on one PC, no exceptions in either log:
   - Both players at the way out with no orb in either pack: the game's own message in each game (seen in a
     picture from the host), and nobody waited there.
@@ -1015,9 +1021,10 @@ not (they live outside it); a monster or frame they did not cover keeps the pain
     the party went back to the camp together, and both games called them stairs up, not the way out.
   - The stairs, down and revive test and the loot test (58 of 58) passed again; the decoy saves were
     unchanged.
-  - Not tested: a Use press reaching the way out from the keyboard (the test helper's press on stairs up
-    misses, as before, and it puts the player there directly); a real orb carried up from the boss's level;
-    the ending's own button and message; a partner on 0.3.3 or before (from reading the code, they send no
+  - 2026-12-16, real Use presses at real ways out: a guest's orb and the host's orb at a door; three players at a
+    button exit with a guest's orb; a 0.5.2 guest with the orb beside a door. The talk in the ending by the host,
+    by a guest, and by the third of three players: every game of this version came to its win screen.
+  - Not tested: a real orb carried up from the boss's level; a partner on 0.3.3 or before (from reading the code, they send no
     orb byte and ignore the one sent to them).
 - Menus, found while building `Menus`:
   - The game stops for a menu in one place: `GameScreen.render` skips the game's tick while the menu on top has

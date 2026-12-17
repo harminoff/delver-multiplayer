@@ -86,12 +86,15 @@ abstract class Link {
      * 48 to 63: the stairs rule (PartyStairs) and knocked-down players (Downed). DOWNED, each game of its own
      * player: up, knocked down or out, the seconds left and allowed, the knock-downs this run, and whether a
      * revive has stopped the countdown. READY, each game: what its player is at (kind, x, y), then (from 0.3.4)
-     * a byte for the orb: in the pack (1), the escape has begun (2). REVIVING, reviver to knocked-down: the seconds Use has been held (0
+     * a byte for the orb: in the pack (1), the escape has begun (2), the stairs up are the way out (4, the host's
+     * word), this game knows the door out of the dungeon (8, from 0.5.3). REVIVING, reviver to knocked-down: the seconds Use has been held (0
      * when let go). REVIVE, reviver to knocked-down: held long enough, get up. ALL_DOWN, host to joiner:
      * nobody is left standing. AT, host to joiner: a warp at x, y fired with the joiner where it is set off,
      * so the joiner is at it (a game that does not know AT takes no notice).
      */
     static final byte READY = 48, GO = 49, RESEND = 50, REVIVING = 51, DOWNED = 52, REVIVE = 53, ALL_DOWN = 54, AT = 55;
+    /** 56: Victory. This game has come to its win screen (no body): a joiner to the host, the host to every joiner. From 0.5.3. */
+    static final byte WON = 56;
     /**
      * 40 to 47: Monsters. HURT is damage already decided (a monster's arrow or spell, an explosion). From
      * 0.3.6, host to joiner: PUSH, what the host's world did to move the joiner (a monster's knockback, the
@@ -176,6 +179,7 @@ abstract class Link {
      *   FIGURE     the host takes it into the ROSTER instead, which goes to everyone
      *   LEVEL, HIT, HURT, PUSH, AFFLICT, MOVED, MIRROR_*, FIX_* (but those below), ECHO_*, LOOT_* (but those below),
      *              GO, AT, ALL_DOWN: the host's world, host to joiner only
+     *   WON        the host's game wins too, and then says so itself
      *   MIRROR_REPORT, MIRROR_ASK, MIRROR_HURT, MIRROR_LOOT, FIX_REPORT, FIX_ASK, FIX_USE, FIX_HIT, LOOT_REPORT,
      *   LOOT_ASK, LOOT_TAKE, LOOT_DROP, LOOT_PAY, LOOT_GOT (a joiner has the item it was given), RESEND: a joiner asking the host, or telling it what it did to the host's
      *              world; the host's answer is the host's to send (to that joiner, or to all)

@@ -39,6 +39,9 @@ final class Peer {
     /** The host's number for the shared level they are in, or 0 when in none. */
     int level;
     float x, y, z, rot;
+    /** Where their stand-in was drawn when their last position came, how long ago that is, and how long such a step takes. */
+    float fromX, fromY, fromZ, sinceMove = 99f, step = 0.05f;
+    boolean moved;
     /** Winding up an attack, and their count of attacks (wraps at 256). */
     boolean winding;
     int attacks;

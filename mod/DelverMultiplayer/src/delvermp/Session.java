@@ -1573,9 +1573,11 @@ final class Session {
             Main.log("the session is over: " + why);
             state = State.IDLE;
             main.leave();
-            toMenu();
+            // Won: this player's win screen goes on to its end, and to the menu by itself.
+            boolean won = Victory.showing();
+            if (!won) toMenu();
             CoopSave.wipeScratch("the session ended");
-            main.tell(why + ": back to the menu");
+            if (!won) main.tell(why + ": back to the menu");
         }
     }
 

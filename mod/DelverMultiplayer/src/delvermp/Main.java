@@ -120,6 +120,7 @@ public final class Main implements Runnable {
     final Menus menus = new Menus();
     /** The sounds, messages and lights of the host's buttons, triggers, movers and traps, in the joiner's game. */
     final Echoes echoes = new Echoes();
+    final Victory victory = new Victory();
     /** Each piece of shared play; see Feature. New ones go on this list, one a line. */
     private final Feature[] features = {
         menus,   // first: the others ask whether a menu stops the game
@@ -132,6 +133,7 @@ public final class Main implements Runnable {
         fixtures,
         echoes,   // after Monsters (which runs the traps) and Fixtures (its numbers)
         stairs,
+        victory,   // one player finishing the game finishes it for all
         new MapMarks(),   // the other players on the maps
         new QuickMessages(),   // quick messages: the quick key, then a number
         new SoundTest(), new BurnTest(), new PitTest(), new CorpseTest(),   // test games only
@@ -250,6 +252,8 @@ public final class Main implements Runnable {
         receive();
         checkLinks();
         if (hosting && rosterDirty && !peers.isEmpty()) sendRoster();
+
+        victory.look();
 
         Game game = playing();
         boolean coop = game != null && session.isSessionGame(game);
@@ -808,6 +812,7 @@ public final class Main implements Runnable {
         peer.level = body.getInt();
         float x = body.getFloat(), y = body.getFloat(), z = body.getFloat();
         if (Math.abs(x - peer.x) + Math.abs(y - peer.y) > 0.004f) peer.still = 0f;
+        peer.moved = true;
         peer.x = x;
         peer.y = y;
         peer.z = z;
@@ -1133,12 +1138,23 @@ public final class Main implements Runnable {
         // A save takes it out of the level (it does not persist); it goes back the next frame.
         Array<Entity> loose = game.level.non_collidable_entities;
         if (!loose.contains(standIn, true)) loose.add(standIn);
-        float dx = peer.x - standIn.x, dy = peer.y - standIn.y, dz = peer.z - standIn.z;
-        // Eased between updates; a jump (stairs, a teleport) is not walked.
-        float ease = fresh || dx * dx + dy * dy > 9f ? 1f : Math.min(1f, Gdx.graphics.getDeltaTime() * 15f);
-        standIn.x += dx * ease;
-        standIn.y += dy * ease;
-        standIn.z += dz * ease;
+        // At an even pace from where it is to where they are, over the time between two of their positions (they come
+        // about twenty times a second, not quite evenly); a jump (stairs, a teleport) is not walked.
+        float passed = Gdx.graphics.getDeltaTime();
+        peer.sinceMove += passed;
+        if (peer.moved) {
+            peer.moved = false;
+            peer.fromX = standIn.x;
+            peer.fromY = standIn.y;
+            peer.fromZ = standIn.z;
+            if (peer.sinceMove < 0.25f) peer.step += (peer.sinceMove - peer.step) * 0.1f;
+            peer.sinceMove = passed;
+        }
+        float dx = peer.x - peer.fromX, dy = peer.y - peer.fromY;
+        float gone = fresh || dx * dx + dy * dy > 9f ? 1f : Math.min(1f, peer.sinceMove / Math.max(0.03f, peer.step * 1.15f));
+        standIn.x = peer.fromX + dx * gone;
+        standIn.y = peer.fromY + dy * gone;
+        standIn.z = peer.fromZ + (peer.z - peer.fromZ) * gone;
         // Standing, walking, attacking or lying, with the game's own frames for it.
         float delta = Gdx.graphics.getDeltaTime();
         peer.still += delta;

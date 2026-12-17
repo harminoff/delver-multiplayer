@@ -301,6 +301,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/upload-workshop.ps1 -C
 
 - A Use in the camp lands on the button beside the stairs down, not on the stairs. Anything about "Use on the
   stairs" has to think of buttons and triggers that open stairs too (`PartyStairs.opens`).
+- The way out of most first floors is not stairs but a door in the wall: an `ExitTile` in the level's tiles, not an
+  entity. The test helper's `wayout` puts ordinary stairs in, which hid for months that the party rule never saw the
+  door. To reach a real one: `portal=2` in both games, `descend=40` on the host, then `upstairs=T` (not `dungeon`,
+  whose warp path leads the stairs up back to the camp). Some floors have a button and hidden stairs instead.
 - The game's own checks that read `Gdx.input.isKeyPressed` (Escape is one) are not reached by a key put into
   `GameInput`: a test presses those through LWJGL's own buffers (`TestKeys`, MenuTest's `esc` and `key NAME`).
   For a key the game takes through `keyDown`, `Use.keyAsAKey(key, down)` presses it after the mod's frame, and a

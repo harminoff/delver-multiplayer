@@ -61,6 +61,14 @@ import com.interrupt.dungeoneer.tiles.Tile;
  *                      is open, otherwise close the one on top
  *   endgame=T          at that time, in the game's ending level, stand at its TriggeredGameOver and use it as
  *                      the game's own Use on it does (Trigger.use, called directly: it is hidden, so not aimed at)
+ *   nodoor             the way out that is a door in the wall is left to the game, as before 0.5.3 (PartyStairs)
+ *   toending=T         host: at that time, leave as with the orb (the game's own call), which goes to the ending level
+ *   talk=T             at that time, in the game's ending level, stand before the one to talk to, press Use as a
+ *                      key, and go through what is said with presses of Use until it closes (what a player does)
+ *   watchnext=T[:T]    at those times, press attack as its key does (an out player goes on to the next player to watch)
+ *   watchclick=T[:T]   the same with the mouse's left button; watchpad=T[:T] with a gamepad's attack
+ *   shake              while out, say every five seconds how unsteady the view is: how much the camera's speed
+ *                      and turning change from one frame to the next, and how far the watched figure jumps in it
  *   coop               say every four seconds what the stairs rule and Downed think (on with any of the above),
  *                      and every second while anyone is down: who is down, the time left, where every player
  *                      and their stand-ins are, and, while out, where the view is and whom it follows
@@ -87,7 +95,15 @@ final class CoopTest extends Feature {
     private final float fireAt = time("firewarp"), leaveAt = time("leave"), crawlFor = time("crawlfor") > 0f ? time("crawlfor") : 3f;
     private final int downCount = (int) time("downcount");
     private final boolean wayOut = Dev.has("wayout");
-    private final float layOrbAt = time("layorb"), takeOrbAt = time("takeorb"), endAt = time("endgame");
+    private final float layOrbAt = time("layorb"), takeOrbAt = time("takeorb"), endAt = time("endgame"), talkAt = time("talk"), toEndingAt = time("toending");
+    private boolean toEnding;
+    private final boolean shake = Dev.has("shake");
+    private final float[][] switches = {times("watchnext"), times("watchclick"), times("watchpad")};
+    private final int[] switched = new int[3];
+    private int buttonFrames;
+    private Entity talkTo;
+    private float talkClock, talkPress;
+    private boolean talked;
     private final float[] pauses = times("pausemenu");
     private int pauseDone;
     private boolean ended;
@@ -96,7 +112,7 @@ final class CoopTest extends Feature {
     /** The orb stood beside, waiting for the camera to catch up before Use is pressed; then checked. */
     private Item orbAim;
     private int orbFrames;
-    private final boolean on = Dev.has("coop") || pauses.length > 0 || wayOut || layOrbAt >= 0f || takeOrbAt >= 0f || endAt >= 0f || downStairs.length > 0 || upStairs.length > 0 || warps.length > 0 || padStairs.length > 0 || sneakAt >= 0f || stepAwayAt >= 0f || downs.length > 0
+    private final boolean on = Dev.has("coop") || shake || switches[0].length + switches[1].length + switches[2].length > 0 || talkAt >= 0f || toEndingAt >= 0f || pauses.length > 0 || wayOut || layOrbAt >= 0f || takeOrbAt >= 0f || endAt >= 0f || downStairs.length > 0 || upStairs.length > 0 || warps.length > 0 || padStairs.length > 0 || sneakAt >= 0f || stepAwayAt >= 0f || downs.length > 0
             || revives.length > 0 || teases.length > 0 || crawls.length > 0 || fireAt >= 0f || leaveAt >= 0f || downCount >= 0 || portalAt >= 0f;
 
     private float clock = -1f, reportClock, downReportClock;
@@ -127,7 +143,7 @@ final class CoopTest extends Feature {
         }
         clock += delta;
 
-        if (wayOut && !wayOutDone && main.hosting()) {
+        if (wayOut && !wayOutDone && main.hosting() && player.levelNum == 1) {
             wayOutDone = true;
             makeWayOut(game);
         }
@@ -155,6 +171,14 @@ final class CoopTest extends Feature {
             ended = true;
             useGameOver(game);
         }
+        if (!toEnding && toEndingAt >= 0f && clock >= toEndingAt && main.hosting()) {
+            toEnding = true;
+            com.interrupt.dungeoneer.GameApplication.ShowGameOverScreen(true);
+            return;
+        }
+        talk(game, delta);
+        if (shake) measure(game, delta);
+        attackPresses();
         if (standing != null) press(game);
         if (downDone < downStairs.length && clock >= downStairs[downDone]) {
             downDone++;
@@ -438,6 +462,7 @@ final class CoopTest extends Feature {
                 }
             }
         }
+        if (stairs == null && direction == Stairs.StairDirection.up && faceDoor(game)) return;
         if (stairs == null) {
             Main.log("coop test: no stairs " + direction + " in " + level.levelName);
             return;
@@ -449,6 +474,12 @@ final class CoopTest extends Feature {
         player.xa = 0f;
         player.ya = 0f;
         player.yrot = -1.2f;
+        if (direction == Stairs.StairDirection.up) {
+            // Stairs up are at the ceiling: a player looks up at them.
+            float far = Math.max(0.05f, Math.abs(player.y - stairs.y));
+            player.rot = (float) Math.PI;
+            player.yrot = (float) Math.atan2(stairs.z - (player.z + player.eyeHeight), far);
+        }
         standing = stairs;
         standingIn = level;
         frames = 0;
@@ -463,6 +494,36 @@ final class CoopTest extends Feature {
                     + ", which opens them");
             break;
         }
+    }
+
+    /** Upstairs where the way out is a door in the wall (ExitTile): before it, looking at it; Use is pressed as at stairs. */
+    private boolean faceDoor(Game game) {
+        Level level = game.level;
+        Player player = game.player;
+        int[][] sides = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+        for (int i = 0; i < level.tiles.length; i++) {
+            if (!(level.tiles[i] instanceof com.interrupt.dungeoneer.tiles.ExitTile)) continue;
+            int x = i % level.width, y = i / level.width;
+            for (int[] side : sides) {
+                Tile free = level.getTileOrNull(x + side[0], y + side[1]);
+                if (free == null || !free.IsFree()) continue;
+                player.x = x + 0.5f + side[0] * 0.85f;
+                player.y = y + 0.5f + side[1] * 0.85f;
+                player.z = free.floorHeight + 0.5f;
+                player.xa = 0f;
+                player.ya = 0f;
+                player.rot = (float) Math.atan2(-side[0], -side[1]);
+                player.yrot = 0f;
+                standing = new Stairs(Stairs.StairDirection.up);
+                standing.x = x + 0.5f;
+                standing.y = y + 0.5f;
+                standingIn = level;
+                frames = 0;
+                Main.log("coop test: standing before the door out at " + standing.x + ", " + standing.y + " in " + level.levelName);
+                return true;
+            }
+        }
+        return false;
     }
 
     /** In the game's ending level: its triggers and people, and where this player stands. */
@@ -485,6 +546,141 @@ final class CoopTest extends Feature {
         }
         Main.log("coop test: in the game's ending level (" + level.levelFileName + "); this player at " + round(game.player.x) + ", " + round(game.player.y)
                 + (out.length() == 0 ? "; no triggers or people" : out.toString()));
+    }
+
+    /** talk: the ending level's TriggeredMessage, by Use presses alone. */
+    @SuppressWarnings("unchecked")
+    private void talk(Game game, float delta) {
+        if (talkAt < 0f || clock < talkAt || talked && talkTo == null) return;
+        Player player = game.player;
+        if (talkTo == null) {
+            talked = true;
+            for (Array<Entity> list : new Array[] {game.level.entities, game.level.static_entities, game.level.non_collidable_entities}) {
+                for (int i = 0; list != null && i < list.size; i++) {
+                    if (list.get(i) instanceof com.interrupt.dungeoneer.entities.triggers.TriggeredMessage) talkTo = list.get(i);
+                }
+            }
+            Main.log("coop test: " + (talkTo == null ? "nobody to talk to in " + game.level.levelName : "standing before the one to talk to at " + round(talkTo.x) + ", " + round(talkTo.y)));
+            if (talkTo == null) return;
+            player.x = talkTo.x - 0.5f;
+            player.y = talkTo.y;
+            player.z = game.level.getTile((int) player.x, (int) player.y).getFloorHeight(player.x, player.y) + 0.5f;
+        }
+        talkClock += delta;
+        com.interrupt.dungeoneer.overlays.Overlay open = com.interrupt.dungeoneer.overlays.OverlayManager.instance.current();
+        if (open == null) lookAtMiddle(player, talkTo);
+        if ((talkPress += delta) < 1f) return;
+        talkPress = 0f;
+        if (Victory.showing()) return;
+        Main.log("coop test: talk: " + (open == null ? "nothing open, the game would use " + (Use.picked(game) == talkTo ? "them" : "" + Use.picked(game)) + "; me at " + round(player.x) + ", " + round(player.y) + ", height " + round(player.z) + ", looking " + Game.camera.direction + ", them " + round(talkTo.z) : "the " + open.getClass().getSimpleName() + " is open")
+                + "; they are " + ((com.interrupt.dungeoneer.entities.triggers.Trigger) talkTo).getTriggerStatus() + (talkTo.skipTick ? " (held)" : "") + endingTriggers(game.level));
+        if (open instanceof com.interrupt.dungeoneer.overlays.MessageOverlay) ((com.interrupt.dungeoneer.overlays.MessageOverlay) open).next();
+        else if (talkClock < 3f) Use.pressAsAKey();
+        if (talkClock > 40f) talkTo = null;
+    }
+
+    /** What the end of the talk sets off, and how far that has got. */
+    private static String endingTriggers(Level level) {
+        StringBuilder out = new StringBuilder();
+        for (Entity entity : new Array<Entity>(level.getEntitiesById("GAME_OVER"))) {
+            out.append("; ").append(entity.getClass().getSimpleName()).append(" ").append(((com.interrupt.dungeoneer.entities.triggers.Trigger) entity).getTriggerStatus())
+                    .append(entity.skipTick ? " (held)" : "").append(" list ").append(Ids.listOf(level, entity));
+        }
+        return out.toString();
+    }
+
+    private static void lookAtMiddle(Player me, Entity at) {
+        float h = (float) Math.hypot(at.x - me.x, at.y - me.y);
+        me.rot = (float) Math.atan2(at.x - me.x, at.y - me.y);
+        me.yrot = -(float) Math.atan2(me.z + me.eyeHeight - (at.z - 0.5f + at.collision.z / 2f), Math.max(h, 0.05f));
+    }
+
+    private final float[] viewWas = new float[4], speedWas = new float[4];
+    private int viewFrames;
+    private float viewClock, pathSum, turnSum, figureSum, turnMost, figureMost;
+
+    /** watchnext, watchclick, watchpad: attack for a few frames, put in where the keyboard, mouse and gamepad leave it. */
+    private void attackPresses() {
+        com.interrupt.dungeoneer.input.Actions.Action attack = com.interrupt.dungeoneer.input.Actions.Action.ATTACK;
+        if (!Dev.has("menu")) TestKeys.frame();   // MenuTest does it when it runs: the key has to come up again
+        if (buttonFrames > 0) {
+            buttonFrames--;
+            mouseDown(buttonFrames > 0);
+        }
+        for (int how = 0; how < 3; how++) {
+            if (switched[how] >= switches[how].length || clock < switches[how][switched[how]]) continue;
+            switched[how]++;
+            Main.log("coop test: pressing attack (" + (how == 0 ? "its key" : how == 1 ? "left click" : "gamepad") + ")");
+            if (how == 0) {
+                TestKeys.press(com.interrupt.dungeoneer.input.Actions.keyBindings.get(attack), 4);
+            } else if (how == 1) {
+                buttonFrames = 5;
+                mouseDown(true);
+            } else {
+                com.interrupt.dungeoneer.input.GamepadBinding pad = com.interrupt.dungeoneer.input.Actions.gamepadBindings.get(attack);
+                if (pad == null) {   // no pad is attached: one lent for the press, in memory only
+                    padLent = true;
+                    pad = new com.interrupt.dungeoneer.input.GamepadBinding(1, com.interrupt.dungeoneer.input.GamepadBinding.GamepadInputType.BUTTON);
+                    com.interrupt.dungeoneer.input.Actions.gamepadBindings.put(attack, pad);
+                }
+                com.interrupt.dungeoneer.game.Game.gamepadManager.matchButton(pad.number, pad.type, pad.modifier, 1f);
+                padRelease = clock + 0.1f;
+            }
+        }
+        if (padRelease > 0f && clock >= padRelease) {
+            padRelease = 0f;
+            com.interrupt.dungeoneer.input.GamepadBinding pad = com.interrupt.dungeoneer.input.Actions.gamepadBindings.get(attack);
+            com.interrupt.dungeoneer.game.Game.gamepadManager.matchButton(pad.number, pad.type, pad.modifier, 0f);
+            if (padLent) com.interrupt.dungeoneer.input.Actions.gamepadBindings.remove(attack);
+            padLent = false;
+        }
+    }
+
+    private float padRelease;
+    private boolean padLent;
+
+    private static void mouseDown(boolean down) {
+        try {
+            java.lang.reflect.Field field = Class.forName("org.lwjgl.input.Mouse").getDeclaredField("buttons");
+            field.setAccessible(true);
+            ((java.nio.ByteBuffer) field.get(null)).put(0, (byte) (down ? 1 : 0));
+        } catch (Exception problem) {
+            Main.log("coop test: cannot press the mouse: " + problem);
+        }
+    }
+
+    /** shake: the camera as it was drawn last frame. */
+    private void measure(Game game, float delta) {
+        Peer whom = main.downed.following();
+        if (whom == null || whom.standIn() == null || Game.camera == null || delta <= 0f) {
+            viewFrames = 0;
+            return;
+        }
+        float yaw = (float) Math.atan2(Game.camera.direction.x, Game.camera.direction.z);
+        Sprite figure = whom.standIn();
+        float[] now = {Game.camera.position.x, Game.camera.position.z, yaw,
+                (float) Math.atan2(figure.x - Game.camera.position.x, figure.y - Game.camera.position.z) - yaw};
+        for (int i = 2; i < 4; i++) {
+            while (now[i] - viewWas[i] > Math.PI) now[i] -= 2f * (float) Math.PI;
+            while (now[i] - viewWas[i] < -Math.PI) now[i] += 2f * (float) Math.PI;
+        }
+        float[] speed = new float[4];
+        for (int i = 0; i < 4; i++) speed[i] = now[i] - viewWas[i];
+        if (++viewFrames > 2) {
+            pathSum += Math.hypot(speed[0] - speedWas[0], speed[1] - speedWas[1]);
+            float turn = (float) Math.toDegrees(Math.abs(speed[2] - speedWas[2])), off = (float) Math.toDegrees(Math.abs(speed[3] - speedWas[3]));
+            turnSum += turn;
+            figureSum += off;
+            turnMost = Math.max(turnMost, turn);
+            figureMost = Math.max(figureMost, off);
+            viewClock += delta;
+        }
+        System.arraycopy(now, 0, viewWas, 0, 4);
+        System.arraycopy(speed, 0, speedWas, 0, 4);
+        if (viewClock < 5f) return;
+        Main.log("coop test: the view's unsteadiness a second: " + round(pathSum / viewClock * 100f) + " hundredths of a tile, " + round(turnSum / viewClock)
+                + " degrees of turning (most in a frame " + round(turnMost) + "), the figure in it " + round(figureSum / viewClock) + " degrees (most " + round(figureMost) + ")");
+        viewClock = pathSum = turnSum = figureSum = turnMost = figureMost = 0f;
     }
 
     /** endgame: the ending level's TriggeredGameOver, used as a Use on it would. */
@@ -678,8 +874,11 @@ final class CoopTest extends Feature {
             Main.log("coop test: pressing Use on the " + PartyStairs.name(standing) + (byPad ? " with the gamepad" : "") + " (the game would use "
                     + (aimed == null ? "nothing" : aimed == standing ? "them" : aimed.getClass().getSimpleName() + " at " + round(aimed.x) + ", " + round(aimed.y)) + ")");
         } else if (frames == 5) {
-            if (main.stairs.lastCaught == standing) {
+            Entity caught = main.stairs.lastCaught;
+            if (caught != null && caught.x == standing.x && caught.y == standing.y) {
                 Main.log("coop test: the Use press put this player at the " + PartyStairs.name(standing));
+            } else if (game.level == standingIn && Ids.listOf(game.level, standing) < 0) {
+                Main.log("coop test: the Use press on the door out was the game's own");
             } else if (game.level == standingIn && !main.downed.meDown()) {
                 Main.log("coop test: the Use press did not reach the " + PartyStairs.name(standing) + "; putting this player there directly");
                 main.stairs.ready(standing, "test helper");

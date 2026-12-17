@@ -158,6 +158,16 @@ final class Downed extends Feature {
     private int lastWhole = -1;
     /** Out: the player whose view this one follows; null when nobody standing is in the level. */
     private Peer following;
+    /** Out: attack was held last frame (a new press goes to the next player), how long out, and whether that was told. */
+    private boolean attackHeld, switchTold;
+    private float outFor;
+    /** Seconds out before the line that says how to watch someone else: after the one that says this player is out. */
+    private static final float TELL_SWITCH = 4.5f;
+    /** Out: the player followed as the view has it (place and turning), the way round them and how far back; and their speeds. */
+    private float aimX, aimY, aimZ, aimRot, turnShown, backShown, straightFor;
+    private final float[] speeds = new float[7];
+    /** Seconds the level is open straight behind the player followed before the view goes back there. */
+    private static final float STRAIGHT_AFTER = 0.6f;
 
     /** Crawling, for the log: where it began, and for how long. */
     private boolean crawling;
@@ -633,6 +643,9 @@ final class Downed extends Feature {
         Player player = game.player;
         state = OUT;
         left = 0f;
+        outFor = 0f;
+        switchTold = false;
+        attackHeld = true;   // an attack still held from the fight is no press
         outIn = game.level;
         outInId = main.sharedLevelId();
         beingRevived = 0f;
@@ -819,7 +832,55 @@ final class Downed extends Feature {
         return best;
     }
 
-    /** Out: the view follows the nearest standing player, a little behind and above them, as far back as the level is open. */
+    /** Whether this player can be watched: in this level, and standing. */
+    private boolean watchable(Peer peer) {
+        return peer.here() && !down(peer);
+    }
+
+    /** Out: the player to watch after a new press of attack (key, mouse or gamepad): the next by slot, round and round; null for no change. */
+    private Peer nextToWatch(Game game) {
+        GameInput input = game.input;
+        boolean free = input != null && (OverlayManager.instance == null || (!OverlayManager.instance.shouldPauseGame()
+                && (OverlayManager.instance.current() == null || !OverlayManager.instance.current().catchInput)));
+        // With a menu open the press is the menu's, and so is one still held as it closes.
+        boolean held = !free || input.isAttackPressed() || (Player.controllerState != null && Player.controllerState.attack);
+        boolean pressed = held && !attackHeld && free;
+        attackHeld = held;
+        if (!pressed || following == null) return null;
+        Peer first = null, after = null;
+        for (Peer peer : main.peers()) {   // by slot
+            if (peer == following || !watchable(peer)) continue;
+            if (first == null) first = peer;
+            if (after == null && peer.slot() > following.slot()) after = peer;
+        }
+        return after != null ? after : first;
+    }
+
+    /** Out: says once how to watch someone else, when there is someone else. */
+    private void tellSwitch(Game game, float delta) {
+        outFor += delta;
+        if (switchTold || outFor < TELL_SWITCH || following == null) return;
+        int others = 0;
+        for (Peer peer : main.peers()) if (watchable(peer)) others++;
+        if (others < 2) return;
+        switchTold = true;
+        main.tell("Watching " + following.name() + ". " + attackName(game.input) + ": watch someone else");
+    }
+
+    private static String attackName(GameInput input) {
+        if (input != null && input.usingGamepad) return "Attack";
+        Options options = Options.instance;
+        if (options != null && options.mouseButton1Action == Actions.Action.ATTACK) return "Left click";
+        if (options != null && options.mouseButton2Action == Actions.Action.ATTACK) return "Right click";
+        Integer key = Actions.keyBindings.get(Actions.Action.ATTACK);
+        String name = key == null ? null : ReadableKeys.keyNames.get(key);
+        return name == null || name.isEmpty() ? "Attack" : name;
+    }
+
+    /**
+     * Out: the view follows a standing player, a little behind and above them, as far back as the level is open: the
+     * nearest at first, then whoever this player goes on to with attack.
+     */
     private void watch(Game game, float delta) {
         Player player = game.player;
         player.isSolid = false;
@@ -827,7 +888,9 @@ final class Downed extends Feature {
         player.ya = 0f;
         keepDown(player);
         float eyes = player.z + player.getStepUpValue() + player.eyeHeight;
-        Peer whom = whomToFollow(player);
+        Peer next = nextToWatch(game);
+        Peer whom = next != null ? next : whomToFollow(player);
+        if (next != null) watchFresh = true;   // a cut, not a flight through the walls between them
         if (whom != following) {
             if (whom != null) {
                 Main.log("out: watching " + (main.peers().size() > 1 ? whom.toString() : "the other player")
@@ -838,67 +901,74 @@ final class Downed extends Feature {
             }
             following = whom;
         }
+        tellSwitch(game, delta);
         if (whom == null) {
             // Nobody to follow (everyone standing is between levels): the view stays where it is.
             watchFresh = true;
             return;
         }
+        // Where they are comes from their game twenty times a second, and their stand-in goes from one to the next; the
+        // view follows more softly still. Their turning is followed more slowly than their walking: a player looks about
+        // all the time, and the view goes round them at arm's length.
+        Sprite shown = whom.standIn();
+        float toAimX = shown == null ? whom.x() : shown.x, toAimY = shown == null ? whom.y() : shown.y, toAimZ = shown == null ? whom.z() : shown.z;
+        boolean jump = watchFresh || Math.hypot(toAimX - aimX, toAimY - aimY) > 3f;
+        if (jump) {
+            aimX = toAimX;
+            aimY = toAimY;
+            aimZ = toAimZ;
+            aimRot = whom.rot();
+            java.util.Arrays.fill(speeds, 0f);
+        } else {
+            aimX = follow(aimX, toAimX, 0, 0.12f, delta);
+            aimY = follow(aimY, toAimY, 1, 0.12f, delta);
+            aimZ = follow(aimZ, toAimZ, 2, 0.15f, delta);
+            aimRot = follow(aimRot, aimRot + angle(whom.rot() - aimRot), 3, 0.35f, delta);
+        }
         // The mouse turns the view around the player followed (Player.rotateCamera works while down).
         orbit = angle(orbit + angle(player.rot - setRot));
-        float wanted = whom.rot() + orbit;
+        float wanted = aimRot + orbit;
 
         Level level = game.level;
-        float ox = whom.x(), oy = whom.y(), oz = whom.z();
+        float ox = aimX, oy = aimY, oz = aimZ;
         float height = oz + player.eyeHeight + WATCH_LIFT;
         Tile theirs = level.getTileOrNull((int) Math.floor(ox), (int) Math.floor(oy));
         if (theirs != null) height = Math.max(theirs.floorHeight + 0.2f, Math.min(height, theirs.ceilHeight - 0.08f));
-        // Behind them if the level is open there, else the nearest way round them that is (the same as last
-        // time while it still is, so the view does not swing about).
-        float chosen = 0f, back = -1f, best = -1f, bestTurn = 0f;
+        // Behind them if the level is open there, else the nearest way round them that is. The way chosen last time is
+        // kept while it still does, and straight behind only comes back once it has been open a while: taking whichever
+        // was best each frame swung the view from side to side along a wall.
         float[] turns = {0f, 0.5f, -0.5f, 1f, -1f, 1.5f, -1.5f, 2f, -2f, 2.6f, -2.6f, (float) Math.PI};
         float straight = open(level, ox, oy, wanted, height);
-        if (straight >= WATCH_BACK - 0.25f) {
-            chosen = 0f;
-            back = straight;
-        } else {
-            float again = open(level, ox, oy, wanted + watchTurnFrom, height);
-            if (again >= 0.9f) {
-                chosen = watchTurnFrom;
-                back = again;
+        straightFor = straight >= WATCH_BACK - 0.25f ? straightFor + delta : 0f;
+        if (jump || straightFor >= STRAIGHT_AFTER) watchTurnFrom = 0f;
+        float back = open(level, ox, oy, wanted + watchTurnFrom, height);
+        if (back < 0.9f) {
+            float best = back + 0.3f, bestTurn = watchTurnFrom;
+            for (float turn : turns) {
+                float far = open(level, ox, oy, wanted + turn, height);
+                if (far <= best) continue;
+                best = far;
+                bestTurn = turn;
+                if (far >= 0.9f) break;
             }
-            for (int i = 0; back < 0f && i < turns.length; i++) {
-                float far = i == 0 ? straight : open(level, ox, oy, wanted + turns[i], height);
-                if (far >= 0.9f) {
-                    chosen = turns[i];
-                    back = far;
-                } else if (far > best) {
-                    best = far;
-                    bestTurn = turns[i];
-                }
-            }
-            if (back < 0f) {
-                chosen = bestTurn;
-                back = Math.max(0f, best);
-            }
+            watchTurnFrom = bestTurn;
         }
-        watchTurnFrom = chosen;
-        float around = wanted + chosen;
-        float x = ox - (float) Math.sin(around) * back, y = oy - (float) Math.cos(around) * back;
-        boolean jump = Math.hypot(x - followX, y - followY) > 3f;
-        if (watchFresh || jump) {
-            followX = x;
-            followY = y;
+        if (jump) {
+            turnShown = watchTurnFrom;
             followZ = height;
-            watchFresh = false;
         } else {
-            float ease = Math.min(1f, delta * 6f);
-            followX += (x - followX) * ease;
-            followY += (y - followY) * ease;
-            followZ += (height - followZ) * ease;
+            turnShown = follow(turnShown, turnShown + angle(watchTurnFrom - turnShown), 4, 0.25f, delta);
+            followZ = follow(followZ, height, 5, 0.15f, delta);
         }
+        // In quickly where a wall is in the way, and never past the margin open() keeps from it; out again slowly.
+        float around = wanted + turnShown;
+        float room = open(level, ox, oy, around, height);
+        backShown = jump ? room : Math.min(room + 0.1f, Math.max(0f, follow(backShown, room, 6, room < backShown ? 0.1f : 0.35f, delta)));
+        watchFresh = false;
+        followX = ox - (float) Math.sin(around) * backShown;
+        followY = oy - (float) Math.cos(around) * backShown;
         // Looking at them, a little down at their middle; the mouse moves the view round them, not up and down.
-        float toX = ox - followX, toY = oy - followY, apart = (float) Math.hypot(toX, toY);
-        float rot = apart > 0.1f ? (float) Math.atan2(toX, toY) : around;
+        float apart = backShown, rot = around;
         player.rot = rot;
         setRot = rot;
         float pitch = (float) -Math.atan2(followZ - (oz - 0.1f), Math.max(0.3f, apart));
@@ -907,22 +977,41 @@ final class Downed extends Feature {
         watchAt.set(followX - player.x, followZ - eyes, followY - player.y);
     }
 
+    /** A value going softly towards another, without overshooting: in about this many seconds, at any frame rate. */
+    private float follow(float now, float to, int which, float seconds, float delta) {
+        float omega = 2f / seconds, gone = (float) Math.exp(-omega * delta);
+        float off = now - to, push = (speeds[which] + omega * off) * delta;
+        speeds[which] = (speeds[which] - omega * push) * gone;
+        return to + (off + push) * gone;
+    }
+
     /** How far back from (x, y), away from the way the angle faces, the level is open at that height (up to WATCH_BACK, off the walls). */
     private static float open(Level level, float x, float y, float facing, float height) {
         float dx = (float) -Math.sin(facing), dy = (float) -Math.cos(facing);
-        float clear = 0f;
+        float clear = 0f, shut = -1f;
         for (float d = 0.1f; d <= WATCH_BACK + 0.001f; d += 0.1f) {
-            float px = x + dx * d, py = y + dy * d;
-            boolean ok = true;
-            for (int corner = 0; corner < 4 && ok; corner++) {
-                float cx = px + ((corner & 1) == 0 ? -0.12f : 0.12f), cy = py + ((corner & 2) == 0 ? -0.12f : 0.12f);
-                Tile tile = level.getTileOrNull((int) Math.floor(cx), (int) Math.floor(cy));
-                ok = tile != null && tile.IsFree() && !tile.IsSolid() && tile.ceilHeight > height + 0.06f && tile.floorHeight < height - 0.15f;
+            if (!open(level, x + dx * d, y + dy * d, height)) {
+                shut = d;
+                break;
             }
-            if (!ok) break;
             clear = d;
         }
+        // To the place itself, not the tenth of a tile before it: in steps, the view would hop along a wall.
+        for (int i = 0; shut > 0f && i < 6; i++) {
+            float middle = (clear + shut) / 2f;
+            if (open(level, x + dx * middle, y + dy * middle, height)) clear = middle;
+            else shut = middle;
+        }
         return Math.max(0f, clear - 0.1f);
+    }
+
+    private static boolean open(Level level, float px, float py, float height) {
+        for (int corner = 0; corner < 4; corner++) {
+            float cx = px + ((corner & 1) == 0 ? -0.12f : 0.12f), cy = py + ((corner & 2) == 0 ? -0.12f : 0.12f);
+            Tile tile = level.getTileOrNull((int) Math.floor(cx), (int) Math.floor(cy));
+            if (tile == null || !tile.IsFree() || tile.IsSolid() || tile.ceilHeight <= height + 0.06f || tile.floorHeight >= height - 0.15f) return false;
+        }
+        return true;
     }
 
     /** An angle brought into -pi..pi. */

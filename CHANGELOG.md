@@ -56,6 +56,21 @@ From what friends of the owner reported after playing. Plays with 0.5.0 to 0.5.2
   heard. Running water is still heard from the body. Only the player who is out needs 0.5.3.
 - That a player is out is said once, when their time runs out. It was said again every fifteen seconds until the next
   floor, to the player who was out and to everyone else. Each player needs 0.5.3 for their own screen.
+- The view of a player who is out is steady. It chased the watched player's place as it arrived, twenty times a
+  second, turned with every glance of theirs, and jumped from side to side along walls. Now it glides after them.
+  The other players' figures walk more evenly too. Only the player who watches needs 0.5.3.
+- A player who is out can choose whom to watch: attack (left click, its key, or a gamepad's attack) goes on to the
+  next standing player on the floor, round and round. A line says so when there is someone else to watch. What is
+  heard goes with the view. When the player watched goes down, the view goes to the nearest one, as before. Only
+  the player who is out needs 0.5.3.
+- A guest's orb opens the way out of the dungeon. In most runs the way out is a door in the wall, not stairs, and
+  the party rule knew only stairs: at the door the host was told the orb was missing, and a guest who carried it
+  went to the ending alone. Now the door waits for the party like any stairs, whoever has the orb. The host needs
+  0.5.3; a guest with an older version counts as at the door when standing close to it, and should not press Use on
+  it with the orb in the pack (their own game would still go out alone).
+- One player finishing the game finishes it for the party. When someone has talked to the one who waits in the
+  ending, every game goes to its win screen; before, only the talker's did. A guest keeps the win screen to its end
+  when the host leaves first. Each player needs 0.5.3 for it, and the host too for a guest's talk to reach others.
 - The first flame on a door is on the door. The game put it in the corner of the map, for the host as well.
 - For testers: `burns`, `furniture=`, `faint`, `torch=`, `torchdoor`, `firebomb=`, `bombkind=`, `handbomb` and `beside=` set things alight and log what burns in each
   game (`BurnTest`).
@@ -65,6 +80,9 @@ From what friends of the owner reported after playing. Plays with 0.5.0 to 0.5.2
   `pitwalk=` put and walk a player, and `wiring` lists what sets off what in a level (`PitTest`).
 - For testers: `sounds` counts the sounds a game starts and logs any that repeat, with what asked for them;
   `eggs=`, `break=`, `tread=`, `puddle=` and `pad=` set up the two faults above, and `chirp=` makes a sound by the other player and one by this one's body (`SoundTest`).
+- For testers: `watchnext=T`, `watchclick=T` and `watchpad=T` press attack as its key, the mouse and a gamepad do.
+- For testers: `talk=T` and host `toending=T` play the ending, `nodoor` leaves the door out to the game as before,
+  `shake` logs how unsteady an out player's view is, and `winshot=FILE` takes a picture of the win screen.
 - For testers: `say=T:0` opens the Give gold page; the page's buttons are `menu=` steps (`Less`, `More`,
   `Give to Ben`). The party loot script now checks that a pile is all its finder's.
 

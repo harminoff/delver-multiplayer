@@ -30,6 +30,7 @@ import com.interrupt.dungeoneer.tiles.Tile;
  *   apart       on joining, stand two tiles from the host instead of on top of them
  *   spot=DX:DY  joiner: each time it takes the host's level, stand DX, DY tiles from where the host stands (or on
  *               the nearest open tile to that at the same height), so several joiners stand apart
+ *   winshot=FILE   nine seconds into the game's win screen, a picture of it to this file
  *   spin        turn the player slowly, so a picture catches whatever is around
  *   face=A      keep the player looking along A degrees from the level's x axis (0 along x, 90 along y), so
  *               a picture shows what stands that way
@@ -213,7 +214,17 @@ final class Dev {
         Main.log("test helper on: " + wanted);
     }
 
+    private float wonFor;
+
     void everyFrame() {
+        if (has("winshot") && Victory.showing()) {
+            float before = wonFor;
+            wonFor += Gdx.graphics.getDeltaTime();
+            if (before < 9f && wonFor >= 9f) {
+                picture(value("winshot"));
+                Main.log("test helper: a picture nine seconds into the win screen");
+            }
+        }
         if (slot >= 0 && !started && GameApplication.instance != null && GameApplication.instance.getScreen() != null) {
             if (++framesWithScreen > 90) {
                 started = true;
