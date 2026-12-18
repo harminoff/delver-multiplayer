@@ -534,9 +534,13 @@ final class Fight {
     /** Its health is gone. One that is a joiner's gives the host's player nothing when the game finishes it. */
     private void settle(Monster monster, Claim claim) {
         claim.settled = true;
-        if (claim.by == JOINER && monster.givesExp) {
-            claim.taken = experience(monster);
+        // In a Custom Game level of floors, that mod holds back for the frame the experience of a monster the host's
+        // player did not hurt (Floors): it is still the monster's to give, and the joiner's.
+        boolean held = !monster.givesExp && Floors.experienceHeld(monster);
+        if (claim.by == JOINER && (monster.givesExp || held)) {
+            claim.taken = held ? Toughness.experienceIfGiven(monster) : experience(monster);
             monster.givesExp = false;
+            if (held) Floors.partnersKill(monster);
         }
     }
 

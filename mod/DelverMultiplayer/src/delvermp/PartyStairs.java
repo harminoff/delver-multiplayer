@@ -65,6 +65,10 @@ import java.util.Map;
  * lets out whoever uses it with the orb in their own pack. Such a door is taken here as stairs up where it is (exits):
  * a Use on it waits for the party, and the orb counts in anyone's pack.
  *
+ * A Custom Game level of floors (Floors) is the run's first level and its only one: its door (an ExitTile by the start)
+ * is the way out, whatever the level's number, and the party going through it goes to the game's ending, as the door
+ * takes a player who carries the orb.
+ *
  * More than two players. Every game says its READY to the host, which passes it on, so every game knows where
  * every player waits. The host takes the party through when every player who is not out is in the level and at
  * the same stairs (or warp), and nobody is knocked down; a player who leaves the session, or runs out of time,
@@ -466,10 +470,13 @@ final class PartyStairs extends Feature {
         goingWith = null;
         main.send(Link.GO, new byte[] {kind});
         main.tell((main.downed.anyDown() ? "Everyone standing is at the " : "Everyone is at the ") + name(through) + ": the party goes");
-        if (through instanceof Stairs && wayOut(game, through) && !holdsOrb(game.player) && carrier != null) {
+        // A level of floors' door: the game's change of level would go by the level's number, which is not the first's.
+        boolean floorsDoor = isDoor(through) && Floors.on(game.level);
+        if (through instanceof Stairs && wayOut(game, through) && (floorsDoor || !holdsOrb(game.player) && carrier != null)) {
             // The game's own check looks only in this player's pack; the orb is in another player's. What the
             // game does for a player carrying it out: the warp to the ending.
-            Main.log("the party goes out of the dungeon with the orb, which " + them(carrier) + " carries");
+            Main.log("the party goes out of the " + (floorsDoor ? "level of floors" : "dungeon") + " with the orb, which "
+                    + (holdsOrb(game.player) || carrier == null ? "this player" : them(carrier)) + " carries");
             GameApplication.ShowGameOverScreen(true);
         } else if (through instanceof Stairs) {
             // Game.changeLevel: the level change screen, or for the way out, the game's own checks.
@@ -720,6 +727,8 @@ final class PartyStairs extends Feature {
         if (game == null || game.player == null) return false;
         Boolean host = hostSaysWayOut;
         if (host != null) return host;   // only ever set in the joiner's game
+        // A Custom Game level of floors stands for the dungeon's first level: its door leads out.
+        if (game.player.getCurrentTravelKey() == null && Floors.on(game.level)) return true;
         return game.player.levelNum == 1 && game.player.getCurrentTravelKey() == null;
     }
 
@@ -729,6 +738,67 @@ final class PartyStairs extends Feature {
         for (int i = 0; i < player.inventory.size; i++) {
             Item item = player.inventory.get(i);
             if (item instanceof QuestItem) return true;
+        }
+        return false;
+    }
+
+    /**
+     * This player has run out of time: the orb, if they carry it, is put down where they fell, so another player can
+     * take it on. (A player who is only knocked down keeps it: they may yet be revived.)
+     */
+    void putDownOrb(Game game) {
+        Player player = game.player;
+        for (int i = player.inventory.size - 1; i >= 0; i--) {
+            Item item = player.inventory.get(i);
+            if (!(item instanceof QuestItem)) continue;
+            player.dropItem(item, game.level, 0f);
+            Main.log("orb: put down where this player fell, at " + item.x + ", " + item.y);
+            main.tell("You dropped the orb where you fell");
+        }
+    }
+
+    /**
+     * Host: a player is gone, and their character is kept as it last was. The orb can't go with them, or the others could
+     * not win the run: it is taken out of what is kept, and lies where they stood (by this player, when they were in
+     * another level). carried is what their game last said of their pack, which is newer than the character kept.
+     */
+    void orbStays(Game game, Peer gone, boolean carried, boolean there, float x, float y, float z) {
+        if (game == null || game.gameOver || game.level == null || game.player == null || game.getSaveSlot() != CoopSave.RUN_SLOT) return;
+        QuestItem orb = null;
+        try {
+            Player kept = gone.id == null ? null : Characters.read(CoopSave.character(gone.id));
+            if (kept != null && holdsOrb(kept)) {
+                for (int i = kept.inventory.size - 1; i >= 0; i--) {
+                    if (!(kept.inventory.get(i) instanceof QuestItem)) continue;
+                    orb = (QuestItem) kept.inventory.get(i);
+                    kept.removeFromInventory(orb);
+                }
+                byte[] without = Characters.write(kept, false);
+                if (without != null && CoopSave.storeCharacter(gone.id, without)) Main.log("orb: taken out of the character kept for " + gone);
+            }
+        } catch (RuntimeException unreadable) {
+            Main.log("orb: the character kept for " + gone + " could not be read: " + unreadable);
+        }
+        if (orb == null && !carried) return;
+        // Somebody has it, or it lies in the level already (put down just before they went).
+        if (orbInParty(game.player) || orbLies(game.level)) return;
+        if (orb == null) orb = new QuestItem(x, y);
+        orb.x = there ? x : game.player.x;
+        orb.y = there ? y : game.player.y;
+        orb.z = (there ? z : game.player.z) + 0.1f;
+        orb.xa = orb.ya = orb.za = 0f;
+        orb.isActive = true;
+        orb.isDynamic = true;
+        orb.ignorePlayerCollision = true;
+        game.level.SpawnEntity(orb);
+        Main.log("orb: left where " + gone + (there ? " stood" : " was last known, by this player") + ", at " + orb.x + ", " + orb.y);
+        main.tell(gone.name() + " left: the orb lies where they " + (there ? "stood" : "were last seen"));
+    }
+
+    private static boolean orbLies(Level level) {
+        for (Array<Entity> list : Ids.lists(level)) {
+            if (list == null) continue;
+            for (Entity entity : list) if (entity instanceof QuestItem && entity.isActive) return true;
         }
         return false;
     }

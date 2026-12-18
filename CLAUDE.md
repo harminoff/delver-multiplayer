@@ -8,7 +8,7 @@ Read the README section you need before changing that part; do not re-research w
 
 ## Where it stands (2026-12-16)
 
-- **Released: 0.5.3** (2026-12-16, uploaded when the owner asked; 0.5.0, 0.5.1 and 0.5.2 went up on 2026-12-14), on the Steam Workshop as item **3855135530**, which is **public** (the
+- **Released: 0.6.0** (2026-12-17, uploaded when the owner asked: the dropped orb, and Custom Game's levels of floors; the commit headed "Release 0.6.0"). Before it 0.5.3 (2026-12-16, uploaded when the owner asked; 0.5.0, 0.5.1 and 0.5.2 went up on 2026-12-14), on the Steam Workshop as item **3855135530**, which is **public** (the
   owner asked for that on 2026-12-13). 0.3.5 was uploaded from commit `f0803a7`; 0.4.0 and 0.5.0 are the
   commits headed "Release 0.4.0" and "Release 0.5.0", and 0.5.1 is `accaceb` ("Release 0.5.1: ..."). The GitHub remote `origin` is private;
   this file is on `master` (before 2026-12-13 it lived only on a local `claude-md` branch, now behind).
@@ -42,6 +42,9 @@ Read the README section you need before changing that part; do not re-research w
 - The released wire protocol is `Session.PROTOCOL = 6` (0.5.0); 0.4.0 was 5, 0.3.0 to 0.3.5 were 4, and each plays only with its own. An
   older build ignores message types it does not know. New fields go at the end of a message, which older
   builds never read (the waiting room's HELLO does this).
+- From 0.6.0: Custom Game's levels of floors (`Floors.java`, README "Custom Game's
+  levels of floors"). Still protocol 6: a new type (`Link.FLOORS`, 9) and a byte at the end of HELLO. Tried from Custom
+  Game's repository with its `tools\coop-pair.ps1`.
 - Built and tested with two games on one PC: shared level, monsters, loot, doors and traps, stairs
   together, the way out of the dungeon and the win, knock-down and revive, a co-op save of its own, things
   in flight (arrows, spells, bombs, explosions), what the host's world does to the joiner (knockback,

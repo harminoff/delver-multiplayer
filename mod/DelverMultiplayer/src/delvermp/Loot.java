@@ -90,6 +90,11 @@ final class Loot extends Feature {
         }
     };
 
+    /** Joiner: whether the host's game says where this item is (so Custom Game moves it nowhere itself). */
+    boolean hosts(Entity entity) {
+        return ids.of(entity) != 0 || awaitingManifest && lying(entity);
+    }
+
     static boolean lying(Entity entity) {
         if (!(entity instanceof Item) || !entity.persists || !entity.isActive) return false;
         if (entity instanceof Missile && Math.abs(entity.xa) + Math.abs(entity.ya) + Math.abs(entity.za) > 0.002f) return false;

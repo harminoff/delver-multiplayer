@@ -82,6 +82,11 @@ import java.util.Map;
  * revive stops. Holding Use with several knocked-down players in reach revives the nearest, and keeps to them
  * while they stay in reach. An out player's view follows the nearest standing player in the level, and moves
  * on to the next nearest when that one goes down or leaves. The run ends when every player is down or out.
+ *
+ * A Custom Game level of floors (Floors) is one level, so no next floor ever comes as a new level. There a player who is
+ * out is back, beside the player who got there, when a standing player stands on a floor the party has not been on:
+ * before the orb is taken, one deeper than any a standing player has stood on; once it is taken (the escape), one higher
+ * than any a standing player has stood on since. A player who runs out of time puts the orb down where they fell, in any level (PartyStairs.putDownOrb). Each game reckons this for its own player, and its view of a player on another floor is drawn round that floor.
  */
 final class Downed extends Feature {
     static final float REVIVE_SECONDS = 3f;
@@ -186,6 +191,15 @@ final class Downed extends Feature {
 
     /** Out: what is heard, from where the view is. */
     private final Ears ears = new Ears();
+
+    /** Level of floors: the level reckoned in, the deepest floor a standing player has stood on, and the highest since the
+     * escape began (NOT_YET until then), and for each other player the floor they stand on and for how long. */
+    private Level floorsOf;
+    private int deepest, highest;
+    private final Map<Peer, float[]> standsOn = new IdentityHashMap<Peer, float[]>();
+    private static final int NOT_YET = Integer.MAX_VALUE;
+    /** A player counts as on a floor once they have stood on its ground this long (not while falling past). */
+    private static final float STAND_FOR = 0.4f;
 
     /** For the stand-in of a knocked-down player: darker. */
     private final Color downTint = new Color(0.6f, 0.2f, 0.2f, 1f);
@@ -362,6 +376,7 @@ final class Downed extends Feature {
         } else {
             ears.off();
         }
+        floors(game, delta);
         revive(game, delta);
         showStandIns();
         status(delta);
@@ -403,7 +418,7 @@ final class Downed extends Feature {
                 }
             }
             if (other.state == OUT && was != OUT) {
-                main.tell(Partner(from) + " ran out of time: they will be back at the next floor");
+                main.tell(Partner(from) + " ran out of time: they will be back " + whenBack(game));
             }
             if (other.state == UP && was != UP) main.tell(was == OUT ? Partner(from) + " is back" : Partner(from) + " is back up");
             if (main.hosting()) checkNobodyStanding(game);
@@ -506,6 +521,7 @@ final class Downed extends Feature {
             Main.log("no longer watching " + peer + ": they are gone");
             following = null;
         }
+        standsOn.remove(peer);
     }
 
     @Override
@@ -523,6 +539,9 @@ final class Downed extends Feature {
         returning = false;
         lastLevel = null;
         lastLevelId = 0;
+        floorsOf = null;
+        standsOn.clear();
+        Floors.watching(false, 0f, 0f);
         Game game = Game.instance;
         if (game != null && game.input != null) giveBackHands(game.input);
         // Nobody is left to revive this player or to follow, and a player who leaves keeps their character
@@ -662,8 +681,9 @@ final class Downed extends Feature {
         player.yrot = -0.25f;
         keepDown(player);
         sendState();
-        main.tell("Out of time: you will be back at the next floor");
-        Main.log("out of time after knock-down " + timesDown + ": out until the next floor; the body stays at " + round(player.x) + ", " + round(player.y)
+        main.stairs.putDownOrb(game);
+        main.tell("Out of time: you will be back " + whenBack(game));
+        Main.log("out of time after knock-down " + timesDown + ": out until " + (Floors.on(game.level) ? "the party reaches a new floor" : "the next floor") + "; the body stays at " + round(player.x) + ", " + round(player.y)
                 + " in " + game.level.levelName + ", not solid, touching nothing");
     }
 
@@ -690,6 +710,80 @@ final class Downed extends Feature {
         sendState();
         main.tell(why);
         Main.log("up again" + (was == OUT ? " (was out)" : "") + ": health " + player.hp + " of " + player.maxHp + " at " + round(player.x) + ", " + round(player.y));
+    }
+
+    /** When a player who is out is back, in words. */
+    private String whenBack(Game game) {
+        if (game == null || game.player == null || !main.isShared(game.level) || !Floors.on(game.level)) return "at the next floor";
+        boolean more = game.player.isHoldingOrb ? highest == NOT_YET || highest > 0 : deepest < Floors.floors() - 1;
+        return more ? "when the party reaches a new floor" : "when the party gets out";
+    }
+
+    /**
+     * In a level of floors (Custom Game), every frame: whose floor this player's view is on (the player they follow while
+     * out), how far the party has been, and this player back beside one who has gone further, if they are out.
+     */
+    private void floors(Game game, float delta) {
+        Level level = game.level;
+        boolean on = main.isShared(level) && Floors.on(level);
+        Floors.watching(on && state == OUT && following != null && !ending, following == null ? 0f : following.x(), following == null ? 0f : following.y());
+        if (!on) {
+            floorsOf = null;
+            return;
+        }
+        Player player = game.player;
+        if (floorsOf != level) {
+            floorsOf = level;
+            deepest = -1;
+            highest = NOT_YET;
+            standsOn.clear();
+        }
+        boolean escape = player.isHoldingOrb;
+        if (state == UP && standing(level, player.x, player.y, player.z)) {
+            int mine = Floors.floor(player.x, player.y);
+            deepest = Math.max(deepest, mine);
+            if (escape) highest = Math.min(highest, mine);
+        }
+        Peer further = null;
+        int furtherFloor = -1;
+        for (Peer peer : main.peers()) {
+            if (!peer.here()) {
+                standsOn.remove(peer);
+                continue;
+            }
+            int k = Floors.floor(peer.x(), peer.y());
+            float[] stood = standsOn.get(peer);
+            if (stood == null) standsOn.put(peer, stood = new float[] {-1f, 0f});
+            boolean stands = !down(peer) && standing(level, peer.x(), peer.y(), peer.z());
+            if (!stands || stood[0] != k) {
+                stood[0] = k;
+                stood[1] = 0f;
+            } else {
+                stood[1] += delta;
+            }
+            if (!stands || stood[1] < STAND_FOR) continue;
+            boolean newFloor = escape ? highest != NOT_YET && k < highest : k > deepest;
+            if (newFloor && further == null) {
+                further = peer;
+                furtherFloor = k;
+            }
+            deepest = Math.max(deepest, k);
+            if (escape) highest = Math.min(highest, k);
+        }
+        if (further == null || state != OUT || ending) return;
+        Main.log("out, and " + (main.peers().size() > 1 ? further.toString() : "the other player") + " stands on a floor the party had not been on ("
+                + (furtherFloor + 1) + " of " + Floors.floors() + (escape ? ", higher than any since the orb was taken" : "") + "): back with them");
+        player.x = further.x();
+        player.y = further.y();
+        player.z = further.z();
+        getUp(game, "You are back with " + (main.peers().size() > 1 ? further.name() : "your partner"));
+        standBeside(game);
+    }
+
+    /** Whether a player at x, y with their middle at z stands on the ground of that square (not falling past it). */
+    private static boolean standing(Level level, float x, float y, float z) {
+        Tile tile = level.getTileOrNull((int) Math.floor(x), (int) Math.floor(y));
+        return tile != null && Math.abs(z - 0.5f - tile.getFloorHeight(x, y)) < 0.35f;
     }
 
     /** Back for a new floor: one free tile beside where the level put this player (beside the party). */

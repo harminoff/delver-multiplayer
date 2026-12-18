@@ -79,6 +79,14 @@ import java.util.Map;
  *
  * In a joiner's game the monsters are held still: the host's game is the one that runs them, and what it sends
  * here is taken only from the host.
+ *
+ * A Custom Game level of floors (Floors): its floors lie side by side on the map, so a player one floor up stands far
+ * off to the side. Here every distance between a monster and a player is taken as if the floors were stacked (the
+ * player moved to the spot on the monster's floor right above or below them, the height between them counted too), and
+ * a monster's turn against a joiner on another floor is taken by Custom Game (Floors.turn) with the joiner's stand-in at
+ * that stacked spot, which works out whether the monster can see them through the floors. Custom Game gives every other
+ * monster on another floor than the host's player its turn itself, against the host's player at the stacked spot; it
+ * asks runs() first, and the answer holds for the frame whichever mod goes first.
  */
 final class Monsters extends Feature {
     private static final Charset UTF8 = Charset.forName("UTF-8");
@@ -95,6 +103,8 @@ final class Monsters extends Feature {
     private static final class Target {
         final Peer peer;
         final RemotePlayer stand;
+        /** Where the player really is, for their map of the way to them: stand is moved about for turns on other floors. */
+        final RemotePlayer where;
         final Paths paths = new Paths();
         Level pathsLevel;
         /** For the arrow's turn: where the stand-in was before it was moved by half a tile. */
@@ -105,7 +115,8 @@ final class Monsters extends Feature {
         Target(Peer peer) {
             this.peer = peer;
             stand = new RemotePlayer(peer);
-            paths.who = stand;
+            where = new RemotePlayer(peer);
+            paths.who = where;
         }
     }
 
@@ -131,6 +142,17 @@ final class Monsters extends Feature {
     private static boolean trapSetMissing, trapFieldsMissing;
     /** For the logs: pushes and status effects sent or taken, teleports done for a joiner (all joiners together). */
     int pushes, afflictions, teleports;
+
+    /** Host: whether the level of this frame's turns is a Custom Game level of floors (Floors). */
+    private boolean floors;
+    private final float[] by = new float[2];
+    /**
+     * Host, level of floors: what runs() told Custom Game of a monster before this game's turns of the frame were taken
+     * (the player it goes for; NOBODY for the host's own), kept to for that frame.
+     */
+    private final Map<Monster, Object> promised = new IdentityHashMap<Monster, Object>();
+    private static final Object HOSTS_OWN = new Object();
+    private long promisedFrame = -1, turnsFrame = -1;
 
     /**
      * The first other player's stand-in (an empty one when there is none), for the dev helper's report.
@@ -215,6 +237,9 @@ final class Monsters extends Feature {
         if (gone == null) return;
         gone.stand.hits.clear();
         gone.paths.who = null;
+        for (Iterator<Map.Entry<Monster, Object>> it = promised.entrySet().iterator(); it.hasNext(); ) {
+            if (it.next().getValue() == gone) it.remove();
+        }
         able.removeValue(gone, true);
         forget(here, gone);
         forget(before, gone);
@@ -388,6 +413,9 @@ final class Monsters extends Feature {
     private void host(Game game) {
         Level level = game.level;
         Player mine = game.player;
+        floors = Floors.on(level);
+        turnsFrame = Gdx.graphics.getFrameId();
+        if (promisedFrame != turnsFrame) promised.clear();
         // Every joiner in this level: their stand-in where they are, and the standing ones in play.
         able.clear();
         Peer first = main.firstPeer();
@@ -402,6 +430,9 @@ final class Monsters extends Feature {
             stand.z = peer.z();
             stand.xa = stand.ya = stand.za = 0f;
             stand.hp = stand.maxHp;
+            target.where.x = stand.x;
+            target.where.y = stand.y;
+            target.where.z = stand.z;
             // A monster that dies in a turn taken against a joiner credits whoever is in the game's player
             // seat then: the experience and the kill go on to this game's player, as for any death in this
             // game (Fight takes them back when the kill was a joiner's).
@@ -466,18 +497,34 @@ final class Monsters extends Feature {
                     game.player = near.stand;
                     Game.pathfinding = near.paths;
                     monster.skipTick = true;
-                    monster.tick(level, delta);
+                    float nearX = near.stand.x, nearY = near.stand.y;
+                    try {
+                        // On another floor: at the stacked spot, so the game finds them near enough to finish it.
+                        stack(near.stand, monster);
+                        monster.tick(level, delta);
+                    } finally {
+                        near.stand.x = nearX;
+                        near.stand.y = nearY;
+                    }
                     near.stand.knocked();
                     continue;
                 }
+                // Custom Game gave it its turn already this frame (against this game's player, on another floor), or
+                // holds it still.
+                if (floors && monster.skipTick) continue;
                 Target target = turnFor(level, monster, mine);
                 if (target == null) continue;
                 monster.skipTick = true;
                 game.player = target.stand;
                 Game.pathfinding = target.paths;
                 hash.extras.clear();
+                float realX = target.stand.x, realY = target.stand.y;
+                // A level of floors: the joiner on another floor stands at the spot on the monster's floor stacked with
+                // theirs for this turn, and is nothing to bump into there (they are not on that floor).
+                boolean across = stack(target.stand, monster);
                 for (Target one : able) {
                     one.stand.turnOf = monster.name;
+                    if (one == target && across) continue;
                     if (inside(monster, one.stand)) {
                         // Overlapping already (that player walked into it): it is pushed out, and does not
                         // collide with them until it is.
@@ -486,7 +533,13 @@ final class Monsters extends Feature {
                         hash.extras.add(one.stand);
                     }
                 }
-                monster.tick(level, delta);
+                try {
+                    if (floors) Floors.turn(monster, target.stand, realX, realY, mine, delta);
+                    else monster.tick(level, delta);
+                } finally {
+                    target.stand.x = realX;
+                    target.stand.y = realY;
+                }
                 hash.extras.clear();
                 for (Target one : able) one.stand.knocked();
                 here.put(monster, target);
@@ -523,6 +576,14 @@ final class Monsters extends Feature {
      * otherwise the rule for several players chooses (nearest).
      */
     private Target turnFor(Level level, Monster monster, Player mine) {
+        if (floors && promisedFrame == turnsFrame) {
+            Object said = promised.get(monster);
+            if (said != null) return said == HOSTS_OWN ? null : (Target) said;
+        }
+        return choose(level, monster, mine);
+    }
+
+    private Target choose(Level level, Monster monster, Player mine) {
         // While this game's player is down, every monster goes for a joiner.
         boolean hostCan = !main.downed.meDown();
         Target was = before.get(monster);
@@ -548,7 +609,14 @@ final class Monsters extends Feature {
         for (int i = hostCan ? -1 : 0; i < able.size; i++) {
             Target target = i < 0 ? null : able.get(i);
             Entity who = target == null ? mine : target.stand;
-            boolean seen = !outOfReach(monster, who) && level.canSeeIncludingDoors(monster.x, monster.y, who.x, who.y, SIGHT);
+            float wx = who.x, wy = who.y;
+            if (floors) {
+                // Where they would stand on the monster's floor, were the floors stacked.
+                Floors.shift(wx, wy, monster.x, monster.y, by);
+                wx += by[0];
+                wy += by[1];
+            }
+            boolean seen = !outOfReach(monster, who) && level.canSeeIncludingDoors(monster.x, monster.y, wx, wy, SIGHT);
             float score = (float) Math.sqrt(distance2(monster, who));
             if (target == was) score -= HOLD;   // was == null: the host's player (or a monster new this frame)
             if (!any || (seen && !bestSeen) || (seen == bestSeen && score < bestScore)) {
@@ -559,6 +627,57 @@ final class Monsters extends Feature {
             }
         }
         return best;
+    }
+
+    /**
+     * Host, for Custom Game in a level of floors: whether this thing's turn is taken here this frame (so Custom Game gives
+     * it none). Asked before or after this game's turns of the frame; the answer is the same either way, as what is said
+     * before them is kept to (promised).
+     */
+    boolean runs(Game game, Entity entity) {
+        if (!main.hosting() || hostPaths == null || game.gameOver || able.size == 0) return false;
+        if (OverlayManager.instance != null && OverlayManager.instance.shouldPauseGame()) return false;
+        if (hazard(entity)) return true;
+        if (!(entity instanceof Monster)) return false;
+        Monster monster = (Monster) entity;
+        long frame = Gdx.graphics.getFrameId();
+        if (turnsFrame == frame) {
+            // This game's turns are done: what they did.
+            if (here.containsKey(monster)) return true;
+            return !monster.isAlive() && monster.skipTick;
+        }
+        Player mine = game.player;
+        if (!monster.isAlive()) {
+            if (!outOfReach(monster, mine)) return false;
+            for (Target target : able) if (!outOfReach(monster, target.stand)) return true;
+            return false;
+        }
+        if (monster.skipTick) return false;
+        if (promisedFrame != frame) {
+            promised.clear();
+            promisedFrame = frame;
+        }
+        Object said = promised.get(monster);
+        if (said == null) {
+            floors = Floors.on(game.level);
+            Target target = choose(game.level, monster, mine);
+            promised.put(monster, target == null ? HOSTS_OWN : target);
+            said = target == null ? HOSTS_OWN : target;
+        }
+        return said != HOSTS_OWN;
+    }
+
+    /**
+     * In a level of floors, puts a stand-in at the spot on the monster's floor stacked with where it is; true if that
+     * moved it (it is on another floor). Nothing in any other level.
+     */
+    private boolean stack(RemotePlayer stand, Entity monster) {
+        if (!floors) return false;
+        Floors.shift(stand.x, stand.y, monster.x, monster.y, by);
+        if (by[0] == 0f && by[1] == 0f) return false;
+        stand.x += by[0];
+        stand.y += by[1];
+        return true;
     }
 
     /** Runs the turn of everything on the list that can hurt a player and is not the host's own. */
@@ -736,9 +855,18 @@ final class Monsters extends Feature {
         return !Float.isNaN(f) && !Float.isInfinite(f) && Math.abs(f) < 10000f;
     }
 
-    /** Whether the game would not run this monster for that player: more than 17 tiles away either way. */
-    private static boolean outOfReach(Entity monster, Entity player) {
-        return Math.abs(player.x - monster.x) > SIGHT || Math.abs(player.y - monster.y) > SIGHT;
+    /**
+     * Whether the game would not run this monster for that player: more than 17 tiles away either way (in a level of
+     * floors, from where the player would stand on the monster's floor).
+     */
+    private boolean outOfReach(Entity monster, Entity player) {
+        float px = player.x, py = player.y;
+        if (floors) {
+            Floors.shift(px, py, monster.x, monster.y, by);
+            px += by[0];
+            py += by[1];
+        }
+        return Math.abs(px - monster.x) > SIGHT || Math.abs(py - monster.y) > SIGHT;
     }
 
     /** For the logs: what hit a joiner. */
@@ -827,7 +955,8 @@ final class Monsters extends Feature {
         if (hostPaths == null) return;
         hostPaths = null;
         Pathfinding plain = new Pathfinding();
-        if (game != null && game.level != null) plain.InitForLevel(game.level);
+        // A level of floors' paths are set up quickly (the game's own way takes minutes on a big one).
+        if (game != null && game.level != null && !Floors.paths(plain, game.level)) plain.InitForLevel(game.level);
         Game.pathfinding = plain;
     }
 
@@ -845,9 +974,15 @@ final class Monsters extends Feature {
         return target != null && able.contains(target, true);
     }
 
-    private static float distance2(Entity a, Entity b) {
-        float dx = a.x - b.x, dy = a.y - b.y;
-        return dx * dx + dy * dy;
+    /** The square of how far apart they are along the map; in a level of floors, as stacked, and up and down too. */
+    private float distance2(Entity a, Entity b) {
+        if (!floors) {
+            float dx = a.x - b.x, dy = a.y - b.y;
+            return dx * dx + dy * dy;
+        }
+        Floors.shift(b.x, b.y, a.x, a.y, by);
+        float dx = a.x - b.x - by[0], dy = a.y - b.y - by[1], dz = a.z - b.z;
+        return dx * dx + dy * dy + dz * dz;
     }
 
     private static Field[] fields(String... names) {

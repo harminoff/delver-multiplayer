@@ -29,6 +29,11 @@ abstract class Link {
      */
     static final byte MODS = 8;
     /**
+     * 9: FLOORS, host to a joiner, right before a LEVEL that Custom Game made one of floors (Floors): its layout,
+     * UTF-8. Sent only to a game whose HELLO said it knows FLOORS; one that never had it takes the level as a plain one.
+     */
+    static final byte FLOORS = 9;
+    /**
      * 5 to 7 (from protocol 5): more than two players. Every joiner has one connection, to the host; joiners never
      * talk to each other directly, the host passes on what one says to the others.
      *
@@ -177,7 +182,7 @@ abstract class Link {
      *
      * Not passed on, by what they mean:
      *   FIGURE     the host takes it into the ROSTER instead, which goes to everyone
-     *   LEVEL, HIT, HURT, PUSH, AFFLICT, MOVED, MIRROR_*, FIX_* (but those below), ECHO_*, LOOT_* (but those below),
+     *   LEVEL, FLOORS, HIT, HURT, PUSH, AFFLICT, MOVED, MIRROR_*, FIX_* (but those below), ECHO_*, LOOT_* (but those below),
      *              GO, AT, ALL_DOWN: the host's world, host to joiner only
      *   WON        the host's game wins too, and then says so itself
      *   MIRROR_REPORT, MIRROR_ASK, MIRROR_HURT, MIRROR_LOOT, FIX_REPORT, FIX_ASK, FIX_USE, FIX_HIT, LOOT_REPORT,
