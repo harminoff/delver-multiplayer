@@ -14,7 +14,7 @@ Co-op for Delver, for two to eight players: you and your friends in the same dun
 [*][b]Tougher monsters for a bigger party:[/b] half as much health again for each player beyond the first (x1.5 for two, x2.5 for four, x4.5 for eight), and experience to match. They hit as hard as ever.
 [*][b]Shared loot, first come:[/b] what one of you picks up is gone for the others; drop things for each other. Gold is its finder's to keep or give.
 [*][b]Your own experience:[/b] a kill and its experience go to whoever hurt the monster last.
-[*][b]Stairs together:[/b] the floor changes only when everyone stands at the same stairs and presses Use. The way out of the dungeon too, and the orb counts whoever carries it. If its carrier is out or leaves, it drops.
+[*][b]Stairs together:[/b] the floor changes only when everyone stands at the same stairs and presses Use. The way out of the dungeon too, and the orb counts whoever carries it. A carrier who is out or leaves drops it.
 [*][b]See each other on the map:[/b] every player has a coloured mark on the small map and the whole map.
 [*][b]Quick messages:[/b] press T, then a number, to say Thanks, Over here, Help, Wait and more.
 [*][b]Knocked down, not dead:[/b] at zero health you go down with 16 seconds on the clock (less each further time). You can crawl. Another player stands over you and holds Use for 3 seconds, and you're back with a quarter of your health; the clock stops while they do.
