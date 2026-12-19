@@ -32,6 +32,7 @@ import com.interrupt.dungeoneer.overlays.WindowOverlay;
 import com.interrupt.dungeoneer.screens.MainMenuScreen;
 import com.interrupt.dungeoneer.screens.OverlayWrapperScreen;
 import com.interrupt.dungeoneer.ui.UiSkin;
+import com.interrupt.managers.StringManager;
 
 import java.lang.reflect.Field;
 
@@ -224,19 +225,52 @@ final class Menu {
                 OverlayManager.instance.push(new Window(true));
             }
         });
-        Table table = (Table) content;
-        table.row();
-        table.add(pauseButton).padTop(1f).fillX();
+        Actor quit = addAboveQuit((Table) content, pauseButton);
         try {
             Field order = WindowOverlay.class.getDeclaredField("buttonOrder");
             order.setAccessible(true);
             @SuppressWarnings("unchecked")
             Array<Actor> buttons = (Array<Actor>) order.get(pause);
-            buttons.add(pauseButton);
+            int at = quit == null ? -1 : buttons.indexOf(quit, true);
+            if (at >= 0) buttons.insert(at, pauseButton);
+            else buttons.add(pauseButton);
         } catch (Throwable noGamepad) {
             // the button still works with the mouse
         }
         Main.log("menu: the Multiplayer button is on the pause menu");
+    }
+
+    /**
+     * Puts a button on the pause menu just above the game's Quit, so Quit stays the last button (a little apart) whatever
+     * other mods add, and gives back Quit (null if it isn't found: the button then goes at the end). The game lays the
+     * menu out as one column (its heading, Resume, Options, Quit), so the column is laid again with the button in place.
+     */
+    private static Actor addAboveQuit(Table content, Actor button) {
+        String quitText = StringManager.get("overlays.PauseOverlay.quitButton").trim();
+        Actor quit = null;
+        for (Actor a : content.getChildren()) {
+            if (a instanceof TextButton && ((TextButton) a).getText().toString().trim().equals(quitText)) quit = a;
+        }
+        if (quit == null) {
+            content.row();
+            content.add(button).padTop(1f).fillX();
+            return null;
+        }
+        Array<Actor> was = new Array<Actor>(content.getChildren());
+        content.clearChildren();
+        for (Actor a : was) {
+            if (a == quit) {
+                content.add(button).padBottom(1f).fillX();
+                content.row();
+                content.add(a).padTop(6f).fillX();
+            } else if (a instanceof Label) {
+                content.add(a).padBottom(8f);
+            } else {
+                content.add(a).padBottom(1f).fillX();
+            }
+            content.row();
+        }
+        return quit;
     }
 
     // What to show
