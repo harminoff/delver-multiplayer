@@ -1,10 +1,10 @@
-[b]0.6.0[/b]
+[b]0.6.1[/b]
 
-It plays with 0.5.0 to 0.5.3 in the normal dungeon.
+It plays with 0.5.0 to 0.6.0.
 
 [list]
-[*]Changed: the orb is never lost with a player. If the player carrying it runs out of time, it drops where they fell. If they leave or their game closes, it is left where they stood. Anyone can pick it up and carry on. Before, it stayed in their pack and the others could not finish. A player who is only knocked down keeps it.
-[*]New: co-op in the levels of the Custom Game mod (its pit, maze and stacked dungeon), when the host has chosen a style in Custom Game's menu. Every player needs both mods and 0.6.0.
+[*]Changed: the pause menu keeps Quit at the bottom. The Multiplayer button goes just above it, so Quit stays last with other mods' buttons there too.
+[*]With Delver: Expeditions 0.3.1: a new co-op run is one of its levels of floors when the last game the host began from the menu was a Custom Game.
 [/list]
 
-Everyone should have 0.6.0: Steam updates it by itself. Tested with several games on one PC, not yet over Steam.
+Steam updates it by itself.

@@ -246,8 +246,9 @@ looks or sounds are each player's own business.
 
 ## Custom Game's levels of floors
 
-Custom Game (Workshop item 3857804938) lays several floors side by side in one level, drawn stacked. When its host
-has a style chosen in Custom Game's menu, a new co-op run is played in one such level (from 0.6.0 and Custom Game 0.2.0), for any
+Custom Game (Workshop item 3857804938) lays several floors side by side in one level, drawn stacked. When the last
+game its host began from the menu was a Custom Game (Delver: Expeditions 0.3.1; before that, when a style was chosen in
+Custom Game's menu), a new co-op run is played in one such level (from 0.6.0 and Custom Game 0.2.0), for any
 number of players. `Floors.java` is this mod's side, found by name; without Custom Game, or with it off, nothing changes.
 
 - **Sending it.** The host sends the level as any other, and just before it the layout (`Link.FLOORS`, 9), only to a
