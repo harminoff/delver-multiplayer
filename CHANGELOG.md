@@ -3,6 +3,15 @@
 The first `## ` heading is the version `tools\package-workshop.ps1` puts in the Workshop item's `version.txt`.
 For each upload, add a heading here and write the change notes for Steam in `workshop\changenotes.txt`.
 
+## 0.6.1 (2026-12-18)
+
+Plays with 0.5.0 to 0.6.0 (protocol 6).
+
+- The pause menu keeps Quit at the bottom: the Multiplayer button goes just above it, so Quit stays last with other
+  mods' buttons there too (Delver HD, Delver: Expeditions).
+- Delver: Expeditions (the Custom Game mod, 0.3.1 or later) now makes a new co-op run one of its levels of floors when
+  the last game its host began from the menu was a Custom Game.
+
 ## 0.6.0 (2026-12-17)
 
 Plays with 0.5.0 to 0.5.3 (protocol 6) in the normal dungeon.
