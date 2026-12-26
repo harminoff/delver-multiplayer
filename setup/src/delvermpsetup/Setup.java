@@ -15,6 +15,9 @@ import java.util.List;
  *   "<library>\steamapps\common\Delver\jre-x64-windows\bin\javaw.exe" -jar
  *       "<library>\steamapps\workshop\content\249630\<id>\setup\DelverMultiplayerSetup.jar" launch %command%
  *
+ * New players set up with Harminoff's Mod Loader instead and need no launch options. This jar stays in the Workshop item,
+ * at this place, because the launch options of those who came before name it: without it their Delver does not start.
+ *
  * Commands (options before the command):
  *
  *   [--game <folder>] launch <command...>   make sure the loader is in delver.jar, then run the command (Steam's

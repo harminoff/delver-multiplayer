@@ -24,11 +24,14 @@ import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
 import com.badlogic.gdx.scenes.scene2d.utils.TextureRegionDrawable;
 import com.badlogic.gdx.utils.Array;
 import com.interrupt.dungeoneer.GameApplication;
+import com.interrupt.dungeoneer.game.Colors;
 import com.interrupt.dungeoneer.game.Game;
+import com.interrupt.dungeoneer.input.ControllerState;
 import com.interrupt.dungeoneer.overlays.Overlay;
 import com.interrupt.dungeoneer.overlays.OverlayManager;
 import com.interrupt.dungeoneer.overlays.PauseOverlay;
 import com.interrupt.dungeoneer.overlays.WindowOverlay;
+import com.interrupt.dungeoneer.screens.BaseScreen;
 import com.interrupt.dungeoneer.screens.MainMenuScreen;
 import com.interrupt.dungeoneer.screens.OverlayWrapperScreen;
 import com.interrupt.dungeoneer.ui.UiSkin;
@@ -67,6 +70,12 @@ import java.lang.reflect.Field;
  * a choice made in the window closes it first and is carried out a frame or two later (Session.canAct).
  * What the mod has to say meanwhile ("Connecting", a refusal) shows on a line at the foot of the main menu,
  * where the keys used to say nothing at all.
+ *
+ * All of it works with a controller, through the game's own way of doing it: the main menu's list of entries
+ * (forController) and the window's buttonOrder, which holds everything on a page that can be pressed, in order. The
+ * window adds what the game's lacks for pages that change: what is chosen is kept, or begun again on a new page; B
+ * goes back a page, as Escape does; a chosen tick box or text field shows that it is. Only the typing itself needs a
+ * keyboard (on a Steam Deck, Steam's own on the screen).
  */
 final class Menu {
     private static final float SAID_FOR = 8f;
@@ -195,6 +204,7 @@ final class Menu {
             });
             row.add(menuButton).align(16).height(20f);
             row.pack();
+            forController(screen, menuButton);
             menuLine = new Label("", UiSkin.getSkin().get(Label.LabelStyle.class));
             menuLine.setAlignment(1);
             menuLine.setWrap(true);   // a long line (why a join failed) takes two rows, not the screen's edge
@@ -207,6 +217,28 @@ final class Menu {
             Main.log("menu: the Multiplayer button is on the main menu");
         }
         if (menuLine != null) menuLine.setText(line());
+    }
+
+    /**
+     * Puts the button on the list the main menu goes through with a controller (the three saves, Options), at its
+     * end. The game makes the list again whenever it makes the menu's buttons again, and this follows.
+     */
+    private static void forController(MainMenuScreen screen, final TextButton button) {
+        try {
+            Field field = BaseScreen.class.getDeclaredField("gamepadEntries");
+            field.setAccessible(true);
+            @SuppressWarnings("unchecked")
+            Array<BaseScreen.GamepadEntry> entries = (Array<BaseScreen.GamepadEntry>) field.get(screen);
+            BaseScreen.GamepadEntryListener press = screen.new GamepadEntryListener() {
+                @Override
+                public void onPress() {
+                    click(button);
+                }
+            };
+            entries.add(screen.new GamepadEntry(button, press, screen.new GamepadEntryListener()));
+        } catch (Throwable noGamepad) {
+            Main.log("menu: the main menu's button is for the mouse only: " + noGamepad);
+        }
     }
 
     private void onPauseMenu(PauseOverlay pause) {
@@ -389,6 +421,11 @@ final class Menu {
         return open == null ? null : open.heading;
     }
 
+    /** What the window has chosen for a controller, or null when nothing is (or it is not open). */
+    String chosen() {
+        return open == null ? null : open.keyAt(open.chosenAt());
+    }
+
     Main main() {
         return main;
     }
@@ -470,8 +507,41 @@ final class Menu {
          */
         @Override
         protected void makeLayout() {
+            String page = heading, was = keyAt(gamepadSelectionIndex);
             super.makeLayout();
             fitToScreen();
+            chooseAgain(page, was);
+        }
+
+        /**
+         * What a controller has chosen, after the page was made again. The game keeps only its number, for windows that
+         * never change: here the same number could be another button (someone came into the room), or none at all, which
+         * stops the game when it is pressed. So the same button is found again; one that is gone leaves the choice where
+         * it was on the page; and another page begins at its first.
+         */
+        private void chooseAgain(String page, String was) {
+            lastGamepadSelectionIndex = null;
+            if (gamepadSelectionIndex == null) return;
+            int at = 0;
+            if (page.equals(heading)) {
+                at = Math.min(gamepadSelectionIndex, buttonOrder.size - 1);
+                for (int i = 0; i < buttonOrder.size; i++) {
+                    if (was != null && was.equals(keyAt(i))) at = i;
+                }
+            }
+            gamepadSelectionIndex = buttonOrder.size == 0 ? null : at;
+        }
+
+        Integer chosenAt() {
+            return gamepadSelectionIndex;
+        }
+
+        /** What tells the button, tick box or field at this place from the page's others: its name, else its text. */
+        String keyAt(Integer place) {
+            if (place == null || place < 0 || place >= buttonOrder.size) return null;
+            Actor actor = buttonOrder.get(place);
+            if (actor.getName() != null) return actor.getName();
+            return actor instanceof TextButton ? ((TextButton) actor).getText().toString().trim() : null;
         }
 
         private void fitToScreen() {
@@ -505,7 +575,7 @@ final class Menu {
             ui.addListener(new InputListener() {
                 @Override
                 public boolean keyDown(InputEvent event, int keycode) {
-                    if (keycode == 131 || keycode == 4) back();
+                    if (keycode == 131 || keycode == 4) back("Escape");
                     return false;
                 }
             });
@@ -522,7 +592,16 @@ final class Menu {
 
         @Override
         public void tick(float delta) {
+            ControllerState pad = Game.gamepadManager.controllerState;
+            if (pad.menuButtonEvents.contains(ControllerState.MenuButtons.CANCEL, true)) {
+                // The game's own answer to B closes the whole window.
+                pad.clearEvents();
+                pad.resetState();
+                back("a controller's B");
+            }
             super.tick(delta);
+            showChosen(address);
+            showChosen(name);
             Session.State state = main.session.state();
             if (stageTable != null && (state != shown || main.connected() != shownConnected)) {
                 keep();
@@ -545,6 +624,13 @@ final class Menu {
             }
         }
 
+        /** A field chosen with a controller takes the colour the game gives a chosen line (it does so for buttons only). */
+        private void showChosen(TextField field) {
+            if (field == null) return;
+            boolean chosen = gamepadSelectionIndex != null && gamepadSelectionIndex < buttonOrder.size && buttonOrder.get(gamepadSelectionIndex) == field;
+            field.setColor(chosen ? Colors.PARALYZE : Color.WHITE);
+        }
+
         /** The hosting page's "N of M players", as one string: the page is drawn again when it changes. */
         private String partyNow() {
             return (main.peers().size() + 1) + "/" + Session.partySize();
@@ -560,13 +646,13 @@ final class Menu {
         }
 
         /**
-         * Escape: what the page's Back button does, a page back (the main page or the room from the others), and
+         * Escape, or a controller's B: what the page's Back button does, a page back (the main page or the room from the others), and
          * from the main page or the room, the window closes. It never leaves a room or a run.
          */
-        private void back() {
+        private void back(String key) {
             Actor back = find("Back");
             if (back == null || !click(back)) close();
-            Main.log("menu: Escape: the window " + (open == this ? "shows \"" + heading + "\"" : "is closed"));
+            Main.log("menu: " + key + ": the window " + (open == this ? "shows \"" + heading + "\"" : "is closed"));
         }
 
         /** Closes every menu that is up, then carries the choice out from the main menu or the game. */
@@ -610,6 +696,25 @@ final class Menu {
             return made;
         }
 
+        /** A tick box a controller can come to: its text shows when it is chosen (the game's skin has no other sign). */
+        private void add(CheckBox box) {
+            if (!pressable.contains(box, true)) pressable.add(box);
+            addGamepadButtonOrder(box, box.getLabel());
+        }
+
+        /** A text field a controller can come to: pressed, it takes what is typed next. */
+        private void add(final TextField field, String called) {
+            field.setName(called);
+            field.addListener(new ClickListener() {
+                @Override
+                public void clicked(InputEvent event, float x, float y) {
+                    ui.setKeyboardFocus(field);
+                    if (gamepadSelectionIndex != null) say("Type it now. Steam Deck: Steam + X opens the keyboard");
+                }
+            });
+            buttonOrder.add(field);
+        }
+
         private Label label(String text) {
             return new Label(text, UiSkin.getSkin().get(Label.LabelStyle.class));
         }
@@ -621,6 +726,7 @@ final class Menu {
             shownConnected = main.connected();
             pressable.clear();
             buttonOrder.clear();
+            buttonLabels.clear();
             address = null;
             name = null;
             Table content = new Table();
@@ -733,6 +839,7 @@ final class Menu {
                 }
                 address = new TextField(Settings.get(ADDRESS, ""), fieldStyle());
                 address.setMessageText("host's address");
+                add(address, "Address");
                 content.add(address).colspan(2).fillX().expandX().height(16f).padRight(4f).padTop(4f);
                 TextButton join = add(content, "Join", new Runnable() {
                     @Override
@@ -1142,8 +1249,7 @@ final class Menu {
                     }
                 });
                 open.setName("Public");
-                pressable.add(open);
-                buttonOrder.add(open);
+                add(open);
                 content.add(open).colspan(3).padTop(4f);
                 content.row();
                 if (Session.publicChosen()) {
@@ -1206,8 +1312,7 @@ final class Menu {
                     }
                 });
                 ready.setName("Ready");
-                pressable.add(ready);
-                buttonOrder.add(ready);
+                add(ready);
                 content.add(ready).colspan(3).padTop(4f).padBottom(2f);
                 content.row();
                 content.add(add(content, "Leave the room", new Runnable() {
@@ -1626,7 +1731,9 @@ final class Menu {
 
         /** What a shown row of the Mods page has to press: in the tests' list and the gamepad's order. */
         private void press(Actor row) {
-            if (row instanceof CheckBox || row instanceof TextButton) {
+            if (row instanceof CheckBox) {
+                add((CheckBox) row);
+            } else if (row instanceof TextButton) {
                 if (!pressable.contains(row, true)) pressable.add(row);
                 buttonOrder.add(row);
             } else if (row instanceof Table) {
@@ -1642,6 +1749,7 @@ final class Menu {
             } else {
                 name = new TextField(Identity.name(), fieldStyle());
                 name.setMaxLength(32);
+                add(name, "Name");
                 content.add(name).colspan(2).fillX().expandX().height(16f).padTop(6f);
             }
             content.row();
@@ -1692,8 +1800,7 @@ final class Menu {
                 }
             });
             tags.setName("Names over heads");
-            pressable.add(tags);
-            buttonOrder.add(tags);
+            add(tags);
             content.add(tags).colspan(3).align(8).padTop(4f);
             content.row();
             final CheckBox quick = new CheckBox(QuickMessages.menuLabel(), UiSkin.getSkin());
@@ -1706,8 +1813,7 @@ final class Menu {
                 }
             });
             quick.setName("Quick messages");
-            pressable.add(quick);
-            buttonOrder.add(quick);
+            add(quick);
             content.add(quick).colspan(3).align(8).padTop(2f);
             content.row();
         }

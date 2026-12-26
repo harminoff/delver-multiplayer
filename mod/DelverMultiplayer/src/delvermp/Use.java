@@ -1,6 +1,7 @@
 package delvermp;
 
 import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.controllers.PovDirection;
 import com.badlogic.gdx.utils.Array;
 import com.badlogic.gdx.utils.IntArray;
 import com.interrupt.dungeoneer.GameInput;
@@ -153,7 +154,9 @@ final class Use {
                 Main.log("a Use key press now waits for this mod's next frame, so the shared level's rules see it first");
             }
         }
-        boolean padHold = hold && !Dev.has("nopadhold");   // nopadhold: the gamepad as 0.5.1 left it
+        // nopadhold: the gamepad as 0.5.1 left it. Not under a menu, which takes the button itself this frame: held
+        // back, the one press would press the menu's button again in the next.
+        boolean padHold = hold && !Dev.has("nopadhold") && (Menus.free() || Dev.has("padtwice"));
         HeldButtons buttons = buttons(padHold);
         if (buttons != null) {
             buttons.inFrame = false;
@@ -185,7 +188,12 @@ final class Use {
         }
         if (testPadPresses > 0) {
             testPadPresses = 0;
-            pressPad();
+            pressPad(Actions.Action.USE, 0);
+        }
+        if (testPad != null) {
+            Runnable press = testPad;
+            testPad = null;
+            press.run();
         }
     }
 
@@ -199,32 +207,62 @@ final class Use {
         testPadPresses++;
     }
 
+    /** What menuPad is to press after this frame. */
+    private static Runnable testPad;
+
     /**
-     * The game's gamepad code for a press and release of the button bound to Use (GamepadManager.buttonDown and
-     * buttonUp, as the pad library calls them). With no pad attached the game has no binding for Use; one is lent
+     * Tests: a controller in a menu, through the game's own GamepadManager, after this frame: "up", "down", "left",
+     * "right" (the D-pad), "a" (Use, which a menu takes as select), "b" (the inventory's button, a menu's cancel).
+     */
+    static void menuPad(final String what) {
+        if (what.equals("a") || what.equals("b")) {
+            testPad = new Runnable() {
+                @Override
+                public void run() {
+                    if (what.equals("a")) pressPad(Actions.Action.USE, 0);
+                    else pressPad(Actions.Action.INVENTORY, 1);
+                }
+            };
+            return;
+        }
+        final PovDirection way = what.equals("up") ? PovDirection.north : what.equals("down") ? PovDirection.south
+                : what.equals("left") ? PovDirection.west : what.equals("right") ? PovDirection.east : null;
+        if (way == null) throw new IllegalArgumentException("no such button " + what);
+        testPad = new Runnable() {
+            @Override
+            public void run() {
+                Game.gamepadManager.povMoved(null, 0, way);
+                Game.gamepadManager.povMoved(null, 0, PovDirection.center);
+            }
+        };
+    }
+
+    /**
+     * The game's gamepad code for a press and release of the button bound to an action (GamepadManager.buttonDown and
+     * buttonUp, as the pad library calls them). With no pad attached the game has no binding for it; one is lent
      * for the press (in memory only) and taken away again.
      */
-    private static void pressPad() {
+    private static void pressPad(Actions.Action action, int spare) {
         GamepadManager pad = Game.gamepadManager;
         if (pad == null || pad.controllerState == null) {
             Main.log("test helper: the game has no gamepad manager; no gamepad press made");
             return;
         }
-        GamepadBinding binding = Actions.gamepadBindings.get(Actions.Action.USE);
+        GamepadBinding binding = Actions.gamepadBindings.get(action);
         boolean lent = binding == null || binding.type != GamepadBinding.GamepadInputType.BUTTON;
         GamepadBinding before = binding;
         if (lent) {
-            binding = new GamepadBinding(0, GamepadBinding.GamepadInputType.BUTTON);
-            Actions.gamepadBindings.put(Actions.Action.USE, binding);
+            binding = new GamepadBinding(spare, GamepadBinding.GamepadInputType.BUTTON);
+            Actions.gamepadBindings.put(action, binding);
         }
         try {
             pad.buttonDown(null, binding.number);
             pad.buttonUp(null, binding.number);
         } finally {
-            if (lent && before == null) Actions.gamepadBindings.remove(Actions.Action.USE);
-            else if (lent) Actions.gamepadBindings.put(Actions.Action.USE, before);
+            if (lent && before == null) Actions.gamepadBindings.remove(action);
+            else if (lent) Actions.gamepadBindings.put(action, before);
         }
-        Main.log("test helper: pressed the gamepad's Use (button " + binding.number + (lent ? ", lent for the press" : "") + ")");
+        Main.log("test helper: pressed the gamepad's " + action + " (button " + binding.number + (lent ? ", lent for the press" : "") + ")");
     }
 
     private static HeldButtons buttons(boolean install) {

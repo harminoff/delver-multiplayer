@@ -42,7 +42,8 @@ import java.util.zip.ZipOutputStream;
  *   multiplayer-setup-log.txt                   what the setup did (Report)
  *
  * Nothing is written while the game is running from this folder, and nothing at all when the loader is
- * already in delver.jar.
+ * already in delver.jar, or when Harminoff's Mod Loader is in: that one leaves delver.jar as the game made it and
+ * is started by delver.l4j.ini, which delver.exe reads (agentIn).
  */
 final class GameFolder {
     static final String LOADER_MAIN = "delvermods.loader.Boot";
@@ -230,6 +231,18 @@ final class GameFolder {
             if (!backup().isFile()) report.note("There is no delver.jar.original beside it, so \"uninstall\" could not put the game's own jar back; " + VERIFY);
             return;
         }
+        if (!now.startsLoader()) {
+            Agent agent = agentIn();
+            if (agent != null && agent.loader) {
+                report.line("Harminoff's Mod Loader is in (delver.l4j.ini starts " + agent.jar.getName() + "): delver.jar is left as it is, nothing to change.");
+                report.note("Delver's launch options are no longer needed: they can be cleared.");
+                return;
+            }
+            if (agent != null && !agent.jar.isFile()) {
+                report.problem("delver.l4j.ini in Delver's folder starts " + agent.jar + ", which is not there, so Delver may not start at all. "
+                        + "Run Harminoff's Mod Loader's Install.cmd again, or delete delver.l4j.ini.");
+            }
+        }
         try {
             install(now, report);
         } catch (Problem problem) {
@@ -238,6 +251,53 @@ final class GameFolder {
             report.problem("The code mod loader could not be put into delver.jar: " + unexpected
                     + ". delver.jar is as it was. Delver starts without code mods, so Delver Multiplayer will not run.");
         }
+    }
+
+    /** A Java agent delver.l4j.ini names: its jar, and whether that has the code mod loader in it. */
+    private static final class Agent {
+        final File jar;
+        final boolean loader;
+
+        Agent(File jar, boolean loader) {
+            this.jar = jar;
+            this.loader = loader;
+        }
+    }
+
+    /**
+     * What delver.exe (a Launch4j launcher) starts Java with besides the game, from delver.l4j.ini beside it: an option
+     * a line, "#" for a remark. Harminoff's Mod Loader is there as -javaagent:<its jar>, known by the loader's class in
+     * that jar rather than by its name. Gives the first agent with the loader, else the first whose jar is missing,
+     * else null. A path with a %variable% this does not know is not called missing.
+     */
+    private Agent agentIn() {
+        File ini = new File(folder, "delver.l4j.ini");
+        if (!ini.isFile()) return null;
+        Agent missing = null;
+        try {
+            for (String line : new String(Files.readAllBytes(ini.toPath()), "UTF-8").replace("\uFEFF", "").split("\\r?\\n")) {
+                String option = line.trim().replace("\"", "");
+                if (!option.startsWith("-javaagent:")) continue;
+                String path = option.substring("-javaagent:".length()).replace("%EXEDIR%", folder.getPath());
+                int more = path.toLowerCase(Locale.ROOT).indexOf(".jar=");
+                if (more >= 0) path = path.substring(0, more + 4);
+                File jar = new File(path);
+                if (!jar.isAbsolute()) jar = new File(folder, path);
+                if (jar.isFile()) {
+                    JarFile open = new JarFile(jar);
+                    try {
+                        if (open.getEntry("delvermods/loader/Loader.class") != null) return new Agent(jar, true);
+                    } finally {
+                        open.close();
+                    }
+                } else if (missing == null && path.indexOf('%') < 0) {
+                    missing = new Agent(jar, false);
+                }
+            }
+        } catch (IOException unreadable) {
+            // As if it were not there: the loader then goes into delver.jar, and having both does no harm.
+        }
+        return missing;
     }
 
     private void install(JarState now, Report report) throws Problem, IOException {
@@ -429,6 +489,8 @@ final class GameFolder {
             report.line("launch would: report that delver.jar can't be read, and start the game.");
         } else if (now.hasLoader()) {
             report.line("launch would: change nothing (the loader is in), and start the game.");
+        } else if (!now.startsLoader() && agentIn() != null && agentIn().loader) {
+            report.line("launch would: change nothing (Harminoff's Mod Loader is in, by delver.l4j.ini), and start the game.");
         } else if (!now.startsLoader() && !now.gamesOwn()) {
             report.line("launch would: leave delver.jar alone (it is not the game's own jar), say so, and start the game.");
         } else {

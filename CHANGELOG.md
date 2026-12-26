@@ -3,6 +3,25 @@
 The first `## ` heading is the version `tools\package-workshop.ps1` puts in the Workshop item's `version.txt`.
 For each upload, add a heading here and write the change notes for Steam in `workshop\changenotes.txt`.
 
+## 0.6.2 (2026-12-26)
+
+Plays with 0.5.0 to 0.6.1 (protocol 6). A player who is set up already need do nothing.
+
+- New players set up with Harminoff's Mod Loader, a Workshop item of its own: its installer is run once, for all our
+  mods, and nothing goes in Delver's launch options. The page and the players' README say how, on Windows and on Steam
+  Deck (made to run there through Proton; not tried yet).
+- The old launch line goes on working, and `setup\DelverMultiplayerSetup.jar` stays where it names it. When the new
+  loader is in (`delver.l4j.ini` starts it) the setup leaves `delver.jar` as the game made it; when that file names a jar
+  that is gone, which can keep Delver from starting, it says so.
+- The Multiplayer window works with a controller. The main menu's Multiplayer button is on the way down with the D-pad
+  or stick (it was for the mouse only); the address and name fields can be come to; tick boxes and fields show when they
+  are chosen; B goes back a page rather than closing the window; and what is chosen stays chosen when the page changes
+  under it.
+- Fixed: with a controller, a press after going to a page with fewer buttons could stop the game.
+- Fixed: with a controller, a press in a menu could count twice while other players were connected.
+- Tried with controller presses made by the test helper, in one and two games on one PC: not with a real controller, and
+  not on a Steam Deck.
+
 ## 0.6.1 (2026-12-18)
 
 Plays with 0.5.0 to 0.6.0 (protocol 6).

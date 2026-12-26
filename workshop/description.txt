@@ -1,6 +1,7 @@
 ;; The Steam Workshop page of Delver Multiplayer, in Steam's BBCode. tools\upload-workshop.ps1 sends it as the
 ;; item's description. Lines starting with ";;" (like these) are notes for whoever edits this file: they are
-;; never sent. {ITEM_ID} is replaced with the Workshop item's id. Steam takes under 8000 bytes.
+;; never sent. {ITEM_ID} is replaced with the Workshop item's id, and {LOADER_ID} with the id of Harminoff's Mod Loader
+;; (workshop\loader-id.txt). Steam takes under 8000 bytes.
 [h1]Delver Multiplayer[/h1]
 
 Co-op for Delver, for two to eight players: you and your friends in the same dungeon, in the same run.
@@ -14,48 +15,51 @@ Co-op for Delver, for two to eight players: you and your friends in the same dun
 [*][b]Tougher monsters for a bigger party:[/b] half as much health again for each player beyond the first (x1.5 for two, x2.5 for four, x4.5 for eight), and experience to match. They hit as hard as ever.
 [*][b]Shared loot, first come:[/b] what one of you picks up is gone for the others; drop things for each other. Gold is its finder's to keep or give.
 [*][b]Your own experience:[/b] a kill and its experience go to whoever hurt the monster last.
-[*][b]Stairs together:[/b] the floor changes only when everyone stands at the same stairs and presses Use. The way out of the dungeon too, and the orb counts whoever carries it. A carrier who is out or leaves drops it.
+[*][b]Stairs together:[/b] the floor changes only when everyone stands at the same stairs and presses Use. The way out of the dungeon too, whoever carries the orb. A carrier who is out or leaves drops it.
 [*][b]See each other on the map:[/b] every player has a coloured mark on the small map and the whole map.
 [*][b]Quick messages:[/b] press T, then a number, to say Thanks, Over here, Help, Wait and more.
 [*][b]Knocked down, not dead:[/b] at zero health you go down with 16 seconds on the clock (less each further time). You can crawl. Another player stands over you and holds Use for 3 seconds, and you're back with a quarter of your health; the clock stops while they do.
 [*][b]Out of time:[/b] you watch the others (attack switches between them) until they take the stairs, then you're back beside them on the next floor.
 [*][b]No pausing:[/b] menus don't stop the world while you play together.
-[*][b]Players who move:[/b] the others walk and swing, and show their backs when they look away; so do monsters.
+[*][b]Players who move:[/b] the others walk, swing and turn their backs; so do monsters.
 [*][b]Choose how you look:[/b] pick one of nine of the game's own figures in the menu. Each player's name floats over their head.
 [*][b]A co-op save of its own,[/b] on the host's PC. Each of you starts the run with a new character, at the camp (the tutorial is skipped); a joiner's character is kept in the host's save, and comes back when they rejoin. Only bombs and thrown potions hurt friends.
 [/list]
 
-[b]Your single-player saves are never touched.[/b] The co-op run lives in save slots of its own, which the game's menus don't show.
+[b]Your single-player saves are never touched.[/b]
 
 [h2]Setting it up (every player)[/h2]
+[b]Already set up? Do nothing:[/b] all still works.
+
+[b]New here?[/b] Once, for all our mods:
 [olist]
-[*][b]Subscribe[/b] to this item.
-[*]In Steam, right-click Delver > [i]Properties > General > Launch Options[/i], and paste this one line:
+[*][b]Subscribe[/b] to this item and to [url=https://steamcommunity.com/sharedfiles/filedetails/?id={LOADER_ID}]Harminoff's Mod Loader[/url], which Steam offers with it.
+[*][b]Windows:[/b] in Steam, right-click Delver > [i]Manage > Browse local files[/i]. Click [i]steamapps[/i] in the address bar, open [i]workshop > content > 249630 > {LOADER_ID}[/i] and double-click [b]Install.cmd[/b].
+[*]Press Play in Steam. No launch options, no other program.
 [/olist]
-[code]"C:\Program Files (x86)\Steam\steamapps\common\Delver\jre-x64-windows\bin\javaw.exe" -jar "C:\Program Files (x86)\Steam\steamapps\workshop\content\249630\{ITEM_ID}\setup\DelverMultiplayerSetup.jar" launch %command%[/code]
+[b]Steam Deck:[/b] made to run there through Proton, but [b]not tried yet[/b]: tell us how it goes. In place of step 2, in Delver's [i]Properties > Compatibility[/i], force the current stable Proton. Then, in Desktop Mode, paste this in Konsole:
+[code]bash ~/.local/share/Steam/steamapps/workshop/content/249630/{LOADER_ID}/install.sh[/code]
 
-Then start Delver. Each time, the setup checks that the game can run code mods (and puts that right after a Delver update), then starts the game.
-
-That line is for Steam's usual folder. If Delver is in another Steam library (say D:\SteamLibrary), put that folder in place of [i]C:\Program Files (x86)\Steam[/i], in both places. Right-click Delver > [i]Manage > Browse local files[/i] shows where it is. Keep the quotes.
-
-[b]Delver HD is not needed.[/b] If you already use its launch line, you need nothing more: it puts in the same code mod loader. Just subscribe.
+[b]Used our old launch line?[/b] You may take it out of Delver's launch options once you have run the loader's installer. Until then, leave it.
 
 [h2]Playing[/h2]
 The main menu and the pause menu each have a [b]Multiplayer[/b] button. Everything is done from its window:
 [list]
-[*][b]Host a co-op run[/b] opens your waiting room for a new run. Once a run is saved it reads [b]Continue the co-op run[/b], and [b]Host a new run[/b] starts afresh: the saved one is moved aside (to save\coop-old-<date>), not deleted.
+[*][b]Host a co-op run[/b] opens your waiting room for a new run. Once a run is saved it reads [b]Continue the co-op run[/b], and [b]Host a new run[/b] starts afresh: the saved one is moved aside, not deleted.
 [*][b]The waiting room:[/b] everyone in it, with their figures. [b]Fewer[/b] and [b]More[/b] set how many players the run takes: two to eight, four to begin with. Tick [b]Public[/b] to let anyone on Steam join (they see your Steam name). Invite online Steam friends from it; each guest ticks [b]Ready[/b], and [b]Start the run[/b] starts it in every game at once. The host can also remove a player or close the room.
 [*][b]Join a Steam friend[/b] and [b]Find a public game[/b] list friends hosting now and runs anyone can join. Press Join beside one.
-[*][b]Join by address:[/b] type the host's address and press Join. It is remembered for next time.
-[*][b]Leave[/b] (joiner) or [b]End the session[/b] (host; the run is saved, and it ends for everyone). While hosting a run, Fewer and More are here too.
+[*][b]Join by address:[/b] type the host's address and press Join.
+[*][b]Leave[/b] (joiner) or [b]End the session[/b] (host; the run is saved, and it ends for everyone).
 [*][b]Your player:[/b] the figure the others see you as, whether names show over heads, and your name (with Steam: your Steam name).
 [*][b]Mods:[/b] switch your mods that change the game on or off before a run.
 [/list]
-[b]Finding each other:[/b] be Steam friends, with Steam running. One of you hosts; the others open Join a Steam friend and pick them: no addresses, no ports. The host can also invite from the waiting room, or from Steam itself (Shift+Tab, the friends list). Unless you tick Public, only your Steam friends can join your run.
+[b]Finding each other:[/b] be Steam friends, with Steam running. One of you hosts; the others open Join a Steam friend and pick them: no addresses, no ports. The host can also invite from the waiting room or from Steam (Shift+Tab). Unless you tick Public, only your Steam friends can join your run.
 
 [b]Without Steam, or on a LAN:[/b] the joiner types the host's address (and [i]:port[/i] if not 47800) into the window and presses Join.
 
 [b]Keys:[/b] F9 host, Shift+F9 host a new run, F10 join the newest hosting friend, F11 leave or end the session, F7 next figure.
+
+[b]Controller:[/b] the whole window works with one (B goes back). Typing an address or a name needs a keyboard (Steam Deck: choose the field, then Steam + X), and so do quick messages.
 
 [b]Same mods for everyone.[/b] Every player needs the same mods that change the game (code, items, monsters, levels); mods that only change pictures or sound don't count. If yours differ, joining is refused and the window shows the host's mods against yours: [b]Open page[/b] for a Workshop mod you lack (you subscribe on its page), [b]Switch on[/b] or [b]Switch off[/b] for one you have, or ask the host for one not on the Workshop.
 
@@ -66,19 +70,19 @@ Code mods are not sandboxed: a mod with a [i]java[/i] folder runs with the same 
 
 [h2]Known limits[/h2]
 [list]
-[*]Up to eight players, co-op only. Windows only.
-[*]More than four players have only stood together at the camp and on the first floor in tests. Monsters' toughness is a first guess; loot is not tuned for the party.
+[*]Up to eight players, co-op only. Windows, and Steam Deck through Proton (not tried yet); not the Linux Delver.
+[*]More than four players have only been tested at the camp and on the first floor. Monsters' toughness is a first guess; loot is not tuned for the party.
 [*]When the host leaves, the session ends for everyone.
-[*]What is new in 0.5.3 has been tested on one PC only; get it in every game, as many fixes need it. If something fails, send us [i]multiplayer-log.txt[/i] and [i]modloader-log.txt[/i] from Delver's folder.
-[*]No typed chat, only the quick messages.
+[*]If something fails, send us [i]multiplayer-log.txt[/i] and [i]modloader-log.txt[/i] from Delver's folder.
 [*]If the host's game crashes, an item a joiner picked up since the last level change can exist twice.
 [/list]
 
 [h2]What the setup changes[/h2]
-This mod is Java, so it needs a [b]code mod loader[/b]: two small files added to delver.jar, with the untouched jar kept beside it as delver.jar.original. No other file of the game is touched. What the setup did last is in [i]multiplayer-setup-log.txt[/i] in Delver's folder; if something goes wrong it says so, and the game starts anyway.
+This mod is Java, so it needs a [b]code mod loader[/b]. Harminoff's Mod Loader puts two files of its own in Delver's folder and changes none of the game's. (Our old launch line put it into delver.jar, and kept the untouched jar as delver.jar.original.)
 
 [h2]Uninstalling[/h2]
 [olist]
-[*]Take the line out of Delver's launch options, and unsubscribe.
-[*]To take the code mod loader out too: right-click Delver > [i]Properties > Installed Files > Verify integrity of game files[/i], which puts the game's own delver.jar back. (Keep it if you use Delver HD.)
+[*][b]If our old line is in Delver's launch options, take it out first:[/b] without this mod's files, Delver won't start with it.
+[*]Unsubscribe. The loader's page says how to take the loader out; keep it if you use other mods of ours.
+[*]If you used the old line: [i]Properties > Installed Files > Verify integrity of game files[/i] puts the game's own delver.jar back.
 [/olist]

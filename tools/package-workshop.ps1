@@ -6,7 +6,8 @@
 # What goes in, and nothing else:
 #   java\main.txt, java\delvermp\*.class   the mod's code, compiled by tools\build.ps1 (no source)
 #   backs\backs.txt, backs\back_*.png     the back sheets drawn for the game's own monster sheets, and their list
-#   setup\DelverMultiplayerSetup.jar       the setup launcher Steam's launch options run (tools\workshop\build-setup.ps1)
+#   setup\DelverMultiplayerSetup.jar       the setup launcher the launch options of players from before 0.6.2 run (tools\workshop\build-setup.ps1):
+#                                          always there, at this place, or their Delver does not start
 #   modPreview.png                         workshop\modPreview.png (the title picture, made from a test game's screens; MakePreview.java draws a stand-in if it is missing)
 #   README.txt                             workshop\README.txt, with the item's id filled in once there is one
 #   version.txt                            which build this is
@@ -17,7 +18,9 @@
 # carries it over from either place. The version is the first "## " heading of CHANGELOG.md.
 #
 # Lines of workshop\README.txt and workshop\description.txt that start with ";;" are notes for whoever edits them:
-# they are left out of what players see. {ITEM_ID} in them is the Workshop item's id.
+# they are left out of what players see. {ITEM_ID} in them is the Workshop item's id, and {LOADER_ID} the id of
+# Harminoff's Mod Loader, from workshop\loader-id.txt: while that is empty the folder is made, for trying, but
+# tools\upload-workshop.ps1 won't upload it.
 param(
     [string]$OutDir,
     [string]$GameDir = "C:\Program Files (x86)\Steam\steamapps\common\Delver"
@@ -58,11 +61,14 @@ foreach ($candidate in @((Join-Path $mod 'modInfo.json'), (Join-Path $OutDir 'mo
     if ($at.Success) { $kept = $text; $id = $at.Groups[1].Value; break }
 }
 
+$loaderId = & (Join-Path $PSScriptRoot 'workshop\loader-id.ps1')
+
 function Fill([string]$text) {
-    # Notes for editors out, the id in.
+    # Notes for editors out, the ids in.
     $lines = ($text -replace "`r`n", "`n") -split "`n" | Where-Object { $_ -notmatch '^\s*;;' }
     $filled = ($lines -join "`n").Trim() + "`n"
     if ($id) { $filled = $filled.Replace('{ITEM_ID}', $id) }
+    if ($loaderId) { $filled = $filled.Replace('{LOADER_ID}', $loaderId) }
     return $filled
 }
 
@@ -107,6 +113,7 @@ $warnings = New-Object System.Collections.Generic.List[string]
 foreach ($must in @('java\main.txt', 'java\delvermp\Main.class', 'backs\backs.txt', 'setup\DelverMultiplayerSetup.jar', 'modPreview.png', 'README.txt', 'version.txt')) {
     if (-not (Test-Path -LiteralPath (Join-Path $OutDir $must))) { $problems.Add("missing $must") }
 }
+if (-not $loaderId) { $warnings.Add("workshop\loader-id.txt is empty, so README.txt still says {LOADER_ID}: this folder is for trying only, and upload-workshop.ps1 refuses it") }
 if (-not (Select-String -LiteralPath (Join-Path $OutDir 'java\main.txt') -Pattern '^\s*delvermp\.Main\s*$' -Quiet)) { $problems.Add("java\main.txt does not name delvermp.Main") }
 
 # Nothing but what is listed at the top: no source, no test scripts, logs, saves or identity files.

@@ -37,19 +37,22 @@ import java.util.regex.Pattern;
  *                        in name order. The ones an earlier upload put there are taken off first, so the page
  *                        shows exactly these. (The game's Steam library is too old to offer this call, so it is
  *                        made straight to steam_api64.dll, which has it: see Pictures.)
+ *   --loader-id ID       the Workshop id of Harminoff's Mod Loader, for {LOADER_ID} in the texts
  *   --create             make a new item when the folder has no modInfo.json; without it that is an error
  *   --check              upload nothing: say what would be sent, and what Steam has for the item now
  *   --plan               upload nothing and ask Steam nothing: only say what would be sent
  *
  * In the description and the change notes, lines that start with ";;" are notes for whoever edits the file and
- * are not sent, and {ITEM_ID} is replaced with the item's id (for a new item, once Steam has made it). The same
- * is done to README.txt in the folder before it goes up.
+ * are not sent, {ITEM_ID} is replaced with the item's id (for a new item, once Steam has made it) and {LOADER_ID} with
+ * --loader-id, the id of Harminoff's Mod Loader. {ITEM_ID} is filled in README.txt in the folder too before it goes up;
+ * {LOADER_ID} is there already (tools/package-workshop.ps1). Nothing goes up that still has {LOADER_ID} in it.
  */
 public final class WorkshopUpload implements SteamUGCCallback, SteamUserCallback {
     private static final int DELVER = 249630;
     /** Steam takes no more than this in a description or in change notes. */
     private static final int LONGEST = 8000;
     private static final String ID = "{ITEM_ID}";
+    private static final String LOADER = "{LOADER_ID}";
 
     private SteamUGC ugc;
     private boolean answered;
@@ -79,7 +82,7 @@ public final class WorkshopUpload implements SteamUGCCallback, SteamUserCallback
     }
 
     private int run(String[] args) throws Throwable {
-        String folderName = null, title = null, notesFile = null, descriptionFile = null, visibilityName = null, screenshotsName = null;
+        String folderName = null, title = null, notesFile = null, descriptionFile = null, visibilityName = null, screenshotsName = null, loaderId = null;
         boolean create = false, check = false, plan = false;
         for (int i = 0; i < args.length; i++) {
             String arg = args[i];
@@ -92,6 +95,7 @@ public final class WorkshopUpload implements SteamUGCCallback, SteamUserCallback
             else if (arg.equals("--title")) title = args[++i];
             else if (arg.equals("--notes")) notesFile = args[++i];
             else if (arg.equals("--description")) descriptionFile = args[++i];
+            else if (arg.equals("--loader-id")) loaderId = args[++i];
             else if (arg.equals("--visibility")) visibilityName = args[++i];
             else if (arg.equals("--screenshots")) screenshotsName = args[++i];
             else throw new IllegalArgumentException("unknown: " + arg);
@@ -117,6 +121,17 @@ public final class WorkshopUpload implements SteamUGCCallback, SteamUserCallback
         if (!preview.isFile()) throw new IllegalArgumentException("no modPreview.png in " + folder);
         String notes = notesFile == null ? "" : text(notesFile, "change notes");
         String description = descriptionFile == null ? null : text(descriptionFile, "description");
+        if (loaderId != null) {
+            notes = notes.replace(LOADER, loaderId);
+            if (description != null) description = description.replace(LOADER, loaderId);
+        }
+        File players = new File(folder, "README.txt");
+        boolean noLoader = notes.contains(LOADER) || (description != null && description.contains(LOADER)) || (players.isFile() && read(players).contains(LOADER));
+        if (noLoader) {
+            String why = LOADER + " is still in the texts: the Workshop id of Harminoff's Mod Loader goes in workshop\\loader-id.txt, then make the folder again";
+            if (!check && !plan) throw new IllegalArgumentException(why);
+            System.out.println("NOT READY TO UPLOAD: " + why);
+        }
         SteamRemoteStorage.PublishedFileVisibility visibility = visibility(visibilityName);
 
         File info = new File(folder, "modInfo.json");

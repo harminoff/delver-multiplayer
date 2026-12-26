@@ -1,5 +1,5 @@
 ;; The players' README.txt, put into the Workshop item by tools\package-workshop.ps1. Lines starting with ";;"
-;; are left out; {ITEM_ID} becomes the item's id. Keep it in step with workshop\description.txt.
+;; are left out; {ITEM_ID} becomes the item's id and {LOADER_ID} that of Harminoff's Mod Loader. Keep it in step with workshop\description.txt.
 Delver Multiplayer
 ==================
 
@@ -15,33 +15,42 @@ The more of you there are, the tougher the monsters: half as much health again f
 the first (x1.5 for two, x2.5 for four, x4.5 for eight), and experience to match. They hit as hard as
 ever, and there are as many as ever. A host playing the run alone meets them as in single player.
 
-An early test release: Windows only, and EVERY player needs this mod, on the same version. 0.5 does not
+An early test release: EVERY player needs this mod, on the same version. 0.5 and 0.6 do not
 play with 0.4 or older: if a friend cannot join, check that Steam has updated the mod for both of you.
-0.5.0 to 0.5.3 play together, but most of 0.5.3's fixes need 0.5.3 in every game.
+0.5.0 to 0.6.2 play together, but most of 0.5.3's fixes need 0.5.3 in every game.
 
 SETTING IT UP (every player)
 
-1. Subscribe to the mod on the Steam Workshop.
-2. In Steam: right-click Delver > Properties > General > Launch Options, and paste this one line:
+Already set up, with this mod's launch line or Delver HD's? Do nothing: all still works.
 
-     "C:\Program Files (x86)\Steam\steamapps\common\Delver\jre-x64-windows\bin\javaw.exe" -jar "C:\Program Files (x86)\Steam\steamapps\workshop\content\249630\{ITEM_ID}\setup\DelverMultiplayerSetup.jar" launch %command%
+New here? Once, for all our mods:
 
-   That is for Steam's usual folder. If Delver is in another Steam library (say D:\SteamLibrary), put
-   that folder in place of C:\Program Files (x86)\Steam, in both places, and keep the quotes.
+1. Subscribe on the Steam Workshop to this mod and to Harminoff's Mod Loader, which Steam offers with it:
+   https://steamcommunity.com/sharedfiles/filedetails/?id={LOADER_ID}
+2. On Windows: in Steam, right-click Delver > Manage > Browse local files. Click steamapps in the address
+   bar, open workshop > content > 249630 > {LOADER_ID} and double-click Install.cmd.
+   On a Steam Deck (made to run there through Proton, but not tried yet): in Delver's Properties >
+   Compatibility, force the current stable Proton. Then, in Desktop Mode, paste this in Konsole:
 
-   You do not need Delver HD or any other mod: this line is all it takes. If you already use Delver HD's
-   launch line, you need nothing more: it puts in the same code mod loader, and the two mods run side by
-   side. (Steam takes one launch line. If you later unsubscribe from the mod whose line you use, put the
-   other mod's line in its place, or Delver will not start from Steam.)
+     bash ~/.local/share/Steam/steamapps/workshop/content/249630/{LOADER_ID}/install.sh
 
-   If you used Delver HD and then switched it off, its screen filter is still named in the game's options.
-   This mod then draws the game without a filter (without it the game paints everything black and
-   magenta); choose another in Options > Graphics if you like.
+3. Press Play in Steam. No launch options, no other program.
 
-Each time you start Delver from Steam, the setup checks in a moment that the game can run code mods (and
-puts that right after a Delver update), then starts the game. What it did last is in
-multiplayer-setup-log.txt in Delver's folder; if something goes wrong it says so in a small window, and
-the game starts anyway.
+You do not need Delver HD or any other mod.
+
+THE OLD LAUNCH LINE
+
+Before 0.6.2 this mod was set up with a line in Delver's launch options that runs
+setup\DelverMultiplayerSetup.jar in this folder. It goes on working, and that file stays here for it. Once
+you have run the loader's installer you may take the line out; until then leave it, as it is what lets the
+game run code mods. What it did last is in multiplayer-setup-log.txt in Delver's folder. With the loader in,
+it changes nothing and only starts the game.
+
+Never unsubscribe with the line still there: Delver would not start from Steam. Take it out first.
+
+If you used Delver HD and then switched it off, its screen filter is still named in the game's options.
+This mod then draws the game without a filter (without it the game paints everything black and
+magenta); choose another in Options > Graphics if you like.
 
 PLAYING
 
@@ -89,6 +98,11 @@ Keys, if you prefer them:
   F10        join the newest hosting friend (without Steam: the address on the first line of
              multiplayer-join.txt in Delver's folder)
   F11        leave, or end the session     F7         the next figure
+
+With a controller: the Multiplayer button is the last on the main menu's way down, after Options, and just
+above Quit on the pause menu. Everything in the window can be reached; the one chosen is lit, the select
+button presses it, and the button that opens your inventory goes back a page. Typing (an address, a name)
+needs a keyboard: on a Steam Deck choose the field, then press Steam + X for the one on the screen.
 
 If joining fails, send us multiplayer-log.txt and modloader-log.txt from Delver's folder.
 
@@ -142,7 +156,9 @@ friends.
 KNOWN LIMITS
 
 - Up to eight players, co-op only, and the whole party is always on one floor. Bombs and thrown potions
-  hurt the other players; swords, arrows and spells do not. Windows only (the setup line uses the Java that comes with Delver on Windows).
+  hurt the other players; swords, arrows and spells do not.
+- Made for Windows, and to run on a Steam Deck through Proton, which has not been tried yet. It does not run on
+  the Linux Delver.
 - Tested with up to eight games on one PC. More than four players have only stood together at the camp
   and on the first floor in tests.
 - What is new in 0.5.3 has been tested on one PC only. If something fails, send us multiplayer-log.txt
@@ -159,9 +175,11 @@ KNOWN LIMITS
 
 UNINSTALLING
 
-Take the line out of Delver's launch options and unsubscribe. To take the code mod loader out of
-delver.jar as well: right-click Delver > Properties > Installed Files > Verify integrity of game files
-(keep it if you use Delver HD). Or, in a command window:
+If this mod's old line is in Delver's launch options, take it out first. Then unsubscribe. The page of
+Harminoff's Mod Loader says how to take the loader out; keep it if you use other mods of ours.
+
+If you used the old line, the loader is in delver.jar as well: right-click Delver > Properties > Installed
+Files > Verify integrity of game files puts the game's own back. Or, in a command window:
 
   "<Delver's folder>\jre-x64-windows\bin\java.exe" -jar "<this folder>\setup\DelverMultiplayerSetup.jar" uninstall
 
