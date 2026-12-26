@@ -8,6 +8,12 @@ Read the README section you need before changing that part; do not re-research w
 
 ## Where it stands (2026-12-16)
 
+- **0.6.2 (2026-12-26), not uploaded yet**: players set up with **Harminoff's Mod Loader**, a Workshop item of its own
+  (repository `C:\Programming\Repos\Delver Mod Loader`; its `PLAN.md` is the plan all our mods follow), with no launch
+  line. The old line and `setup\DelverMultiplayerSetup.jar` go on working and must stay for good. The loader's item id is
+  only in `workshop\loader-id.txt` (`{LOADER_ID}` in the texts); nothing uploads while that is empty. The Multiplayer
+  window works with a controller (tried with made-up presses, `pad` steps; not with a real one). Steam Deck through Proton
+  is what it is made for but nobody has tried it. Still protocol 6. 0.6.1 (2026-12-18) moved the pause menu's button.
 - **Released: 0.6.0** (2026-12-17, uploaded when the owner asked: the dropped orb, and Custom Game's levels of floors; the commit headed "Release 0.6.0"). Before it 0.5.3 (2026-12-16, uploaded when the owner asked; 0.5.0, 0.5.1 and 0.5.2 went up on 2026-12-14), on the Steam Workshop as item **3855135530**, which is **public** (the
   owner asked for that on 2026-12-13). 0.3.5 was uploaded from commit `f0803a7`; 0.4.0 and 0.5.0 are the
   commits headed "Release 0.4.0" and "Release 0.5.0", and 0.5.1 is `accaceb` ("Release 0.5.1: ..."). The GitHub remote `origin` is private;
@@ -74,7 +80,7 @@ Read the README section you need before changing that part; do not re-research w
 - Current limits, in full: "What it does not do yet" in the README. The main ones: up to eight players
   (two in the released version); co-op only, no other way of playing yet; players hurt each other only with bombs and
   thrown potions (0.5.3);
-  the whole party is always in one level; Windows only; no classes; only monsters' health (and their
+  the whole party is always in one level; Windows, and Steam Deck through Proton untried; no classes; only monsters' health (and their
   experience) is tuned for the number of players, by a first guess (0.4.0; nothing in 0.3.5); the run lives on the host's PC and ends for all when the host leaves; an item can exist twice after a host crash; a partner can still crash
   your game (memory) or cheat with their own character and drops; public games have no block list or chat,
   and the list shows six runs with no paging.
@@ -137,9 +143,9 @@ Possible follow-ups to public games, not asked for yet: a block list, paging on 
 | `mod\DelverMultiplayer\src\delvermp\` | The mod: about 29,000 lines of Java in one package (64 files) |
 | `mod\DelverMultiplayer\java\main.txt` | Names `delvermp.Main`, which the code mod loader starts. Compiled classes land beside it (git-ignored) |
 | `mod\DelverMultiplayer\backs\` | Shipped back-view sheets for the game's monsters, and `backs.txt` |
-| `setup\` | `DelverMultiplayerSetup.jar`: what a subscriber's Steam launch line runs. Puts the code mod loader into `delver.jar`, then starts the game |
+| `setup\` | `DelverMultiplayerSetup.jar`: what the Steam launch line of a player from before 0.6.2 runs. Puts the older code mod loader into `delver.jar` unless Harminoff's Mod Loader is in, then starts the game. It must stay in the item, at the same place |
 | `tools\` | Build, test and release scripts (below) |
-| `workshop\` | The Workshop page: `description.txt` (BBCode, under 8000 bytes), `changenotes.txt`, `README.txt` (goes in the package), `modPreview.png`, `screenshots\` (six, in name order), and `UPLOAD.md` (the release procedure) |
+| `workshop\` | The Workshop page: `description.txt` (BBCode, under 8000 bytes), `changenotes.txt`, `README.txt` (goes in the package), `modPreview.png`, `screenshots\` (six, in name order), `loader-id.txt` (the loader's Workshop id), and `UPLOAD.md` (the release procedure) |
 | `test\`, `dist\` | Git-ignored: the test copy of the game with its logs and pictures; the built Workshop folder |
 
 Outside the repository, on the owner's PC:
@@ -155,7 +161,7 @@ Outside the repository, on the owner's PC:
 ## How the mod works, in one page
 
 Delver loads only data, art and shaders from mods. The **code mod loader** is two small classes added to
-`delver.jar`; it loads the `java` folder of every enabled mod and starts the classes in `java\main.txt`.
+`delver.jar`, or since 0.6.2 a jar beside it that `delver.l4j.ini` starts as a Java agent; it loads the `java` folder of every enabled mod and starts the classes in `java\main.txt`.
 It runs on the game's bundled Java 8, so the mod is compiled with `--release 8`.
 
 - **The host's game runs the world.** The joiner plays in a copy of the host's level, shows what the host
@@ -317,6 +323,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/upload-workshop.ps1 -C
   `GameInput`: a test presses those through LWJGL's own buffers (`TestKeys`, MenuTest's `esc` and `key NAME`).
   For a key the game takes through `keyDown`, `Use.keyAsAKey(key, down)` presses it after the mod's frame, and a
   feature that wants to see such a key first is a `Use.KeyCatcher`.
+- A new page, button, tick box or field in the Multiplayer window goes into `buttonOrder` (`Menu.Window.add`), or a
+  controller cannot reach it. `menu=` steps `pad down`, `pad a`, `pad b` try it.
 - A libGDX `Array`'s iterator cannot be nested: a `for (Entity e : entities)` that calls another one over the
   same kind of list throws ("#iterator() cannot be used nested"). Use index loops over a level's entities.
 - A new co-op run with `dungeon` can go below the camp before the joiner arrives when the PC is busy (several
@@ -348,7 +356,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/upload-workshop.ps1 -C
 - A second game on the PC cannot start Steam from the same temp folder; `run-test.sh` gives each game its
   own.
 - Steam shows a Workshop description of at most 8000 bytes, not counting `;;` lines; `description.txt` is at
-  7978. Anything added there means trimming something else.
+  about 7950. Anything added there means trimming something else.
 - The test copy's `options.txt` has no post-processing; a player's real game usually has it on. A fault that
   only shows with `enablePostProcessing` (the black and magenta screen, 0.5.2) was reproduced only after
   copying the graphics lines of the real `options.txt` into `test\game\save\options.txt`. When a player

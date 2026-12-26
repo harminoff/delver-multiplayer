@@ -6,12 +6,15 @@
 #                                                                no steam_appid.txt, so no game here talks to Steam
 #   test\steamlib\steamapps\workshop\content\249630\9999         the packaged Workshop folder (dist\Workshop\...)
 #
-#   .\tools\workshop\test-setup.ps1                 # every scenario (runs the real game three times, about a minute each)
+#   .\tools\workshop\test-setup.ps1                 # every scenario (runs the real game five times, about a minute each)
 #   .\tools\workshop\test-setup.ps1 -Only 2,3,4     # some of them
 #   .\tools\workshop\test-setup.ps1 -NoGame         # only those that need no real game
 #
+# Scenario 12 has the way Harminoff's Mod Loader gets in (delver.l4j.ini and an agent's jar) with a stand-in for its jar
+# (setup\test\StandInAgent.java), not the loader itself.
+#
 # Run tools\package-workshop.ps1 first. "The game" in most scenarios is FakeDelver (setup\test), which notes that it
-# was started and exits; scenarios 1, 9 and 11 start the real game from the stand-in library. Scenario 1 starts it
+# was started and exits; scenarios 1, 9, 11 and 12 start the real game from the stand-in library. Scenario 1 starts it
 # through StandInWorkshop (setup\test), which makes the game see the stand-in Workshop folder as a subscribed item
 # without Steam. Output: test\setup-test.txt as well as the console.
 param(
@@ -67,7 +70,7 @@ Say "Untouched jar (the game's delver.jar.original): sha256 $U..."
 Say "Setup: $(Sha $setup)...  ($setup)"
 
 function Reset-Game {
-    foreach ($name in @('delver.jar', 'delver.jar.original', 'multiplayer-setup-log.txt', 'modloader-log.txt', 'delver.jar.multiplayer-setup.tmp', 'delver.jar.original.multiplayer-setup.tmp')) {
+    foreach ($name in @('delver.jar', 'delver.jar.original', 'multiplayer-setup-log.txt', 'modloader-log.txt', 'delver.jar.multiplayer-setup.tmp', 'delver.jar.original.multiplayer-setup.tmp', 'delver.l4j.ini', 'stand-in-agent.jar')) {
         $p = Join-Path $game $name
         if (Test-Path -LiteralPath $p) { Set-ItemProperty -LiteralPath $p -Name IsReadOnly -Value $false; Remove-Item -LiteralPath $p -Force }
     }
@@ -348,6 +351,59 @@ if ((Want 11) -and -not $NoGame) {
     $ok = ((Get-Content -Raw $log) -match 'no %command%') -and ((Get-Content -Raw $log) -match 'both copies would start') -and ($loader -match 'Started delvermp.Main')
     Result 11 $ok "no %command%: delver.exe started the patched game (delvermp.Main from mods\), and the second copy was warned about"
     Remove-Item -Recurse -Force (Join-Path $game 'mods')
+}
+
+# ---- 12. Harminoff's Mod Loader is in (delver.l4j.ini names an agent's jar): delver.jar stays the game's own
+if (Want 12) {
+    $agent = Join-Path $test 'stand-in-agent'
+    if (Test-Path -LiteralPath $agent) { Remove-Item -Recurse -Force $agent }
+    New-Item -ItemType Directory -Force (Join-Path $agent 'classes') | Out-Null
+    & javac -Xlint:-options --release 8 -encoding UTF-8 -cp $untouched -d (Join-Path $agent 'classes') (Join-Path $repo 'setup\test\StandInAgent.java') (Join-Path $repo 'setup\loader\src\delvermods\loader\Loader.java')
+    if ($LASTEXITCODE -ne 0) { throw "javac (stand-in agent) failed" }
+    [IO.File]::WriteAllText((Join-Path $agent 'manifest.txt'), "Premain-Class: StandInAgent`n")
+    & jar --create --file (Join-Path $agent 'stand-in-agent.jar') --manifest (Join-Path $agent 'manifest.txt') -C (Join-Path $agent 'classes') .
+    if ($LASTEXITCODE -ne 0) { throw "jar (stand-in agent) failed" }
+    $ini = Join-Path $game 'delver.l4j.ini'
+    function Put-Agent { Copy-Item -LiteralPath (Join-Path $agent 'stand-in-agent.jar') -Destination $game; [IO.File]::WriteAllText($ini, "# kept`r`n-Dkept=1`r`n-javaagent:stand-in-agent.jar`r`n") }
+
+    Say "`n== 12. the new loader is in by delver.l4j.ini: launch leaves delver.jar alone"
+    Reset-Game; Put-Agent
+    $before = Snapshot
+    $code = Run-Setup $setup $game (@('launch') + (Fake 'agent'))
+    $kept = (Compare-Object ($before -split "`n") ((Snapshot) -split "`n" | Where-Object { $_ -notmatch '^multiplayer-setup-log.txt ' })) -eq $null
+    Show-Log $log
+    $ok = $kept -and ((Sha $jar) -eq $U) -and -not (Test-Path -LiteralPath $backup) -and (Test-Path $fakeLog) -and ((Get-Content -Raw $log) -notmatch 'PROBLEM') -and $code -eq 0
+    Result 12 $ok "new loader in: delver.jar and delver.l4j.ini untouched, no backup made, nothing complained of, the game started"
+
+    Say "`n== 12b. delver.l4j.ini names a jar that is not there"
+    Remove-Item -LiteralPath (Join-Path $game 'stand-in-agent.jar'), $fakeLog
+    $code = Run-Setup $setup $game (@('launch') + (Fake 'agent-gone'))
+    Show-Log $log
+    $ok = ((Get-Content -Raw $log) -match 'which is not there') -and ((Get-Content -Raw $log) -match 'Put the code mod loader into delver.jar') -and (Test-Path $fakeLog)
+    Result 12 $ok "the ini's jar missing: said so, the loader put into delver.jar, the command started"
+
+    if (-not $NoGame) {
+        foreach ($state in @('untouched', 'patched')) {
+            Say "`n== 12c. the old line starting the real delver.exe with the new loader's way in, delver.jar $state"
+            Reset-Game
+            if ($state -eq 'patched') { Run-Setup $setup $game (@('launch') + (Fake 'patch')) | Out-Null }
+            Put-Agent
+            $was = Sha $jar
+            New-Item -ItemType Directory -Force (Join-Path $game 'mods') | Out-Null
+            Copy-Item -Recurse $package (Join-Path $game 'mods\DelverMultiplayer')
+            $env:DELVERMP_TEST = 'small,quit=12'
+            $code = Run-Setup $setup $game @('launch', (Join-Path $game 'delver.exe'))
+            for ($i = 0; $i -lt 90 -and (Game-Processes).Count -gt 0; $i++) { Start-Sleep 1 }
+            Remove-Item Env:DELVERMP_TEST
+            if ((Game-Processes).Count -gt 0) { Say "  the game did not close by itself"; Stop-StandInGames }
+            Show-Log $log
+            Say "  modloader-log.txt:"; Show-Log (Join-Path $game 'modloader-log.txt')
+            $starts = @(Select-String -LiteralPath (Join-Path $game 'modloader-log.txt') -Pattern 'Started delvermp.Main' -ErrorAction SilentlyContinue).Count
+            Result 12 (((Sha $jar) -eq $was) -and $starts -eq 1) "delver.exe with the agent, delver.jar ${state}: unchanged by the setup, delvermp.Main started $starts time(s)"
+        }
+        Remove-Item -Recurse -Force (Join-Path $game 'mods')
+    }
+    Reset-Game
 }
 
 Remove-Item Env:DELVERMP_SETUP_NO_WINDOW, Env:FAKE_DELVER_LOG, Env:DELVERMP_PORT -ErrorAction SilentlyContinue

@@ -34,7 +34,9 @@ import java.io.File;
  * a second: TestKeys; "esc N" holds it N frames), "key NAME" (press the key bound to the game's action NAME, e.g.
  * MAP or INVENTORY, or else the key of that name, e.g. I, the same way), "look" (log what is up: the menus open,
  * bottom first, the Multiplayer window's page, whether the inventory is open, and the game's clock, which stands
- * still while the game is stopped), and anything else is the text of a button or tick box of the window to press,
+ * still while the game is stopped), "pad BUTTON" (a controller's up, down, left, right, a or b, through the game's
+ * own code for it, Use.menuPad; the log then says what the window has chosen; the option padtwice brings back the
+ * press that counted twice in a connected game), and anything else is the text of a button or tick box of the window to press,
  * e.g. "Host a co-op run", "Join address". In the host's waiting room each guest's row has a Remove button:
  * "Remove N" presses the N-th guest's (counted from 1 below the host), "Remove" the first's.
  *
@@ -46,6 +48,8 @@ final class MenuTest {
     private final String[] steps;
     private int next;
     private float clock, tried;
+    private boolean padPressed;
+    private int padSeen;
 
     private MenuTest(Menu menu, String plan) {
         this.menu = menu;
@@ -130,6 +134,18 @@ final class MenuTest {
             if (key == null) key = Input.Keys.valueOf(name.toUpperCase());
             if (key == null || key < 0) throw new IllegalArgumentException("no key " + name);
             return TestKeys.press(key, 6);
+        }
+        if (what.startsWith("pad ")) {
+            if (!padPressed) {
+                padPressed = true;
+                padSeen = 0;
+                Use.menuPad(what.substring(4).trim());
+                return false;
+            }
+            if (++padSeen < 4) return false;   // the menu answers in this frame's own turn; a press held back, in the next
+            padPressed = false;
+            Main.log("menu test: chosen: " + menu.chosen() + (menu.page() == null ? "" : " on \"" + menu.page() + "\""));
+            return true;
         }
         if (what.equals("look")) {
             if (TestKeys.busy()) return false;

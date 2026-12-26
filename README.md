@@ -5,7 +5,7 @@ same dungeon (see [More than two players](#more-than-two-players)). The host's g
 see, fight, pick up and use. The first co-op rules (stairs, downed and revive, shared loot and experience)
 are in. Most of it has been tested with games on one PC; one game has been played between two PCs, over Steam, with two
 players (0.5.0).
-The rules it is being built towards are in [RULES.md](RULES.md). The current release is **0.5.3**, for up to
+The rules it is being built towards are in [RULES.md](RULES.md). The current version is **0.6.2**, for up to
 eight players with a mod check (see [Mods](#mods)), on the Steam Workshop (see [Getting it](#getting-it-steam-workshop)); what changed in each version is in
 [CHANGELOG.md](CHANGELOG.md).
 
@@ -274,7 +274,7 @@ what was tried. Not over Steam.
 ## What it does not do yet
 
 - From 0.5.1's additions: there is no typed chat, only the nine quick messages, and no way to mute one player's.
-  A gamepad cannot open the quick message list. A knocked-down or out player gets no Escape, map or inventory
+  A gamepad cannot open the quick message list (the Multiplayer window works with one, 0.6.2). A knocked-down or out player gets no Escape, map or inventory
   (the game skips them for a dead player). The small map shows the other players by colour only, and with six
   or more some colours are close. None of 0.5.1's additions has been played between two PCs or with a real
   gamepad. A change of floor the backstop holds back leaves that level without torch flames until the next.
@@ -313,9 +313,9 @@ what was tried. Not over Steam.
   it holds a huge list), and can cheat: their own character, and the items they drop into the host's
   level, are theirs to make up.
 - As many players as the host chooses, up to eight, but only up to four have played past the camp in tests
-  of shared play (eight have stood together on the first floor, for the Workshop picture). Windows only (the setup line runs
-  the Java that comes with Delver on Windows), and every player needs the mod, on 0.4 (0.3 and 0.4 refuse
-  each other). Everyone plays the game's one
+  of shared play (eight have stood together on the first floor, for the Workshop picture). Made for Windows, and to run on a
+  Steam Deck through Proton, where nobody has tried it yet; the native Linux Delver has no `delver.exe` and is not
+  supported. Every player needs the mod, on 0.5 or later (0.4 and 0.5 refuse each other). Everyone plays the game's one
   character; its unused classes (rogue, archer, wizard) are not offered.
 - Only monsters' health (and so their experience) goes up with the number of players, by a first guess
   nobody has played with yet (x1.5 for two). Their damage, their numbers and the loot are as in single
@@ -343,22 +343,29 @@ what was tried. Not over Steam.
 
 ## Getting it (Steam Workshop)
 
-Subscribe to Delver Multiplayer on the Steam Workshop, then put this line in Steam > Delver > Properties >
-Launch Options (the item is 3855135530; another Steam library goes in place of `C:\Program Files (x86)\Steam`
-in both places):
+Subscribe to Delver Multiplayer on the Steam Workshop (item 3855135530) and to Harminoff's Mod Loader, which Steam
+offers with it, and run the loader's installer once: on Windows `Install.cmd` in the loader's Workshop folder
+(`steamapps\workshop\content\249630\<loader id>`), on a Steam Deck its `install.sh` with Proton forced for Delver (not
+tried yet). That does for all our mods; there is nothing to put in Delver's launch options. The page has the steps
+([workshop/description.txt](workshop/description.txt)); the loader's id is only in `workshop\loader-id.txt`.
+
+Delver 1.08 loads only data, art and shaders from mods. This mod is Java, so it needs a code mod loader. The new one is
+a jar beside the game that `delver.l4j.ini` has `delver.exe` start Java with, and changes nothing of the game's.
+Delver HD is not needed: nothing in this mod's code uses it, and the test games run with this mod alone.
+
+**The old launch line.** Up to 0.6.1 each player put a line in Delver's launch options:
 
     "C:\Program Files (x86)\Steam\steamapps\common\Delver\jre-x64-windows\bin\javaw.exe" -jar "C:\Program Files (x86)\Steam\steamapps\workshop\content\249630\3855135530\setup\DelverMultiplayerSetup.jar" launch %command%
 
-Delver 1.08 loads only data, art and shaders from mods. This mod is Java, so it needs the code mod loader
-from the Delver HD project (two classes added to `delver.jar`). The line runs the mod's setup on the game's
-own Java each time Delver starts. The setup puts the loader in if it is missing, and again after a Delver
-update, keeping the untouched jar as `delver.jar.original`; then it starts the game and writes what it did
-to `multiplayer-setup-log.txt`. Delver HD itself is not needed: nothing in this mod's code uses it, the test
-games run with this mod alone, and `test-setup.ps1` starts the real game from an untouched jar with no Delver HD
-anywhere (scenario 1). A player who already uses Delver HD's launch line needs nothing more, and the two run
-side by side (scenario 6). Steam takes one launch line: a player who unsubscribes from the mod whose line they
-use must put the other's in its place. Not yet done: this mod's own line on a real Steam install (the owner's
-PC starts Delver by Delver HD's line).
+It goes on working, so nobody who is set up need do anything, and it may be taken out once the loader's installer has
+been run. For those who keep it, `setup\DelverMultiplayerSetup.jar` stays in the item, at that place, for good: with the
+file gone Java fails and Delver does not start. It runs on the game's own Java each time Delver starts. The older
+loader (two classes added to `delver.jar`, from the Delver HD project) is put in if it is missing, and again after a
+Delver update, keeping the untouched jar as `delver.jar.original`; then the setup starts the game and writes what it did
+to `multiplayer-setup-log.txt`. When Harminoff's Mod Loader is in (`delver.l4j.ini` names an agent's jar that has the
+loader's class in it) it leaves `delver.jar` alone; when the ini names a jar that is not there, which can keep Delver
+from starting, it says so. With both loaders in, a mod still starts once. Steam takes one launch line, and Delver HD's
+does as well as this mod's (scenario 6): a player who unsubscribes from the mod whose line they use must take it out.
 `check` says what the setup would do and `uninstall` puts the original jar back. The setup's source is in
 `setup\`; the loader there is a copy of Delver HD's and must stay identical (see `setup\loader\FROM.txt`).
 
@@ -552,6 +559,7 @@ Each feature's own test options are listed at the top of its test class:
 | `MapMarksTest` (0.5.1) | `mapat=T:T...` (open the whole map as the map key does, for 5 s), `mapshots=DIR` (pictures of the small map before and the whole map after), `mapsay=S`, `mapgo=T:D` (stand about D tiles away, on a tile the player could walk to) | `"tough,dungeon,arena,clear,deep,size=1280:720,mapat=12:22,mapshots=../mapshots2,quit=85" "arena,tough,deep,mapgo=5:16,down=15,size=1280:720,mapat=13:23,mapshots=../mapshots2,quit=80"` |
 | `QuickTest` (0.5.1) | `say=T:N[+T:N]`, `sayburst=T:N:K`, `sayhold=T:N:S`, `sayflood=T:N`, `saybad=T`, `barkey=T:N`, `quick=on\|off`, `sayshots=DIR` | `--fresh-coop "face=0,size=960:540,sayshots=../quick,say=6:1+14:2,quit=62" "spot=2:0,face=180,size=960:540,sayshots=../quick,say=9:3+20:9,sayburst=26:4:6,quit=54"` |
 | `CoopTest` (stairs, 0.5.1) | `padstairs=T` (Use as a gamepad's button), `sneak=T` (the stairs set off as a trigger does), `stepaway=T`; the old faults by `noopeners`, `nogate`, `nopadhold`. At the camp `stairs=` aims at the button | `--fresh-coop "tough,warp=12,stairs=30,quit=80" "tough,warp=16,stairs=48,quit=74"` |
+| `MenuTest` (a controller, 0.6.2) | step `pad BUTTON` (`up`, `down`, `left`, `right`, `a`, `b`), through the game's own `GamepadManager`; the log says what the window has chosen after each. `padtwice` brings back the press that counted twice in a connected game | two games by `run-test.sh`: down to Multiplayer on the main menu, `a`, and on through the room, `Ready`, `Start the run`, the pause menu and Give gold with nothing but `pad` steps and an `address` |
 | `MenuTest` (Escape, 0.5.1) | steps `esc` (`esc N` holds it N frames), `key NAME`, `look`, `options`, `levelup`; the option `noescape` (the old fault); keys are pressed through LWJGL's own buffers (`TestKeys`) | `tools/test-escape.sh [--old] [port]` |
 | `NameTagTest` | `tagtour=T`, `tagshots=DIR`, `figurecycle=S` | `--fresh-coop "tough,dungeon,arena,size=960:540,tagtour=4,tagshots=../tagshots,quit=150" "arena,tough,spin,figurecycle=4,at=1000:40,quit=145"` |
 | `SaveTest` | `census`, `mark=N:T`, `checkmarks`, `wear=T`, `win=T`, `restart=T`, `guardcheck` | `--fresh-coop "tough,dungeon,arena,clear,loot,census,mark=2:20,quit=185" "arena,tough,loot,census,quit=175"`, then `"census,checkmarks,quit=50" "census,quit=42"` |
@@ -699,7 +707,11 @@ not (they live outside it); a monster or frame they did not cover keeps the pain
     cleared), so a refusal leaves torches without flames until the next level. A warp without a loading screen,
     the way out with the orb and the stairs up out of a warped-to level do not use that screen.
   - The gamepad library reads the pad in a task of its own at the start of the frame, before or after the mod's
-    frame, so a gamepad's Use needs the same holding back as the key's (`ControllerState.buttonEvents`).
+    frame, so a gamepad's Use needs the same holding back as the key's (`ControllerState.buttonEvents`). Not under a
+    menu (0.6.2): the pad's select reaches the menu at once, and a Use held back presses the same button again next frame.
+  - The game's windows keep what a controller has chosen as a place in `buttonOrder`, and take it from there on a press
+    without looking whether the list still has that many: a window whose pages change must set it itself (0.6.2). The main
+    menu has a list of its own (`BaseScreen.gamepadEntries`), private, made again with its buttons.
   - A libGDX `Array`'s iterator cannot be used nested: a loop over a level's entities that calls into another
     such loop throws. Use index loops.
   - The game's Escape check (`GameManager.tick`) looks at whether Escape is held, every tick: it opens the pause
@@ -937,9 +949,9 @@ not (they live outside it); a monster or frame they did not cover keeps the pain
   stand-in texture mod at 4 times the size, the back sheets were made from the bigger art. Zombies wandering
   out of sight turn often, and so change view often (about every 5 seconds), because they do turn that often. On the merged build the
   fight, stairs-and-revive and loot tests passed again (loot: 90 of 90 items matched) with no exceptions.
-- The Workshop setup was tested against a stand-in Steam library (16 cases: install, repair after an
-  update, uninstall, a locked or read-only jar, a jar Delver HD patched). A real start from Steam's launch
-  options has not been tried with this mod's line.
+- The Workshop setup was tested against a stand-in Steam library (install, repair after an update, uninstall, a locked
+  or read-only jar, a jar Delver HD patched; since 0.6.2 also the new loader's way in, with a stand-in for its jar:
+  scenario 12 of `test-setup.ps1`).
 - The game's in-world text (`Text`, drawn as `DrawableText`) is laid flat in the plane its rotation gives it,
   not turned to the camera: from behind its letters read mirrored. Turning it to the camera every frame
   (rotation z from the camera's x and z, which are the world's x and y) keeps it readable from every side.

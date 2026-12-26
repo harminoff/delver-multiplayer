@@ -12,6 +12,9 @@
 #   the ones an earlier upload put there. Needs Java 22 or later (one call goes straight to Steam's own DLL).
 #   .\tools\upload-workshop.ps1 -NoDescription       # leave the description on Steam as it is
 #
+# Nothing is uploaded while workshop\loader-id.txt is empty: the page and README.txt tell players to run the installer of
+# Harminoff's Mod Loader, and need its Workshop id ({LOADER_ID}).
+#
 # -Check and -Plan look at the upload folder as it is (run tools\package-workshop.ps1 first); an upload makes it
 # afresh, so what goes up is what the code is now. Commit first.
 #
@@ -46,6 +49,9 @@ if ($Create -and ($Check -or $Plan)) { Write-Host "(-Create with -$(if ($Check) 
 $editor = Join-Path $GameDir 'DelvEdit.jar'
 if (-not (Test-Path -LiteralPath $editor)) { throw "$editor not found (pass -GameDir)" }
 
+$loaderId = & (Join-Path $PSScriptRoot 'workshop\loader-id.ps1')
+if (-not $loaderId -and -not $Check -and -not $Plan) { throw "workshop\loader-id.txt is empty: put the Workshop id of Harminoff's Mod Loader in it first (the page tells players to run its installer)" }
+
 # A check looks at the folder as it is; an upload makes it afresh.
 if (-not $Check -and -not $Plan -and -not $NoPackage) {
     & (Join-Path $PSScriptRoot 'package-workshop.ps1') -OutDir $Folder -GameDir $GameDir
@@ -67,6 +73,7 @@ else { [IO.File]::WriteAllText($appId, '249630') }
 
 $arguments = @('--folder', $Folder, '--title', $Title, '--notes', $Notes)
 if (-not $NoDescription) { $arguments += @('--description', $Description) }
+if ($loaderId) { $arguments += @('--loader-id', $loaderId) }
 if ($Visibility) { $arguments += @('--visibility', $Visibility) }
 if ($Screenshots -and (Test-Path -LiteralPath $Screenshots)) { $arguments += @('--screenshots', $Screenshots) }
 if ($Create) { $arguments += '--create' }

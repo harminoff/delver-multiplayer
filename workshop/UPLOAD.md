@@ -5,6 +5,18 @@ in; the script asks for no name or password. Close Delver (and any test game) fi
 library in DelvEdit.jar, which can't reach Steam while the game has it open. It needs a JDK 9 or newer on the
 path. Commit before uploading, so what goes up is what's committed (the package says if it isn't).
 
+## Harminoff's Mod Loader
+
+The page and the players' README send players to the loader's installer, so both need its Workshop id. Put the number,
+and nothing else, in `workshop\loader-id.txt` once the loader's item exists, and commit it: the scripts put it in place
+of `{LOADER_ID}` in the description, the change notes and `README.txt`. While the file is empty the package can be made
+for trying (it warns), and `upload-workshop.ps1` refuses to upload.
+
+After the upload, list the loader as a required item of this one, with the loader repository's `tools\workshop\SetRequired`.
+
+`setup\DelverMultiplayerSetup.jar` stays in the item for good, at that place: the launch options of everyone set up before
+0.6.2 name it, and without it their Delver does not start. The package script fails when it is not there.
+
 ## First upload
 
 ```powershell
@@ -47,11 +59,11 @@ The item is public since 0.3.3 (`-Visibility public`); an upload without `-Visib
 1. Move `mods\DelverMultiplayer` out of the real game's mods folder if it is there (both copies would start; the
    setup warns about it).
 2. Subscribe to the item and let Steam download it.
-3. If Delver HD's launch line is in Delver's launch options, leave it: it already puts the loader in. Otherwise
-   paste the line from the item's page (it has the id in it). Start Delver from Steam.
+3. Subscribe to Harminoff's Mod Loader too and run its `Install.cmd`. (With this mod's or Delver HD's old launch line in
+   Delver's launch options that is not needed: the line puts the older loader in.) Start Delver from Steam.
    - It starts with no window in between.
-   - `multiplayer-setup-log.txt` in Delver's folder says what the setup did (with Delver HD's line it isn't
-     written, as our setup doesn't run).
+   - `multiplayer-setup-log.txt` in Delver's folder is written only with this mod's old launch line, and says what the
+     setup did.
    - `modloader-log.txt` says `Loaded code from ...\steamapps\workshop\content\249630\<id>\java` and
      `Started delvermp.Main`.
 4. With your friend: one presses F9, the other F10 (see "What the friend does").
@@ -61,7 +73,7 @@ The item is public since 0.3.3 (`-Visibility public`); an upload without `-Visib
 1. Add a `## <version> (<date>)` heading at the top of `CHANGELOG.md` and write the change notes for Steam in
    `workshop\changenotes.txt`. Commit.
 2. `.\tools\upload-workshop.ps1` (add `-NoDescription` to leave the page's text alone).
-3. Players do nothing: Steam updates the item, and the launch line stays the same.
+3. Players do nothing: Steam updates the item, and an old launch line goes on working.
 
 `-Visibility public` (or `friends`, `private`) on any upload changes who sees the item; without it, it stays.
 
@@ -69,7 +81,6 @@ The item is public since 0.3.3 (`-Visibility public`); an upload without `-Visib
 
 1. Owns Delver on Steam, and is your Steam friend (a friends-only item is shown only to them).
 2. Opens the item's page from the link you send and subscribes.
-3. Pastes the launch options line from the page (or nothing, if they use Delver HD's line), and starts Delver.
-4. To join (until the Steam networking is in): writes your address on the first line of
-   `multiplayer-join.txt` in Delver's folder, and presses F10 once you have pressed F9. Your PC must be
-   reachable on TCP port 47800.
+3. Subscribes to Harminoff's Mod Loader, runs its installer once (as the page says) and starts Delver. Someone set up
+   before 0.6.2 does nothing.
+4. To join: Multiplayer on the main menu, then Join a Steam friend, once you host.
