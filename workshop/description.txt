@@ -4,15 +4,15 @@
 ;; (workshop\loader-id.txt). Steam takes under 8000 bytes.
 [h1]Delver Multiplayer[/h1]
 
-Co-op for Delver, for two to eight players: you and your friends in the same dungeon, in the same run.
+Co-op for Delver, for two players or many: you and your friends in the same dungeon, in the same run.
 
-[b]An early test release.[/b] Tested with up to eight games on one PC, and played with friends. [b]Every player needs this mod[/b] (subscribe and set it up, below), on the same version: 0.7.0 doesn't play with older ones. Tell us what breaks.
+[b]An early test release.[/b] Tested on one PC, and played with friends. [b]Every player needs this mod[/b] (subscribe and set it up, below), on the same version: 0.7.0 doesn't play with older ones. Tell us what breaks.
 
 [h2]What you get[/h2]
 [list]
 [*][b]One shared dungeon.[/b] The host's game runs the world. All of you see, fight and use the same monsters, items, doors, buttons, traps and crates.
 [*][b]Monsters go for whoever is nearest[/b], and their attacks hit that player. Everyone sees every arrow, spell and bomb fly.
-[*][b]Tougher monsters for a bigger party:[/b] half as much health again for each player beyond the first (x1.5 for two, x2.5 for four, x4.5 for eight), and experience to match. They hit as hard as ever.
+[*][b]Tougher monsters for a bigger party:[/b] half as much health again for each player beyond the first (x1.5 for two, x4.5 for eight), and experience to match. They hit as hard as ever.
 [*][b]Shared loot, first come:[/b] what one of you picks up is gone for the others; drop things for each other. Gold is its finder's to keep or give.
 [*][b]Your own experience:[/b] a kill and its experience go to whoever hurt the monster last.
 [*][b]Stairs together:[/b] the floor changes only when everyone stands at the same stairs and presses Use. The way out of the dungeon too, whoever carries the orb. A carrier who is out or leaves drops it.
@@ -46,7 +46,7 @@ Co-op for Delver, for two to eight players: you and your friends in the same dun
 The main menu and the pause menu each have a [b]Multiplayer[/b] button. Everything is done from its window:
 [list]
 [*][b]Host a co-op run[/b] opens your waiting room for a new run. Once a run is saved it reads [b]Continue the co-op run[/b], and [b]Host a new run[/b] starts afresh: the saved one is moved aside, not deleted.
-[*][b]The waiting room:[/b] everyone in it, with their figures. [b]Fewer[/b] and [b]More[/b] set how many players the run takes: two to eight, four to begin with. Tick [b]Public[/b] to let anyone on Steam join (they see your Steam name). Invite online Steam friends from it; each guest ticks [b]Ready[/b], and [b]Start the run[/b] starts it in every game at once. The host can also remove a player or close the room.
+[*][b]The waiting room:[/b] everyone in it, with their figures. [b]Fewer[/b] and [b]More[/b] set how many players the run takes: four to begin with, no limit of ours. Tick [b]Public[/b] to let anyone on Steam join (they see your Steam name). Invite online Steam friends from it; each guest ticks [b]Ready[/b], and [b]Start the run[/b] starts it in every game at once. The host can also remove a player or close the room.
 [*][b]Join a Steam friend[/b] and [b]Find a public game[/b] list friends hosting now and runs anyone can join. Press Join beside one.
 [*][b]Join by address:[/b] type the host's address and press Join.
 [*][b]Leave[/b] (joiner) or [b]End the session[/b] (host; the run is saved, and it ends for everyone).
@@ -70,7 +70,7 @@ Code mods are not sandboxed: a mod with a [i]java[/i] folder runs with the same 
 
 [h2]Known limits[/h2]
 [list]
-[*]Up to eight players, co-op only. Windows, and Steam Deck through Proton (not tried yet); not the Linux Delver.
+[*]Co-op only. How many can play depends on the host's PC and connection. Windows, and Steam Deck through Proton (not tried yet); not the Linux Delver.
 [*]More than four players have only been tested at the camp and on the first floor. Monsters' toughness is a first guess; loot is not tuned for the party.
 [*]When the host leaves, the session ends for everyone.
 [*]If something fails, send us [i]multiplayer-log.txt[/i] and [i]modloader-log.txt[/i] from Delver's folder.

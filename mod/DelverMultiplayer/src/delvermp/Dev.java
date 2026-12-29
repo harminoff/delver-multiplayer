@@ -79,7 +79,7 @@ import com.interrupt.dungeoneer.tiles.Tile;
  *   name=NAME   this player's name (as the menu's Name field sets it, kept in the identity file), set at start;
  *               test games use invented names (Ava, Ben, Cy, Dee, ...), never a real one
  *   party=N     host: its room and run take N players at most, the host among them (Session.MIN_PLAYERS to
- *               MAX_PLAYERS, and in a test up to 255, for pretend players: tools/run-crowd.sh), in place of the
+ *               MAX_PLAYERS; for pretend players: tools/run-crowd.sh), in place of the
  *               player's setting, which is left as it is (Session.partySize)
  *   toughlog    host: log each monster as it is given its toughness for the number of players (name, health
  *               before and after, factor, players, experience), and, on each level it enters, every monster

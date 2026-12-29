@@ -461,6 +461,9 @@ final class Menu {
         private java.util.List<Steam.Friend> online = new java.util.ArrayList<Steam.Friend>();
         private final java.util.Set<Long> invited = new java.util.HashSet<Long>();
         private int invitePart;
+        /** The room's players and the Give gold page's: which part of them is shown, when they are more than PLAYERS_A_PART. */
+        private int playersPart;
+        private static final int PLAYERS_A_PART = 8;
         private float lookClock;
         /** The heading of the page shown ("Multiplayer", "Waiting room", "Your player", ...). */
         private String heading = "";
@@ -479,6 +482,7 @@ final class Menu {
 
         Window withGold() {
             goldPage = true;
+            playersPart = 0;
             goldAlone = stageTable == null;   // opened on this page (the quick key): Back closes the window
             goldAge = 0f;
             return this;
@@ -502,7 +506,7 @@ final class Menu {
 
         /**
          * The game's own layout, then shrunk if the page is taller than the screen. A small game window has
-         * little room (the game sizes its windows by the screen), and a waiting room of up to eight players with a
+         * little room (the game sizes its windows by the screen), and a waiting room of eight players (PLAYERS_A_PART) with a
          * Remove button each, or a long note, would otherwise run off the top and bottom.
          */
         @Override
@@ -960,7 +964,9 @@ final class Menu {
                 }));
                 content.add(row).colspan(3).fillX().padTop(4f).padBottom(4f);
                 content.row();
-                for (final Peer peer : main.peers()) {
+                java.util.List<Peer> all = main.peers();
+                int first = firstShown(all.size());
+                for (final Peer peer : all.subList(first, Math.min(all.size(), first + PLAYERS_A_PART))) {
                     String who = shortName(peer.name(), 20);
                     if (peer.here()) {
                         TextButton give = add(content, "Give to " + who, new Runnable() {
@@ -977,6 +983,7 @@ final class Menu {
                     }
                     content.row();
                 }
+                nextPlayers(content, all.size());
             }
             content.add(note(goldSaid(), new Color(0.93f, 0.79f, 0.19f, 1f))).colspan(3).width(210f).padTop(4f);
             content.row();
@@ -1119,7 +1126,7 @@ final class Menu {
                 TextButton fewer = add(content, "Fewer", new Runnable() {
                     @Override
                     public void run() {
-                        session.choosePartySize(size - 1);
+                        session.choosePartySize(Session.nextSize(size, false));
                         makeLayout();
                     }
                 });
@@ -1127,7 +1134,7 @@ final class Menu {
                 TextButton more = add(content, "More", new Runnable() {
                     @Override
                     public void run() {
-                        session.choosePartySize(size + 1);
+                        session.choosePartySize(Session.nextSize(size, true));
                         makeLayout();
                     }
                 });
@@ -1139,6 +1146,33 @@ final class Menu {
             content.row();
         }
 
+        /** The first of the players the page shows now, of this many; the part goes back to the first when it is past the last. */
+        private int firstShown(int players) {
+            if (playersPart * PLAYERS_A_PART >= players) playersPart = 0;
+            return playersPart * PLAYERS_A_PART;
+        }
+
+        /** Under the players, when they are more than one part: which are shown, and a button to the next. */
+        private void nextPlayers(Table content, int players) {
+            if (players <= PLAYERS_A_PART) return;
+            int first = firstShown(players);
+            Table line = new Table();
+            Label which = label((first + 1) + " to " + Math.min(players, first + PLAYERS_A_PART) + " of " + players);
+            which.setColor(0.7f, 0.7f, 0.7f, 1f);
+            line.add(which).align(8).expandX();
+            TextButton next = add(content, "Next", new Runnable() {
+                @Override
+                public void run() {
+                    playersPart++;
+                    makeLayout();
+                }
+            });
+            next.setName("Next players");
+            line.add(next).padLeft(4f);
+            content.add(line).colspan(3).fillX().padTop(2f);
+            content.row();
+        }
+
         /**
          * One player in the room: how they look, their name, a word on them, and on the host's page a Remove
          * button for a guest (named "Remove N", N counting the guests from 1 in the order shown).
@@ -1146,7 +1180,7 @@ final class Menu {
         private void playerRow(Table content, String figure, String name, String note, boolean lit, final int removeNumber) {
             Table line = new Table();
             TextureRegion picture = figure == null ? null : Figure.picture(figure);
-            // Small: eight players, each with a Remove, fit the window in a 1280 by 720 game shrunk to about 85%.
+            // Small: eight players (PLAYERS_A_PART), each with a Remove, fit the window in a 1280 by 720 game shrunk to about 85%.
             if (picture != null) line.add(new Image(new TextureRegionDrawable(picture))).size(16f).padRight(4f);
             else line.add().size(16f).padRight(4f);
             int longest = removeNumber > 0 ? 10 : 18;
@@ -1203,12 +1237,17 @@ final class Menu {
             content.add(run).colspan(3).width(210f).padBottom(2f);
             content.row();
             sizeRow(content, rows.size() + " of " + size + " players", host);
-            int number = 0;
+            int number = 0, first = firstShown(rows.size()), at = 0;
             for (Session.RoomRow row : rows) {
+                boolean here = at >= first && at < first + PLAYERS_A_PART;
+                at++;
+                if (host && !row.host) number++;
+                if (!here) continue;
                 String note = row.host ? "host" : row.ready ? "ready" : "not ready";
                 String name = row.name + (row.you && !host ? " (you)" : "");
-                playerRow(content, row.figure, name, note, row.host || row.ready, host && !row.host ? ++number : 0);
+                playerRow(content, row.figure, name, note, row.host || row.ready, host && !row.host ? number : 0);
             }
+            nextPlayers(content, rows.size());
             if (!full) playerRow(content, null, size - rows.size() == 1 ? "(a free place)" : "(" + (size - rows.size()) + " free places)", "", false, 0);
             String back = host ? session.returningGuests() : session.roomReturning() ? "you" : null;
             if (back != null) {

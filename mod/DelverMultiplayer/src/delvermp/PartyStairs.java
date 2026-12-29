@@ -945,14 +945,11 @@ final class PartyStairs extends Feature {
         return name == null || name.isEmpty() || name.startsWith("input.") ? "Use" : name;
     }
 
-    /** Players' names in a row: "Ben", "Ben and Cy", "Ben, Cy and Di". */
+    /** Players' names in a row: "Ben", "Ben and Cy", "Ben, Cy and Di" (Session.names). */
     static String nameList(List<Peer> who) {
-        StringBuilder out = new StringBuilder();
-        for (int i = 0; i < who.size(); i++) {
-            if (i > 0) out.append(i == who.size() - 1 ? " and " : ", ");
-            out.append(who.get(i).name());
-        }
-        return out.toString();
+        List<String> names = new java.util.ArrayList<String>();
+        for (Peer one : who) names.add(one.name());
+        return names.isEmpty() ? "" : Session.names(names);
     }
 
     /** Who, for a line on screen: "the other player" when there is only one other player, else their names. */

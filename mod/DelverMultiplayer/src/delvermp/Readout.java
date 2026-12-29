@@ -5,12 +5,17 @@ import com.badlogic.gdx.scenes.scene2d.Stage;
 import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import com.interrupt.dungeoneer.game.Game;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.List;
+
 /**
  * How the connection is doing, on the screen while playing with others: a small panel under the small map, for a player who ticked
  * "Show ping while playing" (Settings.READOUT, off unless ticked).
  *
  *   60 fps            this game's frames a second, and the slowest of the last second when it was slow enough to feel
- *   Ben  45 ms        the round trip to each player this game talks to: every guest on the host, the host on a guest. With
+ *   Ben  45 ms        the round trip to each player this game talks to: every guest on the host (the eight slowest of a big party), the host on a guest. With
  *                     "late" and how long, when their position was held up on the way (or by their game) in the last second
  *   up 14, down 1     what goes each way, in kilobytes a second
  *
@@ -28,6 +33,15 @@ final class Readout extends Feature {
     private float clock = EVERY;
     private long lookedAt, outAt, inAt;
     private Table shown;
+
+    /** The most players with a line of their own: of a bigger party, those with the longest round trips. */
+    private static final int LINES = 8;
+    private static final Comparator<Peer> SLOWEST_FIRST = new Comparator<Peer>() {
+        @Override
+        public int compare(Peer a, Peer b) {
+            return Long.compare(b.line.lastTrip, a.line.lastTrip);
+        }
+    };
 
     static boolean on() {
         return Settings.on(Settings.READOUT, false);
@@ -73,12 +87,21 @@ final class Readout extends Feature {
         main.meter.frameToShow = 0L;
         line(scale, Gdx.graphics.getFramesPerSecond() + " fps" + (slowest > SLOW_FRAME ? ", " + colour(slowest) + "slowest " + slowest + " ms" + END : ""));
         long now = System.nanoTime(), out = 0L, in = 0L;
+        List<Peer> told = new ArrayList<Peer>();
         for (Peer peer : main.peers()) {
             if (peer.link == null) continue;
             out += peer.link.wireOut;
             in += peer.link.wireIn;
-            line(scale, NameTag.printable(peer.name()).replace("[", "[[") + "  " + how(peer));
+            told.add(peer);
         }
+        int more = told.size() - LINES;
+        if (more > 0) Collections.sort(told, SLOWEST_FIRST);
+        for (int i = 0; i < told.size(); i++) {
+            Peer peer = told.get(i);
+            String how = how(peer);   // asked of each, shown or not: it begins the next look
+            if (i < LINES) line(scale, NameTag.printable(peer.name()).replace("[", "[[") + "  " + how);
+        }
+        if (more > 0) line(scale, PLAIN + "and " + more + " with a shorter ping" + END);
         double seconds = (now - lookedAt) / 1e9;
         if (lookedAt != 0L && out >= outAt && in >= inAt) {
             line(scale, PLAIN + "up " + kilobytes(out - outAt, seconds) + ", down " + kilobytes(in - inAt, seconds) + " KB/s" + END);

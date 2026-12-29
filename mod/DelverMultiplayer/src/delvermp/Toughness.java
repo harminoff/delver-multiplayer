@@ -81,10 +81,10 @@ final class Toughness {
     // What a monster carries
 
     /** Which numbers are a factor for two players and up, in hundredths. */
-    private static final boolean[] PERCENTS = new boolean[Math.round(factor(Session.mostPlayers()) * 100f) + 1];
+    private static final boolean[] PERCENTS = new boolean[Math.round(factor(Session.MAX_PLAYERS) * 100f) + 1];
 
     static {
-        for (int players = 2; players <= Session.mostPlayers(); players++) PERCENTS[Math.round(factor(players) * 100f)] = true;
+        for (int players = 2; players <= Session.MAX_PLAYERS; players++) PERCENTS[Math.round(factor(players) * 100f)] = true;
     }
 
     /** The factor a monster was given, in hundredths (150 for x1.5), or 0 if it has not been given one. */

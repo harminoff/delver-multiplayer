@@ -74,7 +74,7 @@ game does, not at the camp.
 | Experience and kills (built) | Each player has their own. A monster's experience and the kill go to the player who hurt it last, and to nobody else. A monster made tougher for the number of players (Difficulty) is worth its experience times the same number, rounded (0.4.0); a kill still counts as one. Burning, poison and traps count for whoever hurt it last; a monster neither player had hurt counts for the host. As built: the joiner's hits are known exactly; the host's are worked out by the host's game (a loss of health the joiner didn't cause is the host's, unless the joiner hurt the monster last and the host wasn't attacking at that moment). |
 | Difficulty (built in 0.4.0) | Monsters' health goes up with the number of players: times 1 + 0.5 for each player beyond the first (x1.5 for two, x2.5 for four, x4.5 for eight), counting everyone in the session, knocked-down and out players too, when the host's game first sees the monster with anyone else in the run (a host playing alone meets them as in single player). Their damage, their numbers and the loot are as in single player; bosses get the same as the rest. A monster keeps what it was given when players join or leave; one that appears later gets the count then. The 0.5 is a first guess, to be tuned after playing (as Gunfire Reborn and Roboquest do it: tougher monsters, the same damage). |
 | Pausing (built) | Nothing pauses the world: not the inventory, not the menu. As built: while two games are connected, no menu stops either game; alone, the game's menus stop it as before. |
-| Party size (built in 0.4.0) | The host chooses, from two to eight (four until it chooses): Fewer and More in the waiting room, and on the pause menu's Multiplayer page while hosting the run, never below the players already in. It is kept in the host's settings for the next session. Every game in the room shows the host's number. The ceiling of eight is one number in the code (`Session.MAX_PLAYERS`). |
+| Party size (built in 0.4.0) | The host chooses, two or more, with no limit of the mod's own (from 0.7.0; eight before; four until it chooses): Fewer and More in the waiting room, and on the pause menu's Multiplayer page while hosting the run, never below the players already in. It is kept in the host's settings for the next session. Every game in the room shows the host's number. Past eight the buttons go in larger steps. `Session.MAX_PLAYERS` (250) is what a Steam lobby has room for. |
 | Joining (built) | New players join at the camp, before the first descent. A player who was in the run can rejoin at any time and appears beside the party. As built: a new player can join until the party goes below the camp, and is refused, and told why, after that; several joiners (0.4.0), up to the host's party size, and a player beyond it is told the party is full (in the room and in the run alike). |
 | Mods (built in 0.5.0, not released) | Everyone in a run has the same mods that change the game (code, items, monsters, levels, the game's settings), each the same version; mods that only change pictures, textures, sounds or words are each player's own. Delver HD and this mod are not checked. As built: a joiner whose mods differ is refused, told which, and shown what to do (open a Workshop item's page and subscribe there, switch on, switch off, or ask the host: the game never subscribes for them); the host switches its own on the Mods page, not while anyone is in its waiting room; a guest who switches mods in the room is checked again at Start; the saved run remembers its mods and continuing it with others is allowed, with a note. |
 | Leaving (built) | A player who disconnects keeps their character in the run's save. If the host leaves, the session ends and the run is saved. As built: the character is as the host last received it (at most a second or so old); the joiner goes back to the main menu. |
@@ -82,7 +82,7 @@ game does, not at the camp.
 | The orb is never lost with a player (built, 0.6.0) | A carrier who runs out of time puts the orb down where they fell; one who leaves, or whose game closes, leaves it where they stood, and it is taken out of the character kept for them. A player who is only knocked down keeps it. In 0.5.3 it stayed in their pack. |
 | Levels of floors (built, 0.6.0) | In a Custom Game level of floors, monsters, name tags and distances work as if the floors were stacked; the level's door is the way out. A player who is out is back, beside the player who got there, when a standing player reaches a floor the party has not been on (deeper than any before the orb is taken, higher than any since), else when the party gets out. |
 
-## More than two players (built in 0.4.0, tested with up to eight games on one PC)
+## More than two players (built in 0.4.0, tested with up to ten games on one PC)
 
 Defaults chosen on 2026-12-13 while building; the owner can change any of them.
 
@@ -104,7 +104,7 @@ Defaults chosen on 2026-12-13 while building; the owner can change any of them.
   game had it goes back on the floor.
 - **Experience** goes to the player who hurt the monster last; a monster nobody had hurt counts for the host.
 - **Joining**: several players, at the camp before the first descent; a player already in the run can come
-  back at any time. Full at the party size the host chose (two to eight). **Leaving**: one player leaving changes nothing for the rest;
+  back at any time. Full at the party size the host chose. **Leaving**: one player leaving changes nothing for the rest;
   the host leaving ends the session for all.
 - **Difficulty**: monsters' health, and the experience they are worth, go up with the number of players (see
   the Difficulty row above); nothing else is tuned for it.
@@ -133,7 +133,7 @@ Defaults chosen on 2026-12-13 while building; the owner can change any of them.
   and talks only to its owner. Anything from anyone else is dropped unread.
 - Public is the host's choice, off until ticked, and remembered. A public run is listed for anyone with this
   mod, with the host's Steam name.
-- The lobby has room for eight, so someone who enters it and never plays keeps no one out; who plays is the
+- The lobby has room for 250, so someone who enters it and never plays keeps no one out; who plays is the
   mod's to say (two players). It is marked full, and can't be joined, while the party is full, and is closed
   when the host's session ends.
 - What the other game sends is loaded only as game things: every class named in a level, an entity or a
