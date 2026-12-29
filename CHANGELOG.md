@@ -3,13 +3,14 @@
 The first `## ` heading is the version `tools\package-workshop.ps1` puts in the Workshop item's `version.txt`.
 For each upload, add a heading here and write the change notes for Steam in `workshop\changenotes.txt`.
 
-## 0.6.3 (not uploaded yet)
+## 0.7.0 (2026-12-29)
 
-Plays with 0.5.0 to 0.6.2 (protocol 6).
+**Everyone needs 0.7.0**: it does not play with 0.6.2 or older (protocol 7). Saved runs, and how each player set the mod up,
+stay as they are.
 
 - The log says how well a shared run is running: every half a minute, lines beginning "measure:" with frames a second,
   each player's round trip, the longest wait for a player's position, and what was sent and what it was about. Players
-  are named there by number only. A player on 0.6.2 or before is logged as not answering.
+  are named there by number only.
 - Hosting uses up less memory: over Steam a message to every player is compressed once, not once for each, and the
   packets' buffers are used again. In a test with four games and up to 200 monsters the host's use fell by some 65 to
   85% after the players had come in.
@@ -23,13 +24,15 @@ Plays with 0.5.0 to 0.6.2 (protocol 6).
 - In Custom Game's levels of floors height counts too: what is more than a few floors above or below, or further off than 18
   tiles, is sent four times a second and not twenty. With eight players on eight floors of a Layered Maze (16 floors, some
   300 monsters and 3,400 things) the host sends about 185 KB a second and each guest gets about 27; before this, 500 and
-  up to 90. (With the monsters said short, below: some 86, and 12.)
+  up to 90. (With everything said short, below: some 40, and 5.)
 - Where the other players are and what they shoot goes by distance too: a player further off than 18 tiles is told to you
   some seven times a second, one further than you can see twice (the map shows them so), and arrows, spells and explosions
   only when you could see or hear them. One that flies into your sight appears then.
-- How the monsters stand is said in far fewer bytes: only what changed since that player was last told, five to seven bytes
-  for a monster where it was 35. With players spread over a big maze the host sends a quarter to 40% less in all. A
-  player on 0.6.2 or before is told in the old way.
+- How the monsters, doors, breakables, traps and items stand, and where the players are, is said in far fewer bytes: only
+  what changed since that player was last told. With eight
+  players on eight floors of that Layered Maze the host now sends 40 to 43 KB a second, and some 5 to each guest.
+- What older versions of the mod needed is gone from it: each game took care not to say, or to guess at, what another
+  version might not know. Games of different versions now simply do not play together, and say so.
 - Fixed: when the last guest had left and someone joined again on the same floor (the same friend after a lost connection,
   say), doors, breakables, buttons, traps and corpses were no longer shared with them until the next floor.
 - No long stop as a big level begins: the host's game worked out the ways through the level again for every player, and now
@@ -39,8 +42,8 @@ Plays with 0.5.0 to 0.6.2 (protocol 6).
 - A long run with a lot in flight no longer fills the memory: the game keeps a list of spare numbers for its sums that only
   ever grew, and while playing with others it is now emptied when it gets long.
 - By address, a message goes out in one piece: before, its length went one byte at a time.
-- Tested with two to eight games on one PC, some with a made-up delay on the way, and with 0.6.2 as host and as guest: not
-  between two PCs, not over Steam.
+- Tested with two to eight games on one PC, some with a made-up delay on the way: not between two PCs.
+  Over Steam only as far as one PC goes: the lobby is made, and another game finds it in its lists.
 
 ## 0.6.2 (2026-12-26)
 

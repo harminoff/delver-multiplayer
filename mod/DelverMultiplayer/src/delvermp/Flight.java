@@ -69,8 +69,7 @@ import java.util.Set;
  * whose bomb it was, and every other game shows them.
  *
  * Message types FLY_SPAWN to FLY_FLAMES (see Link). Each carries the host's count of levels shared as Mirror
- * has it, so nothing meant for one level shows in another. A game that does not know these types takes no
- * notice of them: a partner on 0.3.3 or before simply shows nothing in flight, as before.
+ * has it, so nothing meant for one level shows in another.
  *
  * More than two players (protocol 5). A joiner's messages go to the host, which passes them on to the other joiners, so
  * every game shows every other game's things in flight. The host tells each joiner, of its own things and of the others',

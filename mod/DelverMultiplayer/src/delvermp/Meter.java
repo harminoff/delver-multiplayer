@@ -201,7 +201,6 @@ final class Meter {
             line.trips += trip;
             line.longestTrip = Math.max(line.longestTrip, trip);
             line.lastTrip = trip;
-            if (body.remaining() < 6) return;
             int told = body.getShort() & 0xffff;
             line.toldFrames = line.toldFrames < 0 ? told : Math.min(line.toldFrames, told);
             line.toldSlowest = Math.max(line.toldSlowest, body.getShort() & 0xffff);
@@ -267,7 +266,7 @@ final class Meter {
                 if (line.answers > 0) {
                     said.append("round trip ").append(ms(line.trips / line.answers)).append(", longest ").append(ms(line.longestTrip));
                 } else {
-                    said.append(line.pings > 1 ? "no round trip measured (an older version does not answer)" : "no round trip measured yet");
+                    said.append("no round trip measured yet");
                 }
                 said.append("; longest wait for a position ").append(ms(line.longestWait));
                 said.append("; sent ").append(tenths(up)).append(" KB a second, got ").append(tenths(down));
@@ -306,6 +305,7 @@ final class Meter {
     private static String about(int type) {
         if (type == Link.LEVEL || type == Link.FLOORS) return "levels";
         if (type == Link.POSITION) return "this player's place";
+        if (type == Link.PLACES) return "where the players are";
         if (type == Link.FROM) return "other players' messages passed on";
         if (type >= 16 && type < 40) return "monsters";
         if (type >= 40 && type < 64) return "fights, stairs and falls";

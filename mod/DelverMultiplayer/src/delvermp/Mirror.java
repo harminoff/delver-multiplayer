@@ -21,8 +21,8 @@ import java.nio.ByteBuffer;
  * The joiner's game shows the host's monsters where the host's game has them.
  *
  * Each monster gets a number both games agree on (see Ids). The host then sends, twenty times a second,
- * where each monster is, which frame of its sprite it shows and its health (only those that changed, less often
- * for a joiner far from them; all of them now and then: Updates). A monster that appears in the host's level is sent whole, as the game would save it;
+ * where each monster is, which frame of its sprite it shows and its health (only what changed, less often
+ * for a joiner far from them; all of them now and then: Updates, Shorthand). A monster that appears in the host's level is sent whole, as the game would save it;
  * one that goes away there is taken away here, and one that dies there dies here too (Fight). The joiner's
  * copies never run themselves: they are moved and drawn from what the host says, and a monster of the
  * joiner's own making (the game spawns them now and then) is taken away.
@@ -49,13 +49,11 @@ final class Mirror extends Feature {
     };
 
     private static final float PRUNE_EVERY = 0.5f;
-    /** Bits of an entry's flags. */
-    private static final byte ALIVE = 1;
     /**
-     * One entry of a state message: number, x, y, z, frame, the game's rotation, the way it faces (Backs:
-     * a turn in 65536ths), flags, health. Shorthand says the same to a game that knows it.
+     * What a state message says of a monster (Shorthand), what changes most first: the place, the frame of its sprite, the way
+     * it faces (Backs, in 256ths of a turn), the game's rotation, and its health twice over, with one more while it is alive.
      */
-    private static final int ENTRY = 4 + Shorthand.RECORD;
+    private static final int X = 0, Y = 1, Z = 2, FRAME = 3, FACING = 4, TURNED = 5, HEALTH = 6, FIELDS = 7;
 
     final Ids ids = new Ids();
     /** The shared level these numbers belong to, and the host's count of levels shared for it. */
@@ -75,7 +73,7 @@ final class Mirror extends Feature {
     private final IntSet asked = new IntSet();
     private float pruneClock;
     private int allStates;
-    private final Shorthand shorthand = new Shorthand();
+    private final Shorthand.Heard heard = new Shorthand.Heard(FIELDS);
     private final Check check = new Check();
 
     private final MirrorTest test = MirrorTest.ON ? new MirrorTest(this) : null;
@@ -120,14 +118,14 @@ final class Mirror extends Feature {
     @Override
     void attach(Main main) {
         super.attach(main);
-        updates = new Updates(main, Link.MIRROR_SHORT);
+        updates = new Updates(main);
     }
 
     @Override
     void levelShared(Game game) {
         level = game.level;
         updates.clear();
-        shorthand.clear();
+        heard.clear();
         shown.clear();
         asked.clear();
         fight.clear();
@@ -229,7 +227,7 @@ final class Mirror extends Feature {
         // The joiner's copies are ordinary monsters again, and run themselves from here on.
         ids.clear();
         updates.clear();
-        shorthand.clear();
+        heard.clear();
         shown.clear();
         asked.clear();
         fight.clear();
@@ -265,7 +263,7 @@ final class Mirror extends Feature {
     // Host
 
     private void host(Game game) {
-        if (!updates.begin(Gdx.graphics.getDeltaTime(), false)) return;
+        if (!updates.begin(epoch, Gdx.graphics.getDeltaTime(), false)) return;
         present.clear();
         Array<Entity>[] lists = Ids.lists(level);
         for (int tag = 0; tag < lists.length; tag++) {
@@ -310,19 +308,21 @@ final class Mirror extends Feature {
                     + (gone instanceof Actor && !((Actor) gone).isAlive() ? " (died)" : ""));
         }
 
-        updates.send(Link.MIRROR_STATE, epoch);
+        updates.send(Link.MIRROR_STATE);
     }
 
-    /** Host: how the monster is now, an entry of a state message without its number. */
-    private byte[] record(Entity entity) {
-        return ByteBuffer.allocate(Shorthand.RECORD).putFloat(Updates.place(entity.x)).putFloat(Updates.place(entity.y)).putFloat(Updates.place(entity.z))
-                .putInt(entity.tex).putFloat(Shorthand.turned(entity.getRotation().z)).putShort(facing(entity)).put(alive(entity) ? ALIVE : 0).putInt(health(entity)).array();
-    }
-
-    /** Host: the way the monster faces as Backs has it, in 65536ths of a turn (to the nearest 256th of one). */
-    private short facing(Entity entity) {
-        float degrees = entity instanceof Monster ? main.backs.facing((Monster) entity) : -entity.getRotation().z;
-        return Shorthand.facing(Math.round(Backs.wrap(degrees) * 65536f / 360f));
+    /** Host: how the monster is now, as a state message says it. */
+    private int[] record(Entity entity) {
+        float facing = entity instanceof Monster ? main.backs.facing((Monster) entity) : -entity.getRotation().z;
+        int[] now = new int[FIELDS];
+        now[X] = Shorthand.place(entity.x);
+        now[Y] = Shorthand.place(entity.y);
+        now[Z] = Shorthand.place(entity.z);
+        now[FRAME] = entity.tex;
+        now[FACING] = Math.round(Backs.wrap(facing) * 256f / 360f) & 255;
+        now[TURNED] = Shorthand.turn(entity.getRotation().z);
+        now[HEALTH] = health(entity) * 2 + (alive(entity) ? 1 : 0);
+        return now;
     }
 
     /** Joiner: the way the host's game says this monster faces (degrees, see Backs), or NaN if it is not one of the host's. */
@@ -381,7 +381,7 @@ final class Mirror extends Feature {
 
     @Override
     boolean received(byte type, ByteBuffer body, Game game, Peer from) {
-        if ((type < Link.MIRROR_MANIFEST || type > Link.MIRROR_VOICES) && type != Link.MIRROR_SHORT) return false;
+        if (type < Link.MIRROR_MANIFEST || type > Link.MIRROR_VOICES) return false;
         try {
             if (main.hosting()) {
                 // From any joiner; an answer goes to that joiner alone.
@@ -403,11 +403,6 @@ final class Mirror extends Feature {
                 despawned(game, body);
             } else if (type == Link.MIRROR_STATE) {
                 state(game, body);
-            } else if (type == Link.MIRROR_SHORT) {
-                int missed = shorthand.missed;
-                ByteBuffer full = ready ? shorthand.read(body, epoch) : null;
-                if (shorthand.missed != missed) Main.log("mirror: a message on how the monsters stand was missed; each is taken again as the host says it whole");
-                if (full != null) state(game, full);
             } else if (type == Link.MIRROR_DIED) {
                 died(game, body);
             } else if (type == Link.MIRROR_AILMENTS) {
@@ -439,7 +434,14 @@ final class Mirror extends Feature {
 
     private void asked(ByteBuffer body, Peer from) {
         int theirs = body.getInt(), number = body.getInt();
-        if (theirs == epoch) resend(number, "asked for", from);
+        if (theirs != epoch) return;
+        if (number == 0) updates.afresh(from);
+        else resend(number, "asked for", from);
+    }
+
+    /** Joiner: asks for a monster whole, or, with 0, for how they all are, said afresh. */
+    private void ask(int number) {
+        main.send(Link.MIRROR_ASK, ByteBuffer.allocate(8).putInt(epoch).putInt(number).array());
     }
 
     private boolean current(Game game, int theirs) {
@@ -503,8 +505,8 @@ final class Mirror extends Feature {
     private void died(Game game, ByteBuffer body) {
         int theirs = body.getInt(), number = body.getInt(), exp = body.getInt();
         float x = body.getFloat(), y = body.getFloat(), z = body.getFloat();
-        byte by = body.hasRemaining() ? body.get() : Fight.NOBODY;
-        int slot = body.hasRemaining() ? body.get() & 0xff : -1;
+        byte by = body.get();
+        int slot = body.get() & 0xff;
         if (!current(game, theirs)) return;
         Entity entity = ids.forget(number);
         Shown s = shown.remove(number);
@@ -523,31 +525,30 @@ final class Mirror extends Feature {
     }
 
     private void state(Game game, ByteBuffer body) {
-        int theirs = body.getInt();
-        boolean all = (body.get() & Updates.ALL) != 0;
-        int count = body.getInt();
-        if (!current(game, theirs) || body.remaining() < count * ENTRY) return;
+        if (!ready || game.level != level) return;
+        boolean taken = heard.read(body, epoch);
+        if (heard.lost()) {
+            Main.log("mirror: a message on how the monsters are was missed; asked the host to say it all afresh");
+            ask(0);
+        }
+        if (!taken) return;
+        boolean all = heard.list;
+        int count = heard.count;
         IntSet listed = all ? new IntSet(count) : null;
         float worstNow = 0f;
         int worstNow1 = 0;
         StringBuilder moving = new StringBuilder();
         for (int i = 0; i < count; i++) {
-            int number = body.getInt();
-            float x = body.getFloat(), y = body.getFloat(), z = body.getFloat();
-            int tex = body.getInt();
-            float rotZ = body.getFloat();
-            float facing = body.getShort() * 360f / 65536f;
-            boolean alive = (body.get() & ALIVE) != 0;
-            int hp = body.getInt();
+            int number = heard.numbers[i];
+            int[] now = heard.records[i];
+            float x = Shorthand.place(now[X]), y = Shorthand.place(now[Y]), z = Shorthand.place(now[Z]);
             if (listed != null) listed.add(number);
             Entity entity = ids.get(number);
             Shown s = shown.get(number);
             if (entity == null || s == null) {
                 if (asked.add(number)) {
                     check.unknown++;
-                    ByteBuffer ask = ByteBuffer.allocate(8);
-                    ask.putInt(epoch).putInt(number);
-                    main.send(Link.MIRROR_ASK, ask.array());
+                    ask(number);
                     Main.log("mirror: the host has a monster " + number + " this game does not; asked for it");
                 }
                 continue;
@@ -578,11 +579,11 @@ final class Mirror extends Feature {
             s.x = x;
             s.y = y;
             s.z = z;
-            s.tex = tex;
-            s.rotZ = rotZ;
-            s.facing = facing;
-            s.alive = alive;
-            if (entity instanceof Monster) fight.hostHealth(number, (Monster) entity, hp);
+            s.tex = now[FRAME];
+            s.rotZ = Shorthand.turn(now[TURNED]);
+            s.facing = Backs.wrap(now[FACING] * 360f / 256f);
+            s.alive = (now[HEALTH] & 1) != 0;
+            if (entity instanceof Monster) fight.hostHealth(number, (Monster) entity, now[HEALTH] >> 1);
         }
         if (!all) return;
         check.states++;

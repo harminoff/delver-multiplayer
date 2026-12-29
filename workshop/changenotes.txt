@@ -1,11 +1,14 @@
-[b]0.6.2[/b]
+[b]0.7.0[/b]
 
-[b]Already set up? Do nothing: everything still works, with your launch line as it is.[/b] It plays with 0.5.0 to 0.6.1.
+[b]Everyone in a run needs 0.7.0:[/b] it does not play with older versions. Steam updates it by itself; if a friend can't join, both of you close Delver and let Steam finish updating. Saved runs and your setup stay as they are.
 
 [list]
-[*]New players set up with [url=https://steamcommunity.com/sharedfiles/filedetails/?id={LOADER_ID}]Harminoff's Mod Loader[/url]: once, for all our mods, with no launch options. If you run its installer too, you may take our old line out of Delver's launch options afterwards.
-[*]The Multiplayer window works with a controller: the main menu's Multiplayer button can be reached, tick boxes and text fields show when they are chosen, and B goes back a page. A press no longer counts twice while others are connected, and pressing just after a page changed no longer stops the game.
-[*]Made to run on Steam Deck through Proton, but not tried there yet: tell us how it goes. Typing an address needs the Deck's keyboard (Steam + X).
+[*]Far less is sent over the internet: each player is told what is near them, and only what changed. In tests with eight players spread over a big level, the host sent less than a tenth of what it did.
+[*]Smoother with a bigger party: no more long stop as a big level begins, and less memory used on the host's PC.
+[*]New: [b]Show ping while playing[/b], a tick box under Multiplayer > Your player. A small panel shows frames a second, the round trip to each player, and what goes up and down.
+[*]Fixed: when the last guest had left and someone joined again on the same floor, doors, crates, buttons, traps and corpses were not shared with them until the next floor.
+[*]Fixed: a long run with a lot flying about slowly filled the memory.
+[*]multiplayer-log.txt now says how well a run is going (lines beginning "measure:"). Send it to us if a run lags.
 [/list]
 
-Steam updates it by itself.
+Tested with up to eight games on one PC, not yet between two PCs: tell us how it goes.

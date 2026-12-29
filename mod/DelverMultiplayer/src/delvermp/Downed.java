@@ -297,8 +297,6 @@ final class Downed extends Feature {
         return other;
     }
 
-    // Stand-ins until every feature is converted: "the other player" is the first other player (main.firstPeer()).
-
     /** Seconds the Use key has been held over a knocked-down player (revivingWhom()); 0 when not reviving. */
     float reviving() {
         return reviving;
@@ -391,19 +389,21 @@ final class Downed extends Feature {
         if (type == Link.DOWNED) {
             Other other = of(from);
             byte was = other.state;
-            byte said = body.remaining() > 0 ? body.get() : UP;
+            byte said = body.get();
+            float theirLeft = body.getFloat(), theirAllowed = body.getFloat();
+            int theirTimes = body.get();
+            boolean theirPaused = body.get() != 0;
+            int theirReviver = body.get() & 0xff;
             if (other.comingBack && said == OUT) return true;   // said on the floor before (see levelShared)
             if (other.comingBack && said == UP) was = OUT;   // their game says they are back: say so here
             other.comingBack = false;
             other.state = said;
-            if (body.remaining() >= 10) {
-                other.left = body.getFloat();
-                other.allowed = body.getFloat();
-                other.times = body.get();
-                other.paused = body.get() != 0;
-            }
-            // From protocol 5: who is reviving them (a slot), so a second reviver can be told someone already is.
-            other.reviverSlot = body.remaining() > 0 ? body.get() & 0xff : NOBODY;
+            other.left = theirLeft;
+            other.allowed = theirAllowed;
+            other.times = theirTimes;
+            other.paused = theirPaused;
+            // Who is reviving them, so a second reviver can be told someone already is.
+            other.reviverSlot = theirReviver;
             if (other.state == KNOCKED && was != KNOCKED) {
                 other.lastWhole = -1;
                 Main.log(them(from) + " is knocked down (their knock-down " + other.times + " this run): " + round(other.allowed) + " s to revive them");
@@ -425,7 +425,7 @@ final class Downed extends Feature {
             return true;
         }
         if (type == Link.REVIVING) {
-            float progress = body.remaining() >= 4 ? body.getFloat() : 0f;
+            float progress = body.getFloat();
             if (state != KNOCKED) return true;
             if (reviver != null && reviver != from && revivedNow()) {
                 // Someone else started first: theirs is the revive that counts (and the reviver's game is told so by
@@ -1387,7 +1387,7 @@ final class Downed extends Feature {
         stateClock = 0f;
         ByteBuffer body = ByteBuffer.allocate(12);
         body.put(state).putFloat(Math.max(0f, left)).putFloat(allowed).put((byte) Math.min(127, timesDown)).put((byte) (paused ? 1 : 0));
-        // Who is reviving this player (from protocol 5; after the old fields, which a reader that stops there keeps).
+        // Who is reviving this player.
         body.put((byte) (paused && reviver != null ? reviver.slot() : NOBODY));
         main.send(Link.DOWNED, body.array());
     }

@@ -3,7 +3,6 @@ package delvermp;
 import com.interrupt.dungeoneer.game.Game;
 
 import java.nio.ByteBuffer;
-import java.util.List;
 
 /**
  * One piece of shared play (monsters that see every player, a rule about stairs, ...), kept in a class of its
@@ -13,7 +12,7 @@ import java.util.List;
  * To add one: extend this, pick message types from a range nobody else uses (see Link), and add it to the
  * list in Main. Test-only behaviour can ask Dev.has("option") rather than adding to Dev.
  *
- * THE CONTRACT (protocol 5, more than two players)
+ * THE CONTRACT
  *
  * The players. main.peers() is every other player in the session, ordered by slot (Peer; this game's own player
  * is never in it); main.peer(slot) finds one; main.mySlot() is this game's own slot (0 on the host). On a
@@ -57,14 +56,7 @@ import java.util.List;
  * game left). When the session itself ends, left() is not called for each player: stopped() is called once,
  * with main.peers() already empty. stopped() must put back anything changed in the game.
  *
- * DEFAULTS, for a feature not yet converted: it plays as with two players, with "the other player" meaning the
- * first other player (main.firstPeer(): the lowest slot; on a joiner always the host). The four-argument
- * received passes only that player's messages to the three-argument one, and drops the rest (returning false);
- * levelSentTo calls levelShared when the player sent the level is that first player; joined does nothing; left
- * calls stopped() when the player who left was the first player and others remain (so the feature starts over
- * with the new first player), and does nothing otherwise. With two players this is exactly the behaviour before
- * protocol 5. A converted feature overrides the four-argument received (and does not call super for it), and
- * levelSentTo, joined and left as it needs.
+ * Every method here does nothing unless a feature says otherwise.
  */
 abstract class Feature {
     protected Main main;
@@ -82,23 +74,11 @@ abstract class Feature {
     }
 
     /**
-     * A message arrived from this player (see the class comment). The default, for a feature not yet converted,
-     * passes on only the first other player's messages to the three-argument form and drops the rest.
+     * A message arrived from this player (see the class comment).
      *
      * @return true if the type is this feature's (whether or not it did anything with it)
      */
     boolean received(byte type, ByteBuffer body, Game game, Peer from) {
-        if (from != main.firstPeer()) return false;
-        return received(type, body, game);
-    }
-
-    /**
-     * Before protocol 5: a message from "the other player". Called only by the default four-argument form, with
-     * the first other player's messages. A converted feature overrides the four-argument form instead.
-     *
-     * @return true if the type is this feature's
-     */
-    boolean received(byte type, ByteBuffer body, Game game) {
         return false;
     }
 
@@ -106,25 +86,16 @@ abstract class Feature {
     void levelShared(Game game) {
     }
 
-    /**
-     * Host only: the level was just sent to this player alone (a late joiner, or their game asked again); the
-     * others keep theirs. The default runs levelShared when it is the first other player, as before protocol 5.
-     */
+    /** Host only: the level was just sent to this player alone (a late joiner, or their game asked again); the others keep theirs. */
     void levelSentTo(Game game, Peer peer) {
-        if (peer == main.firstPeer()) levelShared(game);
     }
 
     /** A player came into the session (see the class comment). */
     void joined(Peer peer) {
     }
 
-    /**
-     * A player went while the session goes on; they are no longer in main.peers(). The default starts the
-     * feature over (stopped()) when they were the first other player and someone else is still here.
-     */
+    /** A player went while the session goes on; they are no longer in main.peers(). */
     void left(Peer peer) {
-        List<Peer> rest = main.peers();
-        if (!rest.isEmpty() && peer.slot < rest.get(0).slot) stopped();
     }
 
     /** The whole session is over for this game (or multiplayer was switched off): put back anything changed in the game. */

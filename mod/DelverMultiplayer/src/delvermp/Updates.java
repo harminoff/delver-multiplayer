@@ -1,9 +1,5 @@
 package delvermp;
 
-import com.badlogic.gdx.utils.IntMap;
-
-import java.io.ByteArrayOutputStream;
-import java.nio.ByteBuffer;
 import java.util.Arrays;
 import java.util.IdentityHashMap;
 import java.util.Map;
@@ -25,15 +21,10 @@ import java.util.Map;
  *
  * A joiner who is out watches another player, who may be anywhere: what is near any player is near them.
  *
- * On the joiner's side this is nothing new: their games have always been told only of what changed, with the whole list now
- * and then, so this plays with every version of the same protocol. The messages are the feature's own: the level's number,
- * flags (ALL for the whole list), how many, then for each its number and its record. The monsters are told in Shorthand to
- * a joiner whose game knows it.
+ * The messages are Shorthand's: only what changed since that joiner was last told, in the whole list too.
  */
 final class Updates {
     static final float EVERY = 0.05f;
-    /** Bit 0 of a message's flags: every thing is listed, so any not listed is gone. */
-    static final byte ALL = 1;
     private static final float WHOLE_EVERY = 5f, WHOLE_AT_LEAST = 20f, WHOLE_THINGS = 500f;
     /** Each thing near has its turn to be told again, changed or not, in one of this many sendings. */
     private static final int TURNS = 20;
@@ -41,8 +32,6 @@ final class Updates {
     private static final int SELDOM = 5;
 
     private final Main main;
-    /** The type of the messages in Shorthand, or 0 for none. */
-    private final byte shorthand;
     private final Map<Peer, View> views = new IdentityHashMap<Peer, View>();
     private float clock;
     private int turn;
@@ -50,30 +39,18 @@ final class Updates {
     /** What one joiner has been told. */
     private static final class View {
         final Peer peer;
-        final IntMap<byte[]> told = new IntMap<byte[]>();
-        final ByteArrayOutputStream out = new ByteArrayOutputStream(1024);
+        final Shorthand.Said said = new Shorthand.Said();
         /** The first time, everything. */
         float sinceWhole = WHOLE_AT_LEAST;
         boolean whole, wants, again;
-        int count;
-        /** Told in Shorthand: how many messages since the last whole list, and the thing last put into this one. */
-        final boolean brief;
-        int since, last;
 
-        View(Peer peer, boolean brief) {
+        View(Peer peer) {
             this.peer = peer;
-            this.brief = brief;
         }
     }
 
     Updates(Main main) {
-        this(main, (byte) 0);
-    }
-
-    /** For the monsters: a joiner whose game knows Shorthand is told in that, in messages of this type. */
-    Updates(Main main, byte shorthand) {
         this.main = main;
-        this.shorthand = shorthand;
     }
 
     /** A new level, or none: nobody has been told anything. */
@@ -86,20 +63,20 @@ final class Updates {
         views.remove(peer);
     }
 
-    /** This player is told everything at the next chance: they have just been sent the level. */
+    /** This player is told everything afresh at the next chance: they have just been sent the level, or asked. */
     void afresh(Peer peer) {
         views.remove(peer);
     }
 
     /** A thing is gone (the feature says so itself). */
     void gone(int number) {
-        for (View view : views.values()) view.told.remove(number);
+        for (View view : views.values()) view.said.forget(number);
     }
 
     /**
      * Every frame: whether it is time to tell (soon: whatever the time). If so, tell() each thing anyone wants(), then send().
      */
-    boolean begin(float delta, boolean soon) {
+    boolean begin(int epoch, float delta, boolean soon) {
         clock += delta;
         for (View view : views.values()) view.sinceWhole += delta;
         if (clock < EVERY && !soon) return false;
@@ -109,13 +86,12 @@ final class Updates {
         }
         for (Peer peer : main.peers()) {
             View view = views.get(peer);
-            if (view == null) views.put(peer, view = new View(peer, shorthand != 0 && main.session.knowsShorthand(peer)));
-            view.whole = view.sinceWhole >= Math.min(WHOLE_AT_LEAST, WHOLE_EVERY * Math.max(1f, view.told.size / WHOLE_THINGS));
+            if (view == null) views.put(peer, view = new View(peer));
+            int known = view.said.known();
+            view.whole = view.sinceWhole >= Math.min(WHOLE_AT_LEAST, WHOLE_EVERY * Math.max(1f, known / WHOLE_THINGS));
             // Not everyone's whole list in the same frame, after the first.
-            if (view.whole) view.sinceWhole = view.told.size == 0 ? -0.3f * (peer.slot % 8) : 0f;
-            view.out.reset();
-            view.count = 0;
-            view.last = 0;
+            if (view.whole) view.sinceWhole = known == 0 ? -0.3f * (peer.slot % 8) : 0f;
+            view.said.begin(epoch, view.whole);
         }
         return true;
     }
@@ -134,50 +110,16 @@ final class Updates {
     }
 
     /** The thing just asked about, as it is now. The record is kept: a new one each time. */
-    void tell(int number, byte[] record) {
+    void tell(int number, int[] record) {
         for (View view : views.values()) {
-            if (!view.wants) continue;
-            byte[] before = view.told.get(number);
-            if (!view.again && Arrays.equals(record, before)) continue;
-            view.told.put(number, record);
-            view.count++;
-            if (view.brief) {
-                Shorthand.write(view.out, number - view.last, view.whole ? null : before, record);
-                view.last = number;
-                continue;
-            }
-            view.out.write(number >>> 24);
-            view.out.write(number >>> 16);
-            view.out.write(number >>> 8);
-            view.out.write(number);
-            view.out.write(record, 0, record.length);
+            if (view.wants && (view.again || !Arrays.equals(record, view.said.of(number)))) view.said.tell(number, record);
         }
     }
 
     /** Sends each joiner what they are to be told. */
-    void send(byte type, int epoch) {
+    void send(byte type) {
         for (View view : views.values()) {
-            if (view.count == 0 && !view.whole) continue;
-            if (view.brief) {
-                ByteArrayOutputStream brief = new ByteArrayOutputStream(6 + view.out.size());
-                Shorthand.begin(brief, epoch, view.whole, view.since);
-                byte[] things = view.out.toByteArray();
-                brief.write(things, 0, things.length);
-                view.since = view.whole ? 0 : view.since + 1;
-                main.sendTo(view.peer, shorthand, brief.toByteArray());
-                continue;
-            }
-            ByteBuffer body = ByteBuffer.allocate(9 + view.out.size());
-            body.putInt(epoch).put(view.whole ? ALL : 0).putInt(view.count).put(view.out.toByteArray());
-            main.sendTo(view.peer, type, body.array());
+            if (view.said.things() > 0 || view.whole) main.sendTo(view.peer, type, view.said.done());
         }
-    }
-
-    /**
-     * A place, to a five-hundredth of a tile: something that only trembles is not told again and again, and the numbers
-     * compress better.
-     */
-    static float place(float at) {
-        return Math.round(at * 512f) / 512f;
     }
 }

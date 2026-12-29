@@ -34,7 +34,7 @@ final class Peer {
     /** Host: the level is to be sent to them alone at the next chance. */
     boolean levelOwed;
 
-    // Where they are, as their game last said (Link.POSITION).
+    // Where they are, as their game last said (Link.POSITION, and PLACES from the host).
     boolean known;
     /** The host's number for the shared level they are in, or 0 when in none. */
     int level;
@@ -45,8 +45,15 @@ final class Peer {
     /** Winding up an attack, and their count of attacks (wraps at 256). */
     boolean winding;
     int attacks;
-    /** Host: how many times they have said where they are. */
+    /** Host: how many times they have said where they are; their last word, until it has gone to the others; whether it named another level. */
     int placesSaid;
+    int[] placeNews;
+    boolean levelNews;
+    /** Host: what they have been told of where everyone else is (Link.PLACES). */
+    Shorthand.Said placesTold = new Shorthand.Said();
+    /** Host: their READY and DOWNED as last passed on, and when (Main.news). */
+    final byte[][] passed = new byte[2][];
+    final long[] passedAt = new long[2];
     /** Seconds since their position last changed. */
     float still = 99f;
 

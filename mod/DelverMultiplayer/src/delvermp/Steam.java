@@ -30,7 +30,7 @@ import java.util.concurrent.ConcurrentLinkedQueue;
  * than the party (LOBBY_ROOM, twice Session.MAX_PLAYERS and at least eight), so that someone who enters it and
  * never plays cannot keep a friend out: who plays is the mod's to say (Session), not the lobby's. Its data says
  * it is this mod's ("mod" = "delvermp"), the protocol, the host's Steam name and SteamID, and whether the party
- * is full ("full", from 0.3.5; for an older host the member count says it). It is marked full and not joinable
+ * is full ("full"). It is marked full and not joinable
  * while the party (the waiting room's, or the run's) is at its size, joinable again as soon as someone leaves,
  * and left when the session ends (Main.leave), which the host's game leaving the run and the game closing both
  * come to.
@@ -40,7 +40,7 @@ import java.util.concurrent.ConcurrentLinkedQueue;
  * or it is left. Then a PacketLink goes to the owner and Session's HELLO goes over it. Accepting a friend's invite,
  * or "Join Game" on a friend in Steam while the game runs, joins that lobby the same way.
  *
- * Public lobbies (from 0.3.5): the host chooses, in its waiting room, whether its lobby is for friends only (as
+ * Public lobbies: the host chooses, in its waiting room, whether its lobby is for friends only (as
  * before) or public ("open" = "1" in its data, and its stage: "room" or "run"). The menu's public list shows open
  * lobbies, the host named by the lobby's data. Joining one whose host is not a friend is allowed only from that
  * list and only while the lobby says it is open; an invite comes from a friend anyway.
@@ -51,7 +51,7 @@ import java.util.concurrent.ConcurrentLinkedQueue;
  * and dropped (Packets). Several joiners each have their own session with the host; they never talk to each
  * other.
  *
- * The mod check (from 0.5.0): the lobby's "mods" is a signature of the host's mods that change the game
+ * The mod check: the lobby's "mods" is a signature of the host's mods that change the game
  * (Mods.signature, "none" for none) and "modlist" the list itself in Mods' text form (left empty when longer than
  * Mods.LOBBY_LONGEST), set when the lobby is made and again whenever the host's mods change (looked at every few
  * seconds, so a switch in the game's own Mods menu counts too). The friends and public lists compare the signature
@@ -634,9 +634,7 @@ final class Steam {
             found.since = parseLong(matchmaking.getLobbyData(lobby, SINCE_KEY));
             found.protocol = (int) parseLong(matchmaking.getLobbyData(lobby, PROTOCOL_KEY));
             found.members = matchmaking.getNumLobbyMembers(lobby);
-            String fullSaid = matchmaking.getLobbyData(lobby, FULL_KEY);
-            // An older host's lobby had room for two: there the member count says it.
-            found.full = fullSaid == null || fullSaid.isEmpty() ? found.members >= 2 : "1".equals(fullSaid);
+            found.full = "1".equals(matchmaking.getLobbyData(lobby, FULL_KEY));
             found.name = Identity.cleanName(nameOf(found.owner));
             found.hostSaid = Identity.cleanName(matchmaking.getLobbyData(lobby, HOST_KEY));
             found.open = "1".equals(matchmaking.getLobbyData(lobby, OPEN_KEY));
@@ -739,10 +737,9 @@ final class Steam {
         enter(chosen.lobby, chosen.owner);
     }
 
-    /** What a lobby says of its host's mods, against this game's signature (an older host's says nothing). */
+    /** What a lobby says of its host's mods, against this game's signature. */
     private static void modsOf(Hosting one, Found found, String mine) {
-        String said = found.mods == null ? "" : found.mods.trim();
-        one.modsMatch = said.isEmpty() || said.equals(mine);
+        one.modsMatch = found.mods != null && found.mods.trim().equals(mine);
         String list = found.modList == null ? "" : found.modList;
         one.modList = list.length() <= Mods.TEXT_LONGEST ? list : "";
     }

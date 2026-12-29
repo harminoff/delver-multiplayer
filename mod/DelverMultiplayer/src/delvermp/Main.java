@@ -294,6 +294,7 @@ public final class Main implements Runnable {
         else toughness.idle();
         // Only the co-op game is ever shared: the host's run, the joiner's scratch game. Never another.
         if (game == null || !connected() || !coop) {
+            if (hosting) sendPlaces(null);
             backs.frame(coop ? game : null, false);
             meter.idle();
             sight.none();
@@ -310,6 +311,7 @@ public final class Main implements Runnable {
             tell("You left the host's level");
         }
         sendPosition(game);
+        if (hosting) sendPlaces(game.player);
         boolean together = false;
         for (Peer peer : peersView) {
             boolean here = peer.here();
@@ -623,6 +625,7 @@ public final class Main implements Runnable {
         peer.levelOwed = true;
         peers.add(peer);
         peersChanged();
+        forgetPassed();
         log(peer + " is in the session; their connection is " + newcomer.carrierName());
         newcomer.send(Link.FIGURE, myFigure().getBytes(Characters.UTF8));
         log("figure: told " + peer + " this player is the " + myFigure());
@@ -680,6 +683,7 @@ public final class Main implements Runnable {
         mySlot = slot;
         mail.clear();
         clearPeers();
+        places.clear();
         Peer host = new Peer(this, 0, newcomer, null, Identity.cleanName(hostName), Figure.DEFAULT);
         peers.add(host);
         peersChanged();
@@ -771,7 +775,11 @@ public final class Main implements Runnable {
         }
         switch (type) {
             case Link.POSITION:
-                relayPosition(from, body, body.length >= 20 && position(from, body));
+                position(from, body);
+                return;
+            case Link.PLACES:
+                // Their game missed one: they are told where everyone is afresh.
+                from.placesTold = new Shorthand.Said();
                 return;
             case Link.PING:
                 meter.asked(from, body);
@@ -812,25 +820,75 @@ public final class Main implements Runnable {
         }
     }
 
+    /** What PLACES says of a player (Shorthand): where they are, their turn in 1024ths of one, what they are doing, and the level they are in. */
+    private static final int X = 0, Y = 1, ROT = 2, DOING = 3, Z = 4, LEVEL = 5, FIELDS = 6;
+    private static final float ROTS = (float) (1024.0 / (2.0 * Math.PI));
+    /** Joiner: what the host has said of where the players are. */
+    private final Shorthand.Heard places = new Shorthand.Heard(FIELDS);
+    /** Host: this player's own place is due to go to the joiners. */
+    private boolean myPlaceDue;
+
+    private static int[] place(int level, float x, float y, float z, float rot, boolean winding, int attacks) {
+        int[] now = new int[FIELDS];
+        now[X] = Shorthand.place(x);
+        now[Y] = Shorthand.place(y);
+        now[Z] = Shorthand.place(z);
+        now[ROT] = Math.round(rot * ROTS);
+        now[DOING] = attacks << 1 | (winding ? 1 : 0);
+        now[LEVEL] = level;
+        return now;
+    }
+
     /**
-     * Host: where a joiner is, for the others: all twenty a second to who is near them, one in three to who sees them in the
-     * distance, and two a second to who is further off (the map, and who is in the level). Every one while either of the two
-     * is coming into a level or has just changed it.
+     * Host, every frame: where the players are, to each joiner, in one message. The host's own place twenty times a second.
+     * Of the others whose word has come since the last frame (twenty a second from each): all of them to who is near them, one
+     * in three to who sees them in the distance, and two a second to who is further off (the map, and who is in the level).
+     * Every one while either of the two is coming into a level or has just changed it.
+     *
+     * @param me this player, or null when this game is in no level
      */
-    private void relayPosition(Peer from, byte[] body, boolean changed) {
-        if (peers.size() < 2 || !Link.passable(Link.POSITION, body.length)) return;
-        from.placesSaid++;
-        int floor = sight.floor(from.x, from.y);
-        byte[] message = null;
-        for (Peer peer : peersView) {
-            if (peer == from) continue;
-            if (!changed && peer.here()) {
-                int how = from.here() ? sight.how(peer, from.x, from.y, from.z, floor) : Sight.FAR;
-                int one = how == Sight.CLOSE ? 1 : how == Sight.DISTANT ? 3 : 10;
-                if ((from.placesSaid + peer.slot) % one != 0) continue;
+    private void sendPlaces(Player me) {
+        int[] mine = null;
+        if (myPlaceDue && me != null) {
+            boolean armed = me.GetHeldItem() instanceof Weapon && !me.isDead;
+            mine = place(Game.instance.level == shared ? sharedId : 0, me.x, me.y, me.z, me.rot, armed && me.attackCharge > 0f, myAttacks);
+        }
+        myPlaceDue = false;
+        for (Peer to : peersView) {
+            Shorthand.Said told = to.placesTold;
+            told.begin(0, false);
+            if (mine != null) told.tell(0, mine);
+            for (Peer from : peersView) {
+                if (from == to || from.placeNews == null) continue;
+                if (!from.levelNews && to.here()) {
+                    int how = from.here() ? sight.how(to, from.x, from.y, from.z, sight.floor(from.x, from.y)) : Sight.FAR;
+                    int one = how == Sight.CLOSE ? 1 : how == Sight.DISTANT ? 3 : 10;
+                    if ((from.placesSaid + to.slot) % one != 0) continue;
+                }
+                told.tell(from.slot, from.placeNews);
             }
-            if (message == null) message = wrapped(from.slot, Link.POSITION, body);
-            peer.link.send(Link.FROM, message);
+            if (told.things() > 0) to.link.send(Link.PLACES, told.done());
+        }
+        for (Peer from : peersView) {
+            from.placeNews = null;
+            from.levelNews = false;
+        }
+    }
+
+    /** Joiner: where the other players are, the host's own included. */
+    private void placesSaid(byte[] body) {
+        boolean taken = places.read(ByteBuffer.wrap(body), 0);
+        if (places.lost()) {
+            log("a message on where the players are was missed; asked the host to say it all afresh");
+            link.send(Link.PLACES, new byte[0]);
+        }
+        if (!taken) return;
+        for (int i = 0; i < places.count; i++) {
+            Peer peer = places.numbers[i] == mySlot ? null : peer(places.numbers[i]);
+            // Someone the host's roster has not named yet: where they are comes again.
+            if (peer == null || peer.muted) continue;
+            int[] now = places.records[i];
+            placed(peer, now[LEVEL], Shorthand.place(now[X]), Shorthand.place(now[Y]), Shorthand.place(now[Z]), now[ROT] / ROTS, (now[DOING] & 1) != 0, now[DOING] >> 1 & 0xff);
         }
     }
 
@@ -841,13 +899,35 @@ public final class Main implements Runnable {
 
     /** Host: passes a joiner's message on to every other joiner, if it is of a type passed on and not too large. */
     private void relay(Peer from, byte type, byte[] body) {
-        if (peers.size() < 2 || !Link.passable(type, body.length)) return;
+        if (peers.size() < 2 || !Link.passable(type, body.length) || !news(from, type, body)) return;
         byte[] message = null;
         for (Peer peer : peersView) {
             if (peer == from) continue;
             if (message == null) message = wrapped(from.slot, type, body);
             peer.link.send(Link.FROM, message);
         }
+    }
+
+    /** How long the same READY or DOWNED of a player is not passed on again, in ms. */
+    private static final long PASS_AGAIN = 5000L;
+
+    /**
+     * Host: whether this is worth passing on. Each game says its READY and DOWNED once a second whatever happens; with a big
+     * party most of what the host passed on was those, the same as before.
+     */
+    private static boolean news(Peer from, byte type, byte[] body) {
+        if (type != Link.READY && type != Link.DOWNED) return true;
+        int which = type == Link.READY ? 0 : 1;
+        long now = System.currentTimeMillis();
+        if (java.util.Arrays.equals(from.passed[which], body) && now - from.passedAt[which] < PASS_AGAIN) return false;
+        from.passed[which] = body;
+        from.passedAt[which] = now;
+        return true;
+    }
+
+    /** Host: someone came, or a level goes out: everyone's next READY and DOWNED is passed on, the same as before or not. */
+    private void forgetPassed() {
+        for (Peer peer : peers) peer.passed[0] = peer.passed[1] = null;
     }
 
     /** A FROM or TO body: a slot, a type, then the message's own body. */
@@ -867,8 +947,8 @@ public final class Main implements Runnable {
             return;
         }
         switch (type) {
-            case Link.POSITION:
-                if (body.length >= 20) position(host, body);
+            case Link.PLACES:
+                placesSaid(body);
                 return;
             case Link.PING:
                 meter.asked(host, body);
@@ -891,8 +971,7 @@ public final class Main implements Runnable {
                 // Only what a player's game says of its own player, or sends one player, ever comes from them.
                 if (from == null || from.muted || !Link.passable(inner, rest.length)) return;
                 try {
-                    if (inner == Link.POSITION) position(from, rest);
-                    else mail.add(new Mail(from, inner, rest));
+                    mail.add(new Mail(from, inner, rest));
                 } catch (Throwable unreadable) {
                     badMessage(from, inner, rest.length, unreadable);
                 }
@@ -905,25 +984,32 @@ public final class Main implements Runnable {
         }
     }
 
-    /** Where a player is and what they are doing, as their game says it (Link.POSITION). True when they have changed level. */
-    private boolean position(Peer peer, byte[] message) {
+    /** Host: where a joiner is and what they are doing, as their game says it (Link.POSITION). */
+    private void position(Peer peer, byte[] message) {
         ByteBuffer body = ByteBuffer.wrap(message);
-        int was = peer.level;
-        peer.level = body.getInt();
-        float x = body.getFloat(), y = body.getFloat(), z = body.getFloat();
+        int was = peer.level, level = body.getInt();
+        float x = body.getFloat(), y = body.getFloat(), z = body.getFloat(), rot = body.getFloat();
+        boolean winding = (body.get() & 1) != 0;
+        int attacks = body.get() & 0xff;
+        placed(peer, level, x, y, z, rot, winding, attacks);
+        peer.placeNews = place(level, x, y, z, rot, winding, attacks);
+        peer.placesSaid++;
+        peer.levelNews |= level != was;
+    }
+
+    /** A player is here now. */
+    private void placed(Peer peer, int level, float x, float y, float z, float rot, boolean winding, int attacks) {
         if (Math.abs(x - peer.x) + Math.abs(y - peer.y) > 0.004f) peer.still = 0f;
+        peer.level = level;
         peer.moved = true;
         peer.x = x;
         peer.y = y;
         peer.z = z;
-        peer.rot = body.getFloat();
-        if (body.remaining() >= 2) {
-            peer.winding = (body.get() & 1) != 0;
-            peer.attacks = body.get() & 0xff;
-        }
+        peer.rot = rot;
+        peer.winding = winding;
+        peer.attacks = attacks;
         peer.known = true;
         meter.position(peer);
-        return peer.level != was;
     }
 
     /** Host: a joiner's connection that has closed is that player gone. Joiner: the host's is the session over. */
@@ -1039,16 +1125,13 @@ public final class Main implements Runnable {
             if (!peer.levelOwed) continue;
             peer.levelOwed = false;
             if (floors == null) floors = floorsFor(game);
-            if (!floors.isEmpty() && !session.knowsFloors(peer)) {
-                sendAway(peer, FLOORS_UNKNOWN);
-                continue;
-            }
             if (packed == null) packed = pack(game.level);
             if (packed == null) {
                 tell("Could not send this level to " + peer.name());
                 continue;
             }
             removeStandIn(peer);
+            forgetPassed();
             if (!floors.isEmpty()) peer.link.send(Link.FLOORS, floors.getBytes(Characters.UTF8));
             peer.link.send(Link.LEVEL, levelMessage(game, packed));
             log("sent level " + sharedId + " (" + game.level.levelName + ", " + packed.length / 1024 + " KB" + (floors.isEmpty() ? "" : ", a level of floors") + ") to " + peer + " alone");
@@ -1064,11 +1147,7 @@ public final class Main implements Runnable {
             peer.levelOwed = false;
             removeStandIn(peer);
         }
-        if (!floors.isEmpty()) {
-            for (Peer peer : new ArrayList<Peer>(peersView)) {
-                if (!session.knowsFloors(peer)) sendAway(peer, FLOORS_UNKNOWN);
-            }
-        }
+        forgetPassed();
         byte[] level = pack(game.level);
         if (level == null) {
             sharedId = 0;
@@ -1087,8 +1166,6 @@ public final class Main implements Runnable {
         for (Feature feature : features) feature.levelShared(game);
     }
 
-    private static final String FLOORS_UNKNOWN = "The host is playing a Custom Game level of floors, which needs a newer version of the multiplayer mod";
-
     /**
      * Host: the layout of the level about to be sent, if Custom Game made it one of floors ("" for any other level). The
      * game's copying is made quick again first: a big level saved or sent leaves it slow.
@@ -1100,13 +1177,6 @@ public final class Main implements Runnable {
         return layout;
     }
 
-    /** Host: this player's game can't play the level being shared; they are told why and let go. */
-    private void sendAway(Peer peer, String why) {
-        log("sending " + peer + " away: " + why);
-        peer.link.send(Link.END, Session.text(why));
-        peer.link.finish(500);
-        dropPeer(peer, why);
-    }
 
     /**
      * In a level of floors (Custom Game), each frame: the other players' name tags (the only writing it draws on other
@@ -1282,6 +1352,10 @@ public final class Main implements Runnable {
         sendClock += Gdx.graphics.getDeltaTime();
         if (sendClock < SEND_EVERY) return;
         sendClock = 0f;
+        if (hosting) {
+            myPlaceDue = true;
+            return;
+        }
         ByteBuffer body = ByteBuffer.allocate(22);
         body.putInt(game.level == shared ? sharedId : 0);
         body.putFloat(player.x).putFloat(player.y).putFloat(player.z).putFloat(player.rot);
@@ -1442,10 +1516,7 @@ public final class Main implements Runnable {
         return hosting ? null : peer(0);
     }
 
-    /**
-     * The first other player (the lowest slot; on a joiner, the host), or null: "the other player" of the
-     * stand-in calls below and of a Feature not yet converted (see Feature).
-     */
+    /** The first other player (the lowest slot; on a joiner, the host), or null: "the other player" of logs and tests made for two. */
     Peer firstPeer() {
         return peersView.isEmpty() ? null : peersView.get(0);
     }
@@ -1497,8 +1568,7 @@ public final class Main implements Runnable {
         }
     }
 
-    // Stand-ins until every feature is converted: "the other player" is the first other player (firstPeer).
-
+    /** A line for this player: on the screen, and in the log. */
     void tell(String text) {
         log(text);
         menu.say(text);

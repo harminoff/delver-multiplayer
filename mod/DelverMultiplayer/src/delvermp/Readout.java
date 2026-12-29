@@ -101,7 +101,6 @@ final class Readout extends Feature {
         line.waitToShow = 0L;
         if (!peer.here()) return PLAIN + "not in this level" + END;
         if (quiet > 2000L) return POOR + "silent for " + quiet / 1000L + " s" + END;
-        // A game from before 0.6.3 does not answer.
         return (line.lastTrip == 0L ? PLAIN + "no ping" + END : colour(trip) + trip + " ms" + END) + (late > FELT ? ", " + colour(late) + "late " + late + " ms" + END : "");
     }
 

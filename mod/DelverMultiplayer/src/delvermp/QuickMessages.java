@@ -57,7 +57,7 @@ final class QuickMessages extends Feature implements Use.KeyCatcher {
     /**
      * What a player can say, by number: the number key that says it, and the byte that goes over the wire. Index 0
      * is not used. No `;`, `<`, `>` or `[`: the game's font draws none of the first three, and `[` starts a colour.
-     * A later version may add lines at the end; a number this game does not know is dropped.
+     * A number that is not here is dropped.
      */
     static final String[] WORDS = {null, "Thanks!", "Over here!", "Help!", "Wait!", "Let's go!", "Yes", "No", "Sorry", "Take this"};
     static final int COUNT = WORDS.length - 1;

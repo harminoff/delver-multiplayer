@@ -6,164 +6,183 @@ import java.io.ByteArrayOutputStream;
 import java.nio.ByteBuffer;
 
 /**
- * How the monsters stand, said short (Link.MIRROR_SHORT, from 0.6.3). MIRROR_STATE says all of a monster each time, 35
- * bytes, when most often it only took a step. Here the host says what changed since it last told that same joiner of that
- * monster, and the joiner's game, which keeps what it was last told, works out the rest: two to eight bytes for most.
- * Messages come whole and in order, so both sides always have the same last word to go on from.
+ * How the host tells a joiner of things that change all the time: the monsters (Mirror), the doors and fixtures (Fixtures),
+ * the items (Loot) and where the other players are (Main). Each thing has a number both games know it by, and a record: a
+ * row of whole numbers, which mean what the feature says they mean. The host keeps what it last told that joiner of each
+ * (Said) and sends the steps from there; the joiner's game keeps the same (Heard) and works the record out again, exactly.
+ * Messages come whole and in order, so both always have the same last word to go on from. Most things take two to eight
+ * bytes, and one told again though nothing changed takes two.
  *
- * The joiner's game makes the MIRROR_STATE message out of it that the host would have sent, to the last bit, and takes that
- * as ever (Mirror.state). Only a game whose HELLO said it knows this is sent it (Session.knowsShorthand).
+ * The message: the level's number; a byte (LIST: every thing there is, is in it; FRESH: the joiner's game forgets what it
+ * knew; and in the lowest six bits a count that goes round); then for each thing its number, as the step from the one before
+ * it in the message; which of its fields follow, a bit for each, and one bit more when they are steps from nothing (this
+ * joiner had not been told of it); and those fields. Numbers are written seven bits to a byte, small ones (either way from
+ * nothing) in one byte. A feature puts the fields that change most first: more than six of them need a second byte of bits.
  *
- * The message: the level's number, then a byte: 128 for the whole list, or else how many of these this joiner has been sent
- * since the last whole list (it goes round at 128). Then for each monster its number, as the step from the one before it in
- * the message; a byte that says which of the fields below follow; and those. A monster that is said whole (WHOLE) has its
- * fields told as steps from nothing: all of them in the whole list, and one this joiner has not been told of. One told again
- * though nothing changed (Updates does that about once a second) has no fields at all.
- *
- *   X, Y, Z   the step, in 512ths of a tile (Updates.place)
- *   FRAME     the step to the sprite's frame
- *   FACING    the way it faces, in 256ths of a turn (a byte)
- *   HEALTH    its health, with whether it is alive in the lowest bit
- *   TURNED    the step of the game's own rotation, in 1024ths of a turn
- *
- * Numbers and steps are written seven bits to a byte, small ones (either way from nothing) in one byte.
- *
- * Should a joiner's game ever miss one, the count shows it: it forgets what it knew, and takes no step of a monster until
- * that one is said whole again, in the next whole list at the latest.
+ * Should a joiner's game ever miss one, the count shows it. It then takes nothing more until it is told everything afresh,
+ * which it asks for (Heard.lost).
  */
 final class Shorthand {
-    private static final int X = 1, Y = 2, Z = 4, FRAME = 8, FACING = 16, HEALTH = 32, TURNED = 64, WHOLE = 128;
-    /** In place of the count: every monster is listed, whole. */
-    private static final int LIST = 128;
-    /** A record as Mirror makes it, without the number: x, y, z, frame, rotation, facing, flags, health. */
-    static final int RECORD = 12 + 4 + 4 + 2 + 1 + 4;
-    private static final int AT_FRAME = 12, AT_TURNED = 16, AT_FACING = 20, AT_FLAGS = 22, AT_HEALTH = 23;
-    /** A 1024th of a turn, in degrees (a float says it, and any number of it, exactly). */
-    private static final float TURN = 360f / 1024f;
-    private static final byte[] NOTHING = new byte[RECORD];
+    private static final int LIST = 128, FRESH = 64, COUNT = 63;
 
-    // Joiner: what this game was last told of each monster, and the count the next message should have.
-    private final IntMap<byte[]> known = new IntMap<byte[]>();
-    private int due;
-    /** How many messages were not the one due (for the log). */
-    int missed;
-    /** For tests: how many monsters were told of, and in how many bytes. */
-    long told, bytes;
-
-    // Host
-
-    /** What a message begins with. */
-    static void begin(ByteArrayOutputStream out, int epoch, boolean list, int count) {
-        number(out, epoch);
-        out.write(list ? LIST : count & 127);
+    private Shorthand() {
     }
 
-    /** One monster: before is the record this joiner was last sent, or null to say it whole. */
-    static void write(ByteArrayOutputStream out, int step, byte[] before, byte[] now) {
-        number(out, zigzag(step));
-        ByteBuffer is = ByteBuffer.wrap(now), was = ByteBuffer.wrap(before == null ? NOTHING : before);
-        int x = steps(is, 0) - steps(was, 0), y = steps(is, 4) - steps(was, 4), z = steps(is, 8) - steps(was, 8);
-        int frame = is.getInt(AT_FRAME) - was.getInt(AT_FRAME);
-        boolean facing = is.getShort(AT_FACING) != was.getShort(AT_FACING);
-        boolean health = is.getInt(AT_HEALTH) != was.getInt(AT_HEALTH) || is.get(AT_FLAGS) != was.get(AT_FLAGS);
-        int turned = turns(is) - turns(was);
-        out.write((x != 0 ? X : 0) | (y != 0 ? Y : 0) | (z != 0 ? Z : 0) | (frame != 0 ? FRAME : 0) | (facing ? FACING : 0) | (health ? HEALTH : 0)
-                | (turned != 0 ? TURNED : 0) | (before == null ? WHOLE : 0));
-        if (x != 0) number(out, zigzag(x));
-        if (y != 0) number(out, zigzag(y));
-        if (z != 0) number(out, zigzag(z));
-        if (frame != 0) number(out, zigzag(frame));
-        if (facing) out.write(is.getShort(AT_FACING) >> 8);
-        if (health) {
-            long hp = is.getInt(AT_HEALTH);
-            number(out, ((hp << 1 ^ hp >> 63) << 1) | is.get(AT_FLAGS) & 1);
+    // What records are made of
+
+    /** A place or a height, in 512ths of a tile: something that only trembles is not told again and again. */
+    static int place(float at) {
+        return Math.round(at * 512f);
+    }
+
+    static float place(int at) {
+        return at / 512f;
+    }
+
+    /** An angle in degrees, in 1024ths of a turn (a float says any number of those exactly). */
+    static int turn(float degrees) {
+        return Math.round(degrees * (1024f / 360f));
+    }
+
+    static float turn(int at) {
+        return at * (360f / 1024f);
+    }
+
+    /** Host: what one joiner has been told of one kind of thing, and the message being made for them. */
+    static final class Said {
+        private final IntMap<int[]> told = new IntMap<int[]>();
+        private final ByteArrayOutputStream out = new ByteArrayOutputStream(512);
+        private boolean fresh = true;
+        private int last, count, things;
+
+        /** A new message begins. */
+        void begin(int level, boolean list) {
+            out.reset();
+            last = things = 0;
+            number(out, level);
+            out.write((list ? LIST : 0) | (fresh ? FRESH : 0) | count);
         }
-        if (turned != 0) number(out, zigzag(turned));
-    }
 
-    /** The way a monster faces (65536ths of a turn), as near as FACING can say it. */
-    static short facing(int turn) {
-        return (short) (turn + 128 & 0xff00);
-    }
-
-    /** The game's rotation (degrees), as near as TURNED can say it. */
-    static float turned(float degrees) {
-        return Math.round(degrees / TURN) * TURN;
-    }
-
-    private static int turns(ByteBuffer record) {
-        return Math.round(record.getFloat(AT_TURNED) / TURN);
-    }
-
-    private static int steps(ByteBuffer record, int at) {
-        return Math.round(record.getFloat(at) * 512f);
-    }
-
-    // Joiner
-
-    void clear() {
-        known.clear();
-        due = 0;
-    }
-
-    /**
-     * The same as a MIRROR_STATE message, or null when it is not of this level. Throws on one that does not read, as every
-     * message is read; what it said is then missed.
-     */
-    ByteBuffer read(ByteBuffer body, int epoch) {
-        int from = body.position();
-        if (number(body) != epoch) return null;
-        int count = body.get() & 0xff;
-        boolean list = count == LIST;
-        if (count > LIST) throw new IllegalArgumentException("a count of " + count);
-        if (list) {
-            known.clear();
-        } else if (count != due) {
-            missed++;
-            known.clear();
+        /** How the thing is now. The record is kept: a new one each time it changes. */
+        void tell(int number, int[] now) {
+            int[] was = told.get(number);
+            told.put(number, now);
+            things++;
+            number(out, zigzag(number - last));
+            last = number;
+            int has = was == null ? 1 << now.length : 0;
+            for (int i = 0; i < now.length; i++) if (now[i] != (was == null ? 0 : was[i])) has |= 1 << i;
+            number(out, has);
+            for (int i = 0; i < now.length; i++) if ((has & 1 << i) != 0) number(out, zigzag(now[i] - (was == null ? 0 : was[i])));
         }
-        // Not known to be right again until this one has been read to its end.
-        due = -1;
-        // No monster takes fewer than two bytes.
-        ByteBuffer full = ByteBuffer.allocate(9 + body.remaining() / 2 * (4 + RECORD));
-        full.putInt(epoch).put(list ? Updates.ALL : 0).putInt(0);
-        int number = 0, listed = 0;
-        while (body.hasRemaining()) {
-            number += unzigzag((int) number(body));
-            int has = body.get() & 0xff;
-            byte[] was = (has & WHOLE) != 0 ? NOTHING : known.get(number);
-            int x = (has & X) != 0 ? unzigzag((int) number(body)) : 0;
-            int y = (has & Y) != 0 ? unzigzag((int) number(body)) : 0;
-            int z = (has & Z) != 0 ? unzigzag((int) number(body)) : 0;
-            int frame = (has & FRAME) != 0 ? unzigzag((int) number(body)) : 0;
-            int facing = (has & FACING) != 0 ? body.get() << 8 : 0;
-            long health = (has & HEALTH) != 0 ? number(body) : 0;
-            int turned = (has & TURNED) != 0 ? unzigzag((int) number(body)) : 0;
-            // Steps from something this game missed.
-            if (was == null) continue;
-            byte[] now = was.clone();
-            ByteBuffer record = ByteBuffer.wrap(now);
-            if (x != 0) record.putFloat(0, (steps(record, 0) + x) / 512f);
-            if (y != 0) record.putFloat(4, (steps(record, 4) + y) / 512f);
-            if (z != 0) record.putFloat(8, (steps(record, 8) + z) / 512f);
-            if (frame != 0) record.putInt(AT_FRAME, record.getInt(AT_FRAME) + frame);
-            if ((has & FACING) != 0) record.putShort(AT_FACING, (short) facing);
-            if ((has & HEALTH) != 0) {
-                record.put(AT_FLAGS, (byte) (health & 1));
-                long hp = health >>> 1;
-                record.putInt(AT_HEALTH, (int) (hp >>> 1 ^ -(hp & 1)));
+
+        /** The message, which is then to be sent. */
+        byte[] done() {
+            fresh = false;
+            count = count + 1 & COUNT;
+            return out.toByteArray();
+        }
+
+        /** What they were last told of this thing, or null. */
+        int[] of(int number) {
+            return told.get(number);
+        }
+
+        /** How many things they have been told of, and how many are in this message. */
+        int known() {
+            return told.size;
+        }
+
+        int things() {
+            return things;
+        }
+
+        /** The thing is gone, or its number means another one now. */
+        void forget(int number) {
+            told.remove(number);
+        }
+    }
+
+    /** Joiner: what this game has been told of one kind of thing. */
+    static final class Heard {
+        private final IntMap<int[]> known = new IntMap<int[]>();
+        private final int fields;
+        private int due;
+        private boolean lost, asked;
+        /** The message just read: whether every thing there is was in it, how many were, and each one's number and record. */
+        boolean list;
+        int count;
+        int[] numbers = new int[64];
+        int[][] records = new int[64][];
+        /** How many messages were missed, and for tests how many things were told of, and in how many bytes. */
+        int missed;
+        long things, bytes;
+
+        /** @param fields how many numbers a record has */
+        Heard(int fields) {
+            this.fields = fields;
+        }
+
+        /** A new level, or none. */
+        void clear() {
+            known.clear();
+            due = 0;
+            lost = asked = false;
+            count = 0;
+        }
+
+        /**
+         * Reads a message; false when there is nothing to take from it (another level's, or one after a missed one). Throws on
+         * one that does not read, as every message does. The records are this class's own: not to be changed.
+         */
+        boolean read(ByteBuffer body, int level) {
+            int from = body.position();
+            count = 0;
+            if ((int) number(body) != level) return false;
+            int flags = body.get();
+            list = (flags & LIST) != 0;
+            if ((flags & FRESH) != 0) {
+                known.clear();
+                lost = asked = false;
+            } else if (lost || (flags & COUNT) != due) {
+                if (!lost) missed++;
+                lost = true;
+                return false;
             }
-            if (turned != 0) record.putFloat(AT_TURNED, (turns(record) + turned) * TURN);
-            known.put(number, now);
-            full.putInt(number).put(now);
-            listed++;
+            // Until this one has been read to its end.
+            lost = true;
+            int number = 0;
+            while (body.hasRemaining()) {
+                number += unzigzag((int) number(body));
+                int has = (int) number(body);
+                boolean whole = (has & 1 << fields) != 0;
+                int[] was = known.get(number);
+                if (has >>> fields > 1 || !whole && was == null) throw new IllegalArgumentException("steps from something that was never said");
+                int[] now = was;
+                if (whole || has != 0) {
+                    now = whole ? new int[fields] : was.clone();
+                    for (int i = 0; i < fields; i++) if ((has & 1 << i) != 0) now[i] += unzigzag((int) number(body));
+                    known.put(number, now);
+                }
+                if (count == numbers.length) {
+                    numbers = java.util.Arrays.copyOf(numbers, count * 2);
+                    records = java.util.Arrays.copyOf(records, count * 2);
+                }
+                numbers[count] = number;
+                records[count++] = now;
+            }
+            lost = false;
+            due = (flags & COUNT) + 1 & COUNT;
+            things += count;
+            bytes += body.position() - from;
+            return true;
         }
-        full.putInt(5, listed);
-        full.flip();
-        due = list ? 0 : (count + 1) % LIST;
-        told += listed;
-        bytes += body.position() - from;
-        return full;
+
+        /** Whether a message was missed and the host is to be asked to say everything afresh. True once for each time. */
+        boolean lost() {
+            if (!lost || asked) return false;
+            return asked = true;
+        }
     }
 
     // Numbers
@@ -176,21 +195,17 @@ final class Shorthand {
         return n >>> 1 ^ -(n & 1);
     }
 
-    private static void number(ByteArrayOutputStream out, int n) {
-        number(out, n & 0xffffffffL);
-    }
-
-    private static void number(ByteArrayOutputStream out, long n) {
-        while ((n & ~127L) != 0) {
-            out.write((int) (n & 127 | 128));
+    static void number(ByteArrayOutputStream out, int n) {
+        while ((n & ~127) != 0) {
+            out.write(n & 127 | 128);
             n >>>= 7;
         }
-        out.write((int) n);
+        out.write(n);
     }
 
-    private static long number(ByteBuffer body) {
+    static long number(ByteBuffer body) {
         long n = 0;
-        for (int shift = 0; shift < 42; shift += 7) {
+        for (int shift = 0; shift < 35; shift += 7) {
             byte b = body.get();
             n |= (long) (b & 127) << shift;
             if (b >= 0) return n;

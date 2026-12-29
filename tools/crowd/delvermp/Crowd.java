@@ -56,7 +56,6 @@ import java.util.concurrent.FutureTask;
  *                groups:N  the same in groups of N; together: all round the host, going where it goes; still: apart, not moving
  *   reach=N      how far from its own place one walks, in tiles (default 10)
  *   hit=N        once a second each hits the nearest monster within two tiles for N health (default: no fighting)
- *   noshort      they do not say they read Shorthand (Link.MIRROR_SHORT), as a 0.6.2 game does not
  *   shoot=S      every S seconds each shoots an arrow the way it is going, eighteen tiles through whatever is there, for the
  *                others to be shown (default: no shooting)
  *   load=S       how long one takes to load a level, hearing and saying nothing meanwhile (default 2)
@@ -84,6 +83,11 @@ final class Crowd {
     private static final int group = walk.startsWith("groups:") ? Math.max(1, Integer.parseInt(walk.substring(7))) : 1;
     private static final boolean together = walk.equals("together"), still = walk.equals("still");
     private static final long started = System.nanoTime();
+
+    /** What is told of by Shorthand, and how many numbers each says of a thing (Mirror, Fixtures, Loot, Main). */
+    private static final String[] KINDS = {"monsters", "fixtures", "items", "players"};
+    private static final int MONSTERS = 0, FIXTURES = 1, ITEMS = 2, PLAYERS = 3;
+    private static final int[] FIELDS = {7, 11, 4, 6};
 
     private static volatile boolean leaving;
     /** The host's mods as it last said them: the same ones are said back (this program has none of its own). */
@@ -194,7 +198,8 @@ final class Crowd {
     /** One line for them all, over the time since the last. */
     private static void report(List<Guest> guests, double seconds) {
         int in = 0, here = 0, welcomed = 0, unknown = 0, stale = 0, monsters = 0, hits = 0, missed = 0, flown = 0, lost = 0, hung = 0, frames = Integer.MAX_VALUE, slowest = 0;
-        long trips = 0L, answers = 0L, worstTrip = 0L, bytesIn = 0L, bytesOut = 0L, most = 0L, told = 0L, toldIn = 0L;
+        long trips = 0L, answers = 0L, worstTrip = 0L, bytesIn = 0L, bytesOut = 0L, most = 0L;
+        long[] told = new long[KINDS.length], toldIn = new long[KINDS.length];
         List<Long> waits = new ArrayList<Long>(), others = new ArrayList<Long>();
         int level = 0;
         for (Guest guest : guests) {
@@ -224,10 +229,13 @@ final class Crowd {
                 if (guest.hostFrames >= 0) frames = Math.min(frames, guest.hostFrames);
                 slowest = Math.max(slowest, guest.hostSlowest);
                 unknown += guest.unknown;
-                missed += guest.shorthand.missed;
-                told += guest.shorthand.told;
-                toldIn += guest.shorthand.bytes;
-                guest.shorthand.told = guest.shorthand.bytes = 0L;
+                for (int i = 0; i < guest.heard.length; i++) {
+                    Shorthand.Heard heard = guest.heard[i];
+                    missed += heard.missed;
+                    told[i] += heard.things;
+                    toldIn[i] += heard.bytes;
+                    heard.things = heard.bytes = 0L;
+                }
                 stale += guest.stale;
                 hits += guest.hits;
                 flown += guest.flown;
@@ -244,12 +252,17 @@ final class Crowd {
             return;
         }
         double kb = 1024.0 * seconds;
+        StringBuilder each = new StringBuilder();
+        for (int i = 0; i < KINDS.length; i++) {
+            if (told[i] > 0L) each.append(each.length() == 0 ? "; bytes for each time one was told: " : ", ").append(KINDS[i]).append(' ').append(tenths(toldIn[i] / (double) told[i]));
+        }
+        if (missed > 0) each.append(", ").append(missed).append(" MESSAGES MISSED");
         say((System.nanoTime() - started) / SECOND + " s: " + in + " in the run" + (welcomed > in ? " (" + (welcomed - in) + " gone)" : "") + ", " + here + " in level " + level
                 + (answers == 0L ? "" : "; round trip " + millis(trips / answers) + ", worst " + millis(worstTrip))
                 + "; longest wait for the host's place: " + middle(waits) + "; for another player's: " + middle(others)
                 + "; got " + tenths(bytesIn / kb / in) + " KB a second each, most " + tenths(most / kb) + ", " + tenths(bytesIn / kb) + " in all; sent " + tenths(bytesOut / kb) + " in all"
                 + (frames == Integer.MAX_VALUE ? "" : "; the host: " + frames + " frames a second at the least, slowest " + slowest + " ms")
-                + "; " + monsters + " monsters known, " + unknown + " unknown, " + stale + " stale" + (told == 0L ? "" : ", " + tenths(toldIn / (double) told) + " bytes for each time one was told" + (missed > 0 ? ", " + missed + " messages missed" : "")) + (hit > 0 ? "; " + hits + " hits" : "")
+                + "; " + monsters + " monsters known, " + unknown + " unknown, " + stale + " stale" + each + (hit > 0 ? "; " + hits + " hits" : "")
                 + "; " + flown + " things shown in flight, " + lost + " never begun, " + hung + " never ended");
     }
 
@@ -536,11 +549,8 @@ final class Crowd {
             out.writeUTF(String.format("pretend-player-%04d", index + 1));
             out.writeUTF("Pretend " + (index + 1));
             out.writeUTF("");
-            out.writeByte(1);   // it can wait in a waiting room
             out.writeUTF(figure());
             out.writeUTF(modsSaid);
-            // And what this version knows, or 0.6.2 does.
-            out.writeByte(Dev.has("noshort") ? 1 : Session.AWARE);
             link.send(Link.HELLO, bytes.toByteArray());
         }
 
@@ -647,31 +657,39 @@ final class Crowd {
                     trips += trip;
                     answers++;
                     worstTrip = Math.max(worstTrip, trip);
-                    if (body.remaining() < 4) return;
                     int frames = body.getShort() & 0xffff;
                     hostFrames = hostFrames < 0 ? frames : Math.min(hostFrames, frames);
                     hostSlowest = Math.max(hostSlowest, body.getShort() & 0xffff);
                     return;
                 }
-                case Link.POSITION:
-                    hostHere = place != null && body.getInt() == levelId;
-                    if (!hostHere) return;
-                    hostX = body.getFloat();
-                    hostY = body.getFloat();
-                    if (hostSaid != 0L) {
-                        wait = Math.max(wait, now - hostSaid);
-                        longest = Math.max(longest, now - hostSaid);
+                case Link.PLACES: {
+                    Shorthand.Heard said = heard[PLAYERS];
+                    if (!said.read(body, 0) || place == null) return;
+                    for (int i = 0; i < said.count; i++) {
+                        int slot = said.numbers[i];
+                        int[] at = said.records[i];
+                        boolean here = at[5] == levelId;
+                        if (slot == 0) hostHere = here;
+                        if (!here) continue;
+                        if (slot != 0) {
+                            Long before = othersSaid.put(slot, now);
+                            if (before != null) otherWait = Math.max(otherWait, now - before);
+                            continue;
+                        }
+                        hostX = Shorthand.place(at[0]);
+                        hostY = Shorthand.place(at[1]);
+                        if (hostSaid != 0L) {
+                            wait = Math.max(wait, now - hostSaid);
+                            longest = Math.max(longest, now - hostSaid);
+                        }
+                        hostSaid = now;
                     }
-                    hostSaid = now;
                     return;
+                }
                 case Link.FROM: {
                     int slot = body.get() & 0xff;
                     byte inner = body.get();
                     if (inner >= Link.FLY_SPAWN && inner <= Link.FLY_GONE) flight(inner, slot, body, now);
-                    if (inner != Link.POSITION || place == null) return;
-                    if (body.getInt() != levelId) return;
-                    Long before = othersSaid.put(slot, now);
-                    if (before != null) otherWait = Math.max(otherWait, now - before);
                     return;
                 }
                 case Link.READY:
@@ -688,10 +706,12 @@ final class Crowd {
                     manifest(body);
                     return;
                 case Link.LOOT_MANIFEST:
-                    reported(Link.LOOT_REPORT, body.getInt(), body.getInt());
+                    reported(Link.LOOT_REPORT, itemsEpoch = body.getInt(), body.getInt());
+                    heard[ITEMS].clear();
                     return;
                 case Link.FIX_MANIFEST:
-                    reported(Link.FIX_REPORT, body.getInt(), body.getInt());
+                    reported(Link.FIX_REPORT, fixturesEpoch = body.getInt(), body.getInt());
+                    heard[FIXTURES].clear();
                     return;
                 case Link.MIRROR_SPAWN:
                     if (body.getInt() != epoch) return;
@@ -706,9 +726,13 @@ final class Crowd {
                 case Link.MIRROR_STATE:
                     state(body);
                     return;
-                case Link.MIRROR_SHORT:
-                    ByteBuffer full = shorthand.read(body, epoch);
-                    if (full != null) state(full);
+                case Link.FIX_STATE:
+                    heard[FIXTURES].read(body, fixturesEpoch);
+                    if (heard[FIXTURES].lost()) link.send(Link.FIX_ASK, ByteBuffer.allocate(8).putInt(fixturesEpoch).putInt(0).array());
+                    return;
+                case Link.LOOT_STATE:
+                    heard[ITEMS].read(body, itemsEpoch);
+                    if (heard[ITEMS].lost()) link.send(Link.LOOT_ASK, ByteBuffer.allocate(8).putInt(itemsEpoch).putInt(0).array());
                     return;
                 default:
                     // The rest changes only what a real game shows.
@@ -765,8 +789,13 @@ final class Crowd {
             }
         }
 
-        /** What it was last told of each monster. */
-        final Shorthand shorthand = new Shorthand();
+        /** What it was last told of each thing. */
+        final Shorthand.Heard[] heard = new Shorthand.Heard[KINDS.length];
+        private int fixturesEpoch, itemsEpoch;
+
+        {
+            for (int i = 0; i < heard.length; i++) heard[i] = new Shorthand.Heard(FIELDS[i]);
+        }
 
         /** The list of the level's monsters, as Ids writes it. */
         private void manifest(ByteBuffer body) {
@@ -774,7 +803,7 @@ final class Crowd {
             flying.clear();
             inAir = false;
             epoch = body.getInt();
-            shorthand.clear();
+            heard[MONSTERS].clear();
             int count = body.getInt();
             for (int i = 0; i < count; i++) {
                 int number = body.getInt();
@@ -792,18 +821,17 @@ final class Crowd {
             link.send(type, ByteBuffer.allocate(24).putInt(epoch).putInt(count).putInt(count).putInt(0).putInt(0).putInt(0).array());
         }
 
-        /** How the monsters are (Mirror's records: 35 bytes with the number). */
+        /** How the monsters are. */
         private void state(ByteBuffer body) {
-            if (body.getInt() != epoch) return;
-            boolean all = (body.get() & Updates.ALL) != 0;
-            int count = body.getInt();
+            Shorthand.Heard said = heard[MONSTERS];
+            boolean taken = said.read(body, epoch);
+            if (said.lost()) link.send(Link.MIRROR_ASK, ByteBuffer.allocate(8).putInt(epoch).putInt(0).array());
+            if (!taken) return;
+            boolean all = said.list;
             Set<Integer> listed = all ? new HashSet<Integer>() : null;
-            for (int i = 0; i < count; i++) {
-                int number = body.getInt();
-                float mx = body.getFloat(), my = body.getFloat();
-                body.position(body.position() + 4 + 4 + 4 + 2);
-                boolean alive = (body.get() & 1) != 0;
-                body.getInt();
+            for (int i = 0; i < said.count; i++) {
+                int number = said.numbers[i];
+                int[] now = said.records[i];
                 if (all) listed.add(number);
                 float[] known = monsters.get(number);
                 if (known == null) {
@@ -812,9 +840,9 @@ final class Crowd {
                     link.send(Link.MIRROR_ASK, ByteBuffer.allocate(8).putInt(epoch).putInt(number).array());
                     continue;
                 }
-                known[0] = mx;
-                known[1] = my;
-                known[2] = alive ? 1f : 0f;
+                known[0] = Shorthand.place(now[0]);
+                known[1] = Shorthand.place(now[1]);
+                known[2] = now[6] & 1;
             }
             if (!all) return;
             for (java.util.Iterator<Integer> it = monsters.keySet().iterator(); it.hasNext(); ) {
@@ -853,7 +881,7 @@ final class Crowd {
                 stated = now;
                 // Where the host waits, so does everyone (from wherever they are).
                 link.send(Link.READY, ByteBuffer.allocate(10).put(hostWaitsAt).putFloat(hostWaitsAt == 0 ? 0f : hostAtX).putFloat(hostWaitsAt == 0 ? 0f : hostAtY)
-                        .put((byte) 8).array());
+                        .put((byte) 0).array());
                 // Up, never down.
                 link.send(Link.DOWNED, ByteBuffer.allocate(12).put((byte) 0).putFloat(0f).putFloat(0f).put((byte) 0).put((byte) 0).put((byte) -1).array());
             }

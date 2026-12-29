@@ -51,6 +51,7 @@ import com.interrupt.dungeoneer.tiles.Tile;
  *   monster     host: once the other player is shown, put a skeleton three tiles beyond them (with
  *               arena: further along the run)
  *   tough       give the player 200 health, to outlast a test
+ *   gold=N      give the player N gold as the first level begins (for the Give gold page)
  *   unhurt      the player takes no damage (the game's own godMode)
  *   pathcheck   host: every five seconds, check that the steps counted to each player are those the game itself would write on
  *               every place of the level, and log how long each way takes (Paths)
@@ -94,10 +95,7 @@ import com.interrupt.dungeoneer.tiles.Tile;
  *               bad line); host: its Link.MODS does
  *   modsoffat=T:A+B  as modsoff, T seconds after the start (a player switching mods in the game's own Mods menu)
  *   modsquiet   joiner in a waiting room: does not tell the host when its mods change (to see the check on WELCOME)
- *   protocol=N  say protocol N instead of Session.PROTOCOL (5 is 0.4.0's), to see an older or newer game refused
- *   nofloors    joiner: its HELLO does not say it knows Custom Game's levels of floors (Link.FLOORS), as 0.5.3's does not,
- *               to see a host sharing one send it away; nor that it knows Shorthand
- *   noshort     joiner: its HELLO does not say it knows Shorthand (Link.MIRROR_SHORT), as 0.6.2's does not
+ *   protocol=N  say protocol N instead of Session.PROTOCOL , to see a game of another version refused
  *
  * Every two seconds in a game, a "me ..." line says where this player is and where the first other player is
  * shown, and how many frames a second the game draws; while connected, a "players:" line says, for each other player by slot and name, where
@@ -125,6 +123,7 @@ final class Dev {
     private float crowdIn, crowdEvery;
     private boolean garbageSent;
     private int slot = -1;
+    private boolean goldGiven;
     private boolean host, join, apart, spin, walk, monster, tough, dungeon, arena, plaza;
     private Level plazaLevel;
     private Level arenaLevel;
@@ -320,20 +319,20 @@ final class Dev {
         if (garbageAt != null && garbageAt.length == 2 && !garbageSent && runClock > Float.parseFloat(garbageAt[0]) && main.connected()) {
             garbageSent = true;
             int count = Integer.parseInt(garbageAt[1]);
-            // Broken on purpose: a monster-state message three bytes long (and one in Shorthand), and a "level" of noise after a
-            // proper level header, which no game can read.
+            // Broken on purpose: how the monsters are, cut off in the middle of one; where the players are, of someone never
+            // told of; and a "level" of noise after a proper level header, which no game can read.
             byte[] level = new byte[4096];
             new java.util.Random(7).nextBytes(level);
             java.nio.ByteBuffer.wrap(level).putInt(999).putInt(1).putFloat(1f).putFloat(1f).putFloat(0.5f).putFloat(0f);
             for (int i = 0; i < count; i++) {
-                main.send(Link.MIRROR_STATE, new byte[] {1, 2, 3});
-                // And one in Shorthand, of this level, cut off in the middle of a monster.
                 java.io.ByteArrayOutputStream cut = new java.io.ByteArrayOutputStream();
-                Shorthand.begin(cut, main.mirror.epoch(), false, i);
+                Shorthand.number(cut, main.mirror.epoch());
+                cut.write(64);   // afresh, so that it is read
                 cut.write(2);
                 cut.write(255);
                 cut.write(200);
-                main.send(Link.MIRROR_SHORT, cut.toByteArray());
+                main.send(Link.MIRROR_STATE, cut.toByteArray());
+                main.send(Link.PLACES, new byte[] {0, 64, 2, 1, 1});
                 main.send(Link.LEVEL, level);
             }
             Main.log("test helper: sent " + count + " broken message(s)");
@@ -368,6 +367,10 @@ final class Dev {
             tough = false;
             game.player.maxHp = 200;
             game.player.hp = 200;
+        }
+        if (!goldGiven && value("gold") != null) {
+            goldGiven = true;
+            game.player.gold = Integer.parseInt(value("gold").trim());
         }
         reportClock += delta;
         if (reportClock > 2f) {

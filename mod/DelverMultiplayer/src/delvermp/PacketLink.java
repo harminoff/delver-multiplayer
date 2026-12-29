@@ -10,8 +10,9 @@ import java.util.zip.Inflater;
  * A Link over a Carrier: the same messages as a SocketLink, cut into packets to one peer.
  *
  * A packet is a kind byte (Link.PACKET_*), a sequence number (int, counting up from 0 in each direction), and for
- * DATA a piece of the message stream. The message stream is each message in turn: type (byte), flags (byte, 1 =
- * deflated), length (int), then that many bytes; a deflated body starts with its length unpacked (int). Messages
+ * DATA a piece of the message stream. The message stream is each message in turn: type (byte, its highest bit
+ * set when what follows is deflated), length (seven bits to a byte, the lowest first, the highest bit set on all but the
+ * last), then that many bytes; a deflated body starts with its length unpacked (int). Messages
  * queued in one frame share packets; a big one runs over as many as it needs, each at most Carrier.PACKET. The
  * carrier delivers packets in order and whole, so they are put back together by appending; the sequence numbers
  * are checked, and one out of place ends the link rather than letting a broken message be read.
@@ -49,9 +50,9 @@ final class PacketLink extends Link {
     final long opened;
     private boolean warnedSilent, closeSent, closeAnswered, closeReceived;
 
-    // The message being read: its 6 header bytes, then its body.
-    private final byte[] head = new byte[6];
-    private int headFill;
+    // The message being read: its type and length (how much of the two has come: nothing, the type, bits of the length), then its body.
+    private byte head;
+    private int headFill, size;
     private byte[] body;
     private int bodyFill;
 
@@ -78,32 +79,36 @@ final class PacketLink extends Link {
     void send(byte type, byte[] message) {
         if (!open) return;
         count(type, message.length);
-        byte flags = 0;
+        boolean squeezed = false;
         byte[] data = message;
         long started = now();
         if (message.length >= SQUEEZE_FROM) {
-            byte[] squeezed = hub.squeezer.squeeze(message);
-            if (squeezed.length < message.length) {
-                flags = 1;
-                data = squeezed;
+            byte[] small = hub.squeezer.squeeze(message);
+            if (small.length < message.length) {
+                squeezed = true;
+                data = small;
             }
         }
         long took = now() - started;
         squeezeMillis += took;
-        byte[] header = new byte[6];
-        header[0] = type;
-        header[1] = flags;
-        putInt(header, 2, data.length);
-        append(header, 0, header.length);
+        header[0] = (byte) (type | (squeezed ? 128 : 0));
+        int n = 1;
+        for (int left = data.length; ; left >>>= 7) {
+            header[n++] = (byte) (left > 127 ? left & 127 | 128 : left);
+            if (left <= 127) break;
+        }
+        append(header, 0, n);
         append(data, 0, data.length);
         messagesOut++;
         rawOut += message.length;
         if (message.length >= NOTE_FROM) {
             Main.log("sending message " + type + " " + carrier.name() + ": " + message.length / 1024 + " KB"
-                    + (flags == 1 ? ", deflated to " + data.length / 1024 + " KB in " + took + " ms" : "")
-                    + ", " + ((data.length + 6) / (Carrier.PACKET - HEADER) + 1) + " packet(s) or so");
+                    + (squeezed ? ", deflated to " + data.length / 1024 + " KB in " + took + " ms" : "")
+                    + ", " + ((data.length + n) / (Carrier.PACKET - HEADER) + 1) + " packet(s) or so");
         }
     }
+
+    private final byte[] header = new byte[6];
 
     private void append(byte[] from, int offset, int length) {
         while (length > 0) {
@@ -231,15 +236,19 @@ final class PacketLink extends Link {
     private void read(byte[] from, int offset, int length) {
         while (length > 0 && open) {
             if (body == null) {
-                int n = Math.min(head.length - headFill, length);
-                System.arraycopy(from, offset, head, headFill, n);
-                headFill += n;
-                offset += n;
-                length -= n;
-                if (headFill < head.length) return;
-                int size = getInt(head, 2);
-                if (size < 0 || size > LARGEST) {
-                    lose("The other game sent a message of " + size + " bytes");
+                byte next = from[offset++];
+                length--;
+                if (headFill == 0) {
+                    head = next;
+                    size = 0;
+                    headFill = 1;
+                    continue;
+                }
+                size |= (next & 127) << 7 * (headFill - 1);
+                headFill++;
+                if (next < 0 && headFill < 6) continue;
+                if (next < 0 || size < 0 || size > LARGEST) {
+                    lose("The other game sent a message of a broken length");
                     return;
                 }
                 body = new byte[size];
@@ -251,8 +260,8 @@ final class PacketLink extends Link {
             offset += n;
             length -= n;
             if (bodyFill == body.length) {
-                byte type = head[0];
-                boolean squeezed = (head[1] & 1) != 0;
+                byte type = (byte) (head & 127);
+                boolean squeezed = head < 0;
                 byte[] whole = body;
                 body = null;
                 headFill = 0;

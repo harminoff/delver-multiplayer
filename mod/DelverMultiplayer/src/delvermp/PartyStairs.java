@@ -97,8 +97,6 @@ final class PartyStairs extends Feature {
         float x, y;
         /** The orb in their pack, and whether the escape has begun in their game. */
         boolean orb, escape;
-        /** Whether their game takes the door out of the dungeon as stairs (0.5.3). */
-        boolean knowsDoor;
     }
 
     /** Every other player's READY, by Peer (none yet: waiting at nothing). */
@@ -139,7 +137,7 @@ final class PartyStairs extends Feature {
     /** Joiner: seconds since the host said the party goes (nobody is "at" anything until the level changes); under 0 when not. */
     private float toldToGo = -1f;
     private byte saidOrb = -1;
-    static final byte HAS_ORB = 1, ESCAPING = 2, WAY_OUT_HERE = 4, KNOWS_DOOR = 8;
+    static final byte HAS_ORB = 1, ESCAPING = 2, WAY_OUT_HERE = 4;
     /**
      * Joiner: whether the host's game says the stairs up in the shared level are the way out; null until it has
      * said. Where the stairs up lead is the host's player's: a player who came down by the camp's warp goes back
@@ -315,20 +313,18 @@ final class PartyStairs extends Feature {
     @Override
     boolean received(byte type, ByteBuffer body, Game game, Peer from) {
         if (type == Link.READY) {
-            if (body.remaining() < 9) return true;
+            byte kind = body.get();
+            float x = body.getFloat(), y = body.getFloat();
+            byte orb = body.get();
             Waiting said = of(from);
-            said.kind = body.get();
-            said.x = body.getFloat();
-            said.y = body.getFloat();
-            // A game on 0.3.3 or before says nothing of the orb.
-            boolean saysOrb = body.remaining() > 0;
-            byte orb = saysOrb ? body.get() : 0;
+            said.kind = kind;
+            said.x = x;
+            said.y = y;
             boolean had = said.orb;
             said.orb = (orb & HAS_ORB) != 0;
             said.escape = (orb & ESCAPING) != 0;
-            said.knowsDoor = (orb & KNOWS_DOOR) != 0;
             // Where the stairs up lead is the host's word only.
-            if (!main.hosting() && from.isHost() && saysOrb) hostSaysWayOut = (orb & WAY_OUT_HERE) != 0;
+            if (!main.hosting() && from.isHost()) hostSaysWayOut = (orb & WAY_OUT_HERE) != 0;
             if (said.orb != had) Main.log(said.orb ? them(from) + " carries the orb" : them(from) + " no longer carries the orb");
             if (said.escape && game.player != null && !game.player.isHoldingOrb) escapeBegins(game, from);
             return true;
@@ -351,7 +347,7 @@ final class PartyStairs extends Feature {
         }
         if (type == Link.GO) {
             if (main.hosting() || !from.isHost()) return true;   // the host's word only
-            byte kind = body.remaining() > 0 ? body.get() : NONE;
+            byte kind = body.get();
             mine = null;
             waiting.clear();
             toldToGo = 0f;
@@ -818,9 +814,9 @@ final class PartyStairs extends Feature {
 
     /** What this game says of the orb with its READY (and the host's, whether the stairs up here are the way out). */
     private byte orb(Player player) {
-        if (player == null) return KNOWS_DOOR;
+        if (player == null) return 0;
         boolean wayOutHere = main.hosting() && wayOutHere(Game.instance);
-        return (byte) ((holdsOrb(player) ? HAS_ORB : 0) | (player.isHoldingOrb ? ESCAPING : 0) | (wayOutHere ? WAY_OUT_HERE : 0) | KNOWS_DOOR);
+        return (byte) ((holdsOrb(player) ? HAS_ORB : 0) | (player.isHoldingOrb ? ESCAPING : 0) | (wayOutHere ? WAY_OUT_HERE : 0));
     }
 
     /** The game's own message for a player at the way out without the orb. */
@@ -860,8 +856,6 @@ final class PartyStairs extends Feature {
     private boolean same(Entity at, Peer peer) {
         if (theirHeld.get(peer) == at) return true;
         Waiting said = waiting.get(peer);
-        // A game before 0.5.3 never says it waits at the door: beside it is at it.
-        if (isDoor(at) && said != null && !said.knowsDoor) return peer.here() && Math.hypot(peer.x() - at.x, peer.y() - at.y) <= DOOR_REACH;
         return said != null && said.kind != NONE && said.kind == kind(at) && Math.hypot(said.x - at.x, said.y - at.y) <= SAME;
     }
 
