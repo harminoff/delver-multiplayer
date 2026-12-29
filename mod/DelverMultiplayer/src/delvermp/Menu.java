@@ -1803,6 +1803,19 @@ final class Menu {
             add(tags);
             content.add(tags).colspan(3).align(8).padTop(4f);
             content.row();
+            final CheckBox connection = new CheckBox(" Show ping while playing", UiSkin.getSkin());
+            connection.setChecked(Readout.on());
+            connection.addListener(new ClickListener() {
+                @Override
+                public void clicked(InputEvent event, float x, float y) {
+                    Settings.set(Settings.READOUT, connection.isChecked());
+                    Main.log("menu: ping and speed on the screen " + (connection.isChecked() ? "on" : "off"));
+                }
+            });
+            connection.setName("Show ping");
+            add(connection);
+            content.add(connection).colspan(3).align(8).padTop(2f);
+            content.row();
             final CheckBox quick = new CheckBox(QuickMessages.menuLabel(), UiSkin.getSkin());
             quick.setChecked(QuickMessages.on());
             quick.addListener(new ClickListener() {

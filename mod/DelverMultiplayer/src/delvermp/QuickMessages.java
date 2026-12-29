@@ -533,7 +533,7 @@ final class QuickMessages extends Feature implements Use.KeyCatcher {
         }
     }
 
-    private static Table table(int scale) {
+    static Table table(int scale) {
         Table table = new Table();
         table.setBackground(backing());
         table.pad(3f * scale, 4f * scale, 3f * scale, 4f * scale);
@@ -541,7 +541,7 @@ final class QuickMessages extends Feature implements Use.KeyCatcher {
         return table;
     }
 
-    private static Label label(String text, int scale) {
+    static Label label(String text, int scale) {
         Label label = new Label(text, UiSkin.getSkin().get(Label.LabelStyle.class));
         label.setFontScale(scale);
         label.setTouchable(Touchable.disabled);

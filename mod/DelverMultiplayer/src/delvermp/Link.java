@@ -34,6 +34,14 @@ abstract class Link {
      */
     static final byte FLOORS = 9;
     /**
+     * 10 and 11: how long a message takes there and back (Meter), between the host and each joiner, asked by either
+     * once a second in a level. PING: a long, the asker's own clock. PONG, the answer, sent at once: that long again,
+     * then how the answering game is doing since it last answered: frames a second, its slowest frame and its longest
+     * wait for the asker's position, in ms (three shorts). A game that does not know these takes no notice, and is
+     * logged as not answering.
+     */
+    static final byte PING = 10, PONG = 11;
+    /**
      * 5 to 7 (from protocol 5): more than two players. Every joiner has one connection, to the host; joiners never
      * talk to each other directly, the host passes on what one says to the others.
      *
@@ -236,6 +244,20 @@ abstract class Link {
             this.sent = sent;
         }
     }
+
+    /** For Meter: bytes of messages sent by this game on any connection, by type, before compression. Game thread only. */
+    static final long[] SENT = new long[128];
+
+    static void count(byte type, int length) {
+        if (type >= 0) SENT[type] += length;
+    }
+
+    /** For Meter and the log: bytes sent and received on this connection, and sends the carrier refused for a while. */
+    volatile long wireOut, wireIn;
+    long refusals;
+
+    /** How many messages (or packets) are queued and not yet handed on. */
+    abstract int waiting();
 
     /** Queues a message to send; quietly does nothing once closed. Game thread only. */
     abstract void send(byte type, byte[] body);

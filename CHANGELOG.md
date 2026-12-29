@@ -3,6 +3,40 @@
 The first `## ` heading is the version `tools\package-workshop.ps1` puts in the Workshop item's `version.txt`.
 For each upload, add a heading here and write the change notes for Steam in `workshop\changenotes.txt`.
 
+## 0.6.3 (not uploaded yet)
+
+Plays with 0.5.0 to 0.6.2 (protocol 6).
+
+- The log says how well a shared run is running: every half a minute, lines beginning "measure:" with frames a second,
+  each player's round trip, the longest wait for a player's position, and what was sent and what it was about. Players
+  are named there by number only. A player on 0.6.2 or before is logged as not answering.
+- Hosting uses up less memory: over Steam a message to every player is compressed once, not once for each, and the
+  packets' buffers are used again. In a test with four games and up to 200 monsters the host's use fell by some 65 to
+  85% after the players had come in.
+- **Show ping while playing**, a tick box on the Your player page (off unless ticked): a small panel under the small map
+  with frames a second, the round trip to each player (a guest sees the host's), how late they are when they are, and what
+  goes up and down.
+- The host sends each player what is near them, not everything in the level to everyone: what is further than they can see
+  goes only with the whole list, now every five seconds and not every second. In a maze of 101 by 101 tiles with 300
+  monsters and eight players in parts of their own, the host's sending fell from about 400 KB a second to about 100, and
+  each guest's share from 57 to 14. With everyone in one place it halved.
+- In Custom Game's levels of floors height counts too: what is more than a few floors above or below, or further off than 18
+  tiles, is sent four times a second and not twenty. With eight players on eight floors of a Layered Maze (16 floors, some
+  300 monsters and 3,400 things) the host sends about 185 KB a second and each guest gets about 27; before this, 500 and
+  up to 90.
+- Where the other players are and what they shoot goes by distance too: a player further off than 18 tiles is told to you
+  some seven times a second, one further than you can see twice (the map shows them so), and arrows, spells and explosions
+  only when you could see or hear them. One that flies into your sight appears then.
+- No long stop as a big level begins: the host's game worked out the ways through the level again for every player, and now
+  works them out once, for all of them. That also takes far less memory: 14 MB less for each player in that Layered Maze.
+  In the big maze the host stood still for 10 seconds more after loading, and now does not; in a Dungeon 1 with four
+  players the longest stop fell from 168 to 43 ms.
+- A long run with a lot in flight no longer fills the memory: the game keeps a list of spare numbers for its sums that only
+  ever grew, and while playing with others it is now emptied when it gets long.
+- By address, a message goes out in one piece: before, its length went one byte at a time.
+- Tested with two to eight games on one PC, some with a made-up delay on the way, and with 0.6.2 as host and as guest: not
+  between two PCs, not over Steam.
+
 ## 0.6.2 (2026-12-26)
 
 Plays with 0.5.0 to 0.6.1 (protocol 6). A player who is set up already need do nothing.

@@ -109,6 +109,8 @@ final class Session {
      * so it could go to 256.
      */
     static final int MAX_PLAYERS = 8;
+    /** The most a test game takes when party=N asks for more than MAX_PLAYERS (pretend players: tools/crowd). Slots are a byte. */
+    private static final int MOST_IN_A_TEST = 255;
     /** The fewest players a host can choose, and how many a host takes until it chooses (Settings.PLAYERS). */
     static final int MIN_PLAYERS = 2, DEFAULT_PLAYERS = 4;
     /** The camp's level number. A first run begins above it, in the wilderness (-1); the dungeon is below. */
@@ -271,19 +273,25 @@ final class Session {
      * How many players this game's session takes when it hosts, the host among them: the host's choice, kept in
      * its settings (Settings.PLAYERS, MIN_PLAYERS to MAX_PLAYERS, DEFAULT_PLAYERS until chosen). The one answer
      * for the waiting room and for a run being played alike: who is let in, the refusal, the free places shown and
-     * the Steam lobby's full mark all go by it. A test game may set it with party=N, which wins over the setting.
+     * the Steam lobby's full mark all go by it. A test game may set it with party=N, which wins over the setting and may
+     * go past MAX_PLAYERS (mostPlayers).
      */
     static int partySize() {
         String asked = Dev.value("party");
         if (asked != null) {
             try {
                 int wanted = Integer.parseInt(asked.trim());
-                if (wanted >= MIN_PLAYERS && wanted <= MAX_PLAYERS) return wanted;
+                if (wanted >= MIN_PLAYERS && wanted <= mostPlayers()) return wanted;
             } catch (NumberFormatException notANumber) {
                 // the setting
             }
         }
         return Settings.number(Settings.PLAYERS, DEFAULT_PLAYERS, MIN_PLAYERS, MAX_PLAYERS);
+    }
+
+    /** The most players a session here can ever have: MAX_PLAYERS, but in a test game with party=N. */
+    static int mostPlayers() {
+        return Dev.value("party") != null ? MOST_IN_A_TEST : MAX_PLAYERS;
     }
 
     /** How many players are in this host's session now, the host among them: its room's, or its run's. */

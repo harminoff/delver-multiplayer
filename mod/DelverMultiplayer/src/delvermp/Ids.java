@@ -42,6 +42,29 @@ final class Ids {
         return number == null ? 0 : number;
     }
 
+    /** What was found at each place in the level's lists when last looked, for of(entity, tag, at); forgotten when a number changes. */
+    private final Entity[][] foundAt = new Entity[3][0];
+    private final int[][] foundNumber = new int[3][0];
+
+    /**
+     * The same, for one who goes through all of the level's lists every frame: tag is the list, at the place in it. A level
+     * of thousands of things stands still from frame to frame, and looking each up afresh was a tenth of the host's work.
+     */
+    int of(Entity entity, int tag, int at) {
+        if (at >= foundAt[tag].length) {
+            int size = Math.max(64, at + at / 2 + 1);
+            foundAt[tag] = java.util.Arrays.copyOf(foundAt[tag], size);
+            foundNumber[tag] = java.util.Arrays.copyOf(foundNumber[tag], size);
+        }
+        if (foundAt[tag][at] == entity) return foundNumber[tag][at];
+        foundAt[tag][at] = entity;
+        return foundNumber[tag][at] = of(entity);
+    }
+
+    private void changed() {
+        for (Entity[] found : foundAt) java.util.Arrays.fill(found, null);
+    }
+
     Entity get(int number) {
         return byNumber.get(number);
     }
@@ -55,6 +78,7 @@ final class Ids {
 
     /** Joiner: records the number the host gave this entity. */
     void bind(int number, Entity entity) {
+        changed();
         Entity old = byNumber.put(number, entity);
         if (old != null && old != entity) numbers.remove(old);
         numbers.put(entity, number);
@@ -62,12 +86,14 @@ final class Ids {
     }
 
     Entity forget(int number) {
+        changed();
         Entity entity = byNumber.remove(number);
         if (entity != null) numbers.remove(entity);
         return entity;
     }
 
     void clear() {
+        changed();
         numbers.clear();
         byNumber.clear();
         next = 1;

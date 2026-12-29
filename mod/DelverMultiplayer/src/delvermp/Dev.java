@@ -51,6 +51,13 @@ import com.interrupt.dungeoneer.tiles.Tile;
  *   monster     host: once the other player is shown, put a skeleton three tiles beyond them (with
  *               arena: further along the run)
  *   tough       give the player 200 health, to outlast a test
+ *   unhurt      the player takes no damage (the game's own godMode)
+ *   pathcheck   host: every five seconds, check that the steps counted to each player are those the game itself would write on
+ *               every place of the level, and log how long each way takes (Paths)
+ *   crowd=N[+N...]:T:S  host: T seconds after another player is first shown (in a dungeon level, with dungeon), fill the
+ *               level with skeletons until N monsters live in it, on the open tiles nearest the host (none within three
+ *               tiles of a player); with more than one N, the next every S seconds. For seeing what many monsters cost
+ *   measure=N   the "measure:" lines (Meter) every N seconds, not every 30
  *   shot=DIR    save a picture of the screen to DIR every two seconds
  *   quit=N      close the game N seconds after it starts
  *   small       a 640 by 360 window, so several test games fit on one screen
@@ -67,10 +74,12 @@ import com.interrupt.dungeoneer.tiles.Tile;
  *               game): a short monster state and a level of noise
  *   gatecheck   once a game is played, check SafeLoad's gate on a few things made here (SafeLoadTest)
  *   tags=on|off the name tags setting (Settings.NAME_TAGS), set at start and kept
+ *   connection=on|off  how the connection is doing, on the screen (Settings.READOUT), set at start and kept
  *   name=NAME   this player's name (as the menu's Name field sets it, kept in the identity file), set at start;
  *               test games use invented names (Ava, Ben, Cy, Dee, ...), never a real one
  *   party=N     host: its room and run take N players at most, the host among them (Session.MIN_PLAYERS to
- *               MAX_PLAYERS), in place of the player's setting, which is left as it is (Session.partySize)
+ *               MAX_PLAYERS, and in a test up to 255, for pretend players: tools/run-crowd.sh), in place of the
+ *               player's setting, which is left as it is (Session.partySize)
  *   toughlog    host: log each monster as it is given its toughness for the number of players (name, health
  *               before and after, factor, players, experience), and, on each level it enters, every monster
  *               there with its health and factor, marked "(before)" if it had its toughness already (a level
@@ -95,7 +104,7 @@ import com.interrupt.dungeoneer.tiles.Tile;
  *
  * The name tag's own test options (tagtour, tagshots) are described in NameTagTest.
  *
- * The test stand-in for Steam P2P (standin, refuse=P, goquiet=T, nofail, peer=NAME, allow=A+B) is described in
+ * The test stand-in for Steam P2P (standin, refuse=P, lag=MS, goquiet=T, nofail, peer=NAME, allow=A+B) is described in
  * StandInCarrier. With Steam on (a steam_appid.txt in the test copy):
  *   steamprobe  search for this mod's lobbies once Steam is up, and log every one found
  *   steamself   count this player's own SteamID as a Steam friend (two test games share one account)
@@ -110,6 +119,9 @@ final class Dev {
     private final Main main;
     /** garbage=T:N: at T seconds, once connected, send N messages the other game cannot read. */
     private String[] garbageAt;
+    /** crowd=: the numbers of monsters still to come, and the seconds until the next. */
+    private java.util.ArrayDeque<Integer> crowds;
+    private float crowdIn, crowdEvery;
     private boolean garbageSent;
     private int slot = -1;
     private boolean host, join, apart, spin, walk, monster, tough, dungeon, arena, plaza;
@@ -262,6 +274,7 @@ final class Dev {
         if (!settingsDone) {
             settingsDone = true;
             if (value("figure") != null) main.chooseFigure(value("figure").replace('_', ' '));
+            if (value("connection") != null) Settings.set(Settings.READOUT, !value("connection").equalsIgnoreCase("off"));
             if (value("tags") != null) Settings.set(Settings.NAME_TAGS, !value("tags").equalsIgnoreCase("off"));
             if (value("name") != null) Identity.rename(value("name").replace('_', ' '));
             Main.log("test helper: this player's figure is the " + Main.myFigure() + "; name tags " + (Settings.on(Settings.NAME_TAGS, true) ? "on" : "off")
@@ -388,6 +401,8 @@ final class Dev {
             if (found != null) stand(game, found[0], found[1]);
             Main.log("test helper: " + (found == null ? "no open floor in this level" : "open floor from " + found[0] + ", " + found[1] + ", " + found[2] + " tile(s) to each side"));
         }
+        if (has("unhurt")) game.player.godMode = true;
+        if (has("crowd") && arrived && main.hosting()) crowd(game, delta);
         Peer first = main.firstPeer();
         if (monster && arrived && descendAfter < 0f && first != null && first.standInAt() != null && reportClock == 0f) {
             monster = !spawnMonster(game, first.standInAt());
@@ -535,6 +550,49 @@ final class Dev {
         return false;
     }
 
+    private void crowd(Game game, float delta) {
+        if (crowds == null) {
+            Peer first = main.firstPeer();
+            if (first == null || first.standInAt() == null) return;
+            String[] parts = value("crowd").split(":");
+            crowds = new java.util.ArrayDeque<Integer>();
+            for (String number : parts[0].split("\\+")) crowds.add(Integer.parseInt(number.trim()));
+            crowdIn = parts.length > 1 ? Float.parseFloat(parts[1]) : 0f;
+            crowdEvery = parts.length > 2 ? Float.parseFloat(parts[2]) : 20f;
+        }
+        if (crowds.isEmpty() || (crowdIn -= delta) > 0f) return;
+        crowdIn = crowdEvery;
+        final Level level = game.level;
+        final float hx = game.player.x, hy = game.player.y;
+        int wanted = crowds.poll(), living = 0, made = 0;
+        for (int i = 0; i < level.entities.size; i++) {
+            if (level.entities.get(i) instanceof Monster && ((Monster) level.entities.get(i)).isAlive()) living++;
+        }
+        java.util.List<int[]> open = new java.util.ArrayList<int[]>();
+        for (int y = 1; y < level.height - 1; y++) {
+            for (int x = 1; x < level.width - 1; x++) {
+                Tile tile = level.getTile(x, y);
+                if (!tile.IsFree() || tile.isWater() || tile.hide || tile.tileSpaceType != Tile.TileSpaceType.EMPTY || tile.ceilHeight - tile.floorHeight < 1f) continue;
+                boolean near = Math.hypot(x + 0.5f - hx, y + 0.5f - hy) < 3.0;
+                for (Peer peer : main.peers()) near |= Math.hypot(x + 0.5f - peer.x(), y + 0.5f - peer.y()) < 3.0;
+                if (!near && level.checkEntityCollision(x + 0.5f, y + 0.5f, tile.floorHeight + 0.5f, 0.3f) == null) open.add(new int[] {x, y});
+            }
+        }
+        java.util.Collections.sort(open, new java.util.Comparator<int[]>() {
+            @Override
+            public int compare(int[] a, int[] b) {
+                return Double.compare(Math.hypot(a[0] + 0.5f - hx, a[1] + 0.5f - hy), Math.hypot(b[0] + 0.5f - hx, b[1] + 0.5f - hy));
+            }
+        });
+        Monster last = spawned;
+        for (int[] tile : open) {
+            if (living + made >= wanted) break;
+            if (put(level, tile[0] + 0.5f, tile[1] + 0.5f, null)) made++;
+        }
+        spawned = last;
+        Main.log("test helper: a crowd: " + made + " skeletons put in, " + (living + made) + " monsters now, of " + wanted + " wanted (" + open.size() + " open tiles)");
+    }
+
     private boolean put(Level level, float x, float y, String where) {
         Monster skeleton = Game.GetMonsterManager().GetMonster("UNDEAD", "SKELETON");
         if (skeleton == null) skeleton = Game.GetMonsterManager().GetRandomMonster("DUNGEON");
@@ -544,7 +602,7 @@ final class Dev {
         skeleton.z = level.getTile((int) x, (int) y).getFloorHeight(x, y) + 0.5f;
         level.SpawnEntity(skeleton);
         spawned = skeleton;
-        Main.log("test helper: " + skeleton.name + " put at " + x + ", " + y + ", " + where);
+        if (where != null) Main.log("test helper: " + skeleton.name + " put at " + x + ", " + y + ", " + where);
         return true;
     }
 

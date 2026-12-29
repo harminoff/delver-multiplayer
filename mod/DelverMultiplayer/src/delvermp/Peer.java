@@ -45,6 +45,8 @@ final class Peer {
     /** Winding up an attack, and their count of attacks (wraps at 256). */
     boolean winding;
     int attacks;
+    /** Host: how many times they have said where they are. */
+    int placesSaid;
     /** Seconds since their position last changed. */
     float still = 99f;
 
@@ -52,6 +54,9 @@ final class Peer {
     Sprite standIn;
     final Figure look = new Figure();
     final NameTag tag = new NameTag();
+
+    /** How the connection to them is doing (Meter). */
+    final Meter.Line line = new Meter.Line();
 
     // Messages from them that could not be read (counted per player, see Main.badMessage).
     int badMessages;

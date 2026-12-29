@@ -1,11 +1,9 @@
 package delvermp;
 
-import java.io.ByteArrayOutputStream;
 import java.util.ArrayDeque;
 import java.util.Arrays;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.zip.DataFormatException;
-import java.util.zip.Deflater;
 import java.util.zip.Inflater;
 
 /**
@@ -28,8 +26,7 @@ import java.util.zip.Inflater;
 final class PacketLink extends Link {
     static final int HEADER = 5;
     /** Bodies at least this long are deflated (when that makes them smaller). */
-    private static final int SQUEEZE_FROM = 1024;
-    private static final int SQUEEZE_LEVEL = Deflater.BEST_SPEED;
+    private static final int SQUEEZE_FROM = 160;
     private static final long ALIVE_EVERY = 1000, SILENT_WARN = 8000;
     /** Longer than any level load; see the class comment. */
     static final long SILENT_LIMIT = 30000;
@@ -40,8 +37,9 @@ final class PacketLink extends Link {
     private final Carrier carrier;
     final String peer;
     private final ArrayDeque<byte[]> outgoing = new ArrayDeque<byte[]>();
+    /** The packet being filled: its buffer (kept for the next one), and how full; nothing is in it at HEADER. */
     private byte[] filling;
-    private int filled;
+    private int filled = HEADER;
     private int sendSeq;
     int expectSeq;
     private final ConcurrentLinkedQueue<Message> received = new ConcurrentLinkedQueue<Message>();
@@ -58,7 +56,7 @@ final class PacketLink extends Link {
     private int bodyFill;
 
     // For the log.
-    long messagesOut, rawOut, packetsOut, wireOut, refusals, messagesIn, rawIn, packetsIn, wireIn;
+    long messagesOut, rawOut, packetsOut, messagesIn, rawIn, packetsIn;
     private long squeezeMillis;
 
     PacketLink(Packets hub, Carrier carrier, String peer) {
@@ -79,11 +77,12 @@ final class PacketLink extends Link {
     @Override
     void send(byte type, byte[] message) {
         if (!open) return;
+        count(type, message.length);
         byte flags = 0;
         byte[] data = message;
         long started = now();
         if (message.length >= SQUEEZE_FROM) {
-            byte[] squeezed = squeeze(message);
+            byte[] squeezed = hub.squeezer.squeeze(message);
             if (squeezed.length < message.length) {
                 flags = 1;
                 data = squeezed;
@@ -106,32 +105,9 @@ final class PacketLink extends Link {
         }
     }
 
-    private static byte[] squeeze(byte[] raw) {
-        Deflater deflater = new Deflater(SQUEEZE_LEVEL);
-        try {
-            deflater.setInput(raw);
-            deflater.finish();
-            ByteArrayOutputStream out = new ByteArrayOutputStream(raw.length / 4 + 64);
-            byte[] length = new byte[4];
-            putInt(length, 0, raw.length);
-            out.write(length, 0, 4);
-            byte[] chunk = new byte[64 * 1024];
-            while (!deflater.finished()) {
-                int n = deflater.deflate(chunk);
-                out.write(chunk, 0, n);
-            }
-            return out.toByteArray();
-        } finally {
-            deflater.end();
-        }
-    }
-
     private void append(byte[] from, int offset, int length) {
         while (length > 0) {
-            if (filling == null) {
-                filling = new byte[Carrier.PACKET];
-                filled = HEADER;
-            }
+            if (filling == null) filling = new byte[Carrier.PACKET];
             int n = Math.min(Carrier.PACKET - filled, length);
             System.arraycopy(from, offset, filling, filled, n);
             filled += n;
@@ -143,14 +119,15 @@ final class PacketLink extends Link {
 
     /** Closes the DATA packet being filled and queues it. */
     private void seal() {
-        if (filling == null) return;
-        if (filled > HEADER) {
-            byte[] packet = filled == filling.length ? filling : Arrays.copyOf(filling, filled);
-            packet[0] = PACKET_DATA;
-            putInt(packet, 1, sendSeq++);
-            outgoing.add(packet);
-        }
-        filling = null;
+        if (filled == HEADER) return;
+        byte[] packet = filling;
+        // A full one goes as it is and the next has a new buffer; any other goes as a copy of what is in it.
+        if (filled == filling.length) filling = null;
+        else packet = Arrays.copyOf(filling, filled);
+        filled = HEADER;
+        packet[0] = PACKET_DATA;
+        putInt(packet, 1, sendSeq++);
+        outgoing.add(packet);
     }
 
     private void control(byte kind) {
@@ -180,8 +157,13 @@ final class PacketLink extends Link {
         }
     }
 
+    @Override
+    int waiting() {
+        return outgoing.size();
+    }
+
     boolean drained() {
-        return outgoing.isEmpty() && filling == null;
+        return outgoing.isEmpty() && filled == HEADER;
     }
 
     /** Once a frame: "still here" when quiet, and a peer silent for too long is gone. */
