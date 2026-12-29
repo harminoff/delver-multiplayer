@@ -127,6 +127,17 @@ final class FloorFlames {
         return body.array();
     }
 
+    /** Host: whether this player could see any of the flames a message tells of (all of it, the level count too), or it tells of none. */
+    static boolean shows(Sight sight, Peer peer, byte[] message) {
+        ByteBuffer body = ByteBuffer.wrap(message);
+        int count = body.getInt(4);
+        if (count == 0) return peer.here();
+        for (int at = 8; at + FLAME <= message.length; at += FLAME) {
+            if (sight.shows(peer, body.getFloat(at + 4), body.getFloat(at + 8), body.getFloat(at + 12))) return true;
+        }
+        return false;
+    }
+
     // Showing
 
     /** The flames this player's game has on the floor now (the level count is read already). */

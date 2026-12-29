@@ -22,7 +22,9 @@ import java.io.DataOutputStream;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -56,7 +58,7 @@ import java.util.Set;
  * experience, keys, pack or equipment (a pickup, a drop, a kill), every ten seconds anyway, and when it
  * leaves or closes. A player who drops out keeps what was last received.
  *
- * The waiting room (from 0.3.5; several guests from protocol 5): hosting from the Multiplayer window first
+ * The waiting room: hosting from the Multiplayer window first
  * opens a room, on the menu or over the game being played, before any run is started. The host listens (and its
  * Steam lobby is made) as for a run, can invite online Steam friends from the window, and up to partySize() - 1
  * players who join are let in by the same rules as a run's (the run's records are read from its save) but not
@@ -64,8 +66,7 @@ import java.util.Set;
  * (Link.ROOM, both ways: the host lists everyone to every guest). The host can remove any one guest (they are
  * not let back into this room) or close the room; a guest who leaves or drops leaves the others in it. The
  * host's Start, once every guest is ready, starts the run as F9 does, keeping the room's connections, and
- * welcomes every guest at that moment with their slot and character, so all the games start together. A
- * joiner whose mod predates the room is told to update, or to join once the run has started. F9 still hosts
+ * welcomes every guest at that moment with their slot and character, so all the games start together. F9 still hosts
  * at once, and a run being hosted still takes joiners at any time, as before.
  *
  * Ending: the host's F11, quitting to the menu, or closing the window ends the session; the run is saved by
@@ -75,21 +76,11 @@ import java.util.Set;
  */
 final class Session {
     /**
-     * 2: HELLO also carries the player's file id, so a run recorded under it knows them by their Steam id.
-     * 5: more than two players: slots (WELCOME ends with the joiner's), Link.ROSTER, FROM and TO.
-     * 6: the mod check: HELLO ends with the joiner's mods that change the game, the host answers with its own
-     * (Link.MODS) first, and a joiner whose list is not the host's is refused (Mods).
+     * What the two games say to each other, as a number: only games that say the same one play together. It goes up with
+     * every change to what is said, so nothing in the mod has to understand another version's words. A Steam lobby says it,
+     * and a game that says another is not let join; by address, HELLO begins with it, and the host refuses in words.
      */
-    static final int PROTOCOL = 6;
-    /** The byte at the end of a HELLO (after the mods): this game can take a Custom Game level of floors (Link.FLOORS). */
-    private static final byte FLOORS_AWARE = 1;
-    /** Host: the players whose HELLO said they can take a level of floors, by identity. */
-    private final Set<String> knowFloors = new HashSet<String>();
-
-    /** Host: whether this player's game can take a Custom Game level of floors (Link.FLOORS). */
-    boolean knowsFloors(Peer peer) {
-        return peer != null && peer.id != null && knowFloors.contains(peer.id);
-    }
+    static final int PROTOCOL = 7;
 
     /** PROTOCOL, or in a test game the number protocol=N says (to see how an older or newer game is refused). */
     static int protocol() {
@@ -109,6 +100,8 @@ final class Session {
      * so it could go to 256.
      */
     static final int MAX_PLAYERS = 8;
+    /** The most a test game takes when party=N asks for more than MAX_PLAYERS (pretend players: tools/crowd). Slots are a byte. */
+    private static final int MOST_IN_A_TEST = 255;
     /** The fewest players a host can choose, and how many a host takes until it chooses (Settings.PLAYERS). */
     static final int MIN_PLAYERS = 2, DEFAULT_PLAYERS = 4;
     /** The camp's level number. A first run begins above it, in the wilderness (-1); the dungeon is below. */
@@ -271,19 +264,25 @@ final class Session {
      * How many players this game's session takes when it hosts, the host among them: the host's choice, kept in
      * its settings (Settings.PLAYERS, MIN_PLAYERS to MAX_PLAYERS, DEFAULT_PLAYERS until chosen). The one answer
      * for the waiting room and for a run being played alike: who is let in, the refusal, the free places shown and
-     * the Steam lobby's full mark all go by it. A test game may set it with party=N, which wins over the setting.
+     * the Steam lobby's full mark all go by it. A test game may set it with party=N, which wins over the setting and may
+     * go past MAX_PLAYERS (mostPlayers).
      */
     static int partySize() {
         String asked = Dev.value("party");
         if (asked != null) {
             try {
                 int wanted = Integer.parseInt(asked.trim());
-                if (wanted >= MIN_PLAYERS && wanted <= MAX_PLAYERS) return wanted;
+                if (wanted >= MIN_PLAYERS && wanted <= mostPlayers()) return wanted;
             } catch (NumberFormatException notANumber) {
                 // the setting
             }
         }
         return Settings.number(Settings.PLAYERS, DEFAULT_PLAYERS, MIN_PLAYERS, MAX_PLAYERS);
+    }
+
+    /** The most players a session here can ever have: MAX_PLAYERS, but in a test game with party=N. */
+    static int mostPlayers() {
+        return Dev.value("party") != null ? MOST_IN_A_TEST : MAX_PLAYERS;
     }
 
     /** How many players are in this host's session now, the host among them: its room's, or its run's. */
@@ -741,19 +740,11 @@ final class Session {
                 out.writeUTF(Identity.id());
                 out.writeUTF(Identity.name());
                 out.writeUTF(Identity.alias());
-                // From 0.3.5: this game can wait in a waiting room, and how it looks there. Older hosts read no further.
-                // (Test option oldhello: say only what 0.3.4 says, to see how a host's room answers an older game.)
-                if (!Dev.has("oldhello")) {
-                    out.writeByte(1);
-                    out.writeUTF(Main.myFigure());
-                    // From protocol 6: this game's mods that change the game (Mods). Test option modsgarbage: a broken list.
-                    java.util.List<Mods.Entry> mine = Mods.counted();
-                    out.writeUTF(Dev.has("modsgarbage") ? Mods.garbage() : Mods.text(mine));
-                    Main.log("asking to join with these mods: " + Mods.describe(mine) + (Dev.has("modsgarbage") ? " (test: a broken list is sent instead)" : ""));
-                    // After the mods: this game can take a Custom Game level of floors (Link.FLOORS). Older hosts read no
-                    // further. (Test option nofloors: say nothing of it, as 0.5.3 does.)
-                    if (!Dev.has("nofloors")) out.writeByte(FLOORS_AWARE);
-                }
+                out.writeUTF(Main.myFigure());
+                // This game's mods that change the game (Mods). Test option modsgarbage: a broken list.
+                java.util.List<Mods.Entry> mine = Mods.counted();
+                out.writeUTF(Dev.has("modsgarbage") ? Mods.garbage() : Mods.text(mine));
+                Main.log("asking to join with these mods: " + Mods.describe(mine) + (Dev.has("modsgarbage") ? " (test: a broken list is sent instead)" : ""));
                 link.send(Link.HELLO, bytes.toByteArray());
             } catch (IOException impossible) {
                 throw new IllegalStateException(impossible);
@@ -791,44 +782,37 @@ final class Session {
     private void answer(Link link, byte[] hello) {
         int protocol = -1;
         String id = null, name = "", alias = "", figure = Figure.DEFAULT, modsText = null;
-        boolean roomAware = false, floorsAware = false;
         try {
             DataInputStream in = new DataInputStream(new ByteArrayInputStream(hello));
             protocol = in.readInt();
-            id = in.readUTF();
-            name = Identity.cleanName(in.readUTF());
-            alias = in.readUTF();
-            if (in.available() > 0) {
-                roomAware = (in.readByte() & 1) != 0;
+            // Another version's words are not read any further: it is refused below.
+            if (protocol == protocol()) {
+                String said = in.readUTF();
+                name = Identity.cleanName(in.readUTF());
+                alias = in.readUTF();
                 figure = in.readUTF();
+                modsText = in.readUTF();   // checked below, as text, by Mods.parse
+                id = said;
             }
-            // From protocol 6: the joiner's mods (checked below, as text, by Mods.parse).
-            if (in.available() > 0) modsText = in.readUTF();
-            // Then whether it can take a Custom Game level of floors (Floors); 0.5.3 and before say nothing.
-            if (in.available() > 0) floorsAware = (in.readByte() & FLOORS_AWARE) != 0;
         } catch (IOException unreadable) {
-            // refused below (a hello cut short after its first four parts is from an older game: no room)
+            // It did not say who it is: refused below.
         }
         // Over Steam, Steam itself says who is at the other end: a Steam id claimed must be that one.
         String vouched = link.verifiedId();
-        String who = (name.isEmpty() ? "a player" : name) + " (" + id + ", " + link.carrierName() + (vouched != null ? " as " + vouched : "") + ")";
+        String who = (name.isEmpty() ? "a player" : name) + " (" + (id == null ? "it did not say who" : id) + ", " + link.carrierName() + (vouched != null ? " as " + vouched : "") + ")";
         String refusal = null;
         Game game = Game.instance;
         boolean returning = false;
         String knownAs = null;
-        if (id != null) {
-            if (floorsAware) knowFloors.add(id);
-            else knowFloors.remove(id);
-        }
         if (protocol != protocol()) refusal = "The host has a different version of the multiplayer mod";
         else if (!Identity.valid(id)) refusal = "Your game did not say who you are";
         else if (vouched != null && Identity.isSteam(id) && !id.equals(vouched)) refusal = "Your game said it was another Steam player";
         // The same version of this mod: the host's mods go first, whatever the answer, so a joiner refused for its
         // mods can show what the host has. Then the joiner's are checked against them (Mods).
-        if (protocol == protocol()) sendMods(link);
+        if (id != null) sendMods(link);
         if (refusal == null) refusal = modsRefusal(modsText, who);
         if (refusal == null && state == State.ROOM) {
-            intoRoom(link, id, name, alias, roomAware, figure, who);
+            intoRoom(link, id, name, alias, figure, who);
             return;
         }
         if (refusal != null) {
@@ -876,7 +860,7 @@ final class Session {
 
     /**
      * WELCOME: flags (a character comes; the run began in the tutorial), the host's name, the character's length
-     * and the character, then (protocol 5) the joiner's slot.
+     * and the character, then the joiner's slot.
      */
     private static byte[] welcome(byte[] character, boolean tutorial, int slot) {
         try {
@@ -930,7 +914,7 @@ final class Session {
     }
 
     /** A player said who they are while the room is open: let in by the run's rules, or refused. */
-    private void intoRoom(Link link, String id, String name, String alias, boolean roomAware, String figure, String who) {
+    private void intoRoom(Link link, String id, String name, String alias, String figure, String who) {
         String refusal = null;
         boolean returning = false;
         String knownAs = null;
@@ -938,7 +922,6 @@ final class Session {
         int others = guests.size() - (again != null ? 1 : 0);
         if (removed.contains(id)) refusal = "The host removed you from this waiting room";
         else if (others + 1 >= partySize()) refusal = fullText();
-        else if (!roomAware) refusal = "The host is in a waiting room, which needs version 0.3.5 or later of the multiplayer mod: update it, or join once the run has started";
         else if (roomRun != null && roomRun.member(id)) returning = true;
         else if (roomRun != null && Identity.isSteam(id) && !Identity.isSteam(alias) && Identity.valid(alias) && roomRun.member(alias)) {
             returning = true;
@@ -986,10 +969,10 @@ final class Session {
 
     /**
      * Host: what each guest's game shows of the room. ROOM, host to guest: the host's name and figure, the run, a
-     * byte of flags for the guest it is sent to (1 ready, 2 in the run already); then (from protocol 5) a byte
+     * byte of flags for the guest it is sent to (1 ready, 2 in the run already); then a byte
      * count and for each player in the room, the host first and then the guests in the order they came: the name,
      * the figure, and a byte of flags (ROW_READY, ROW_IN_RUN, ROW_YOU for the guest it is sent to, ROW_HOST);
-     * then (from 0.4.0) a byte: how many players the room takes (partySize), so every game shows the same free
+     * then a byte: how many players the room takes (partySize), so every game shows the same free
      * places. Names only, never an identity.
      */
     private void sendRoom() {
@@ -1030,8 +1013,8 @@ final class Session {
                         DataInputStream in = new DataInputStream(new ByteArrayInputStream(message.body));
                         boolean ready = (in.readByte() & 1) != 0;
                         String figure = shownAs(in.readUTF());
-                        // Since 0.5.0: the guest's mods now, and whether a switch of theirs waits for a restart.
-                        if (in.available() > 0) guestModsSaid(guest, in);
+                        // The guest's mods now, and whether a switch of theirs waits for a restart.
+                        guestModsSaid(guest, in);
                         if (ready != guest.ready) Main.log(guest.shown() + (ready ? " is ready" : " is not ready"));
                         if (ready != guest.ready || !figure.equals(guest.figure)) roomDirty = true;
                         guest.ready = ready;
@@ -1192,29 +1175,26 @@ final class Session {
             if (roomRunText.length() > 60) roomRunText = roomRunText.substring(0, 60);
             int flags = in.readByte();
             roomReturning = (flags & 2) != 0;
-            // From protocol 5: everyone in the room, host first.
+            // Everyone in the room, host first.
             java.util.List<RoomRow> rows = new java.util.ArrayList<RoomRow>();
-            int size = 0;
-            if (in.available() > 0) {
-                int count = in.readUnsignedByte();
-                for (int i = 0; i < count; i++) {
-                    String name = Identity.cleanName(in.readUTF());
-                    String figure = shownAs(in.readUTF());
-                    int said = in.readUnsignedByte();
-                    if (rows.size() >= ROWS_READ) continue;
-                    boolean host = (said & ROW_HOST) != 0;
-                    rows.add(new RoomRow(name.isEmpty() ? (host ? "The host" : "A player") : name, figure, host, (said & ROW_READY) != 0, (said & ROW_IN_RUN) != 0,
-                            (said & ROW_YOU) != 0));
-                }
-                // From 0.4.0: how many players the room takes, the host's choice.
-                if (in.available() > 0) size = Math.max(MIN_PLAYERS, Math.min(MAX_PLAYERS, in.readUnsignedByte()));
+            int count = in.readUnsignedByte();
+            for (int i = 0; i < count; i++) {
+                String name = Identity.cleanName(in.readUTF());
+                String figure = shownAs(in.readUTF());
+                int said = in.readUnsignedByte();
+                if (rows.size() >= ROWS_READ) continue;
+                boolean host = (said & ROW_HOST) != 0;
+                rows.add(new RoomRow(name.isEmpty() ? (host ? "The host" : "A player") : name, figure, host, (said & ROW_READY) != 0, (said & ROW_IN_RUN) != 0,
+                        (said & ROW_YOU) != 0));
             }
+            // How many players the room takes, the host's choice.
+            int size = Math.max(MIN_PLAYERS, Math.min(MAX_PLAYERS, in.readUnsignedByte()));
             StringBuilder seen = new StringBuilder();
             for (RoomRow row : rows) seen.append(seen.length() == 0 ? "" : ", ").append(row.name).append(row.host ? " (host)" : row.you ? " (this game)" : "").append(row.ready ? " ready" : "");
-            if (size > 0) seen.append("; takes ").append(size).append(" players");
+            seen.append("; takes ").append(size).append(" players");
             if (!seen.toString().equals(roomSeen)) {
                 roomSeen = seen.toString();
-                Main.log("the waiting room now: " + (rows.isEmpty() ? "(no list)" : roomSeen));
+                Main.log("the waiting room now: " + roomSeen);
             }
             roomRows = rows;
             roomSizeSaid = size;
@@ -1223,7 +1203,7 @@ final class Session {
         }
     }
 
-    /** Joiner: what the host's game shows of this player in its room, and (since 0.5.0) its mods as they are now. */
+    /** Joiner: what the host's game shows of this player in its room, and its mods as they are now. */
     private void sendMine() {
         if (asking == null) return;
         figureSent = Main.myFigure();
@@ -1292,10 +1272,10 @@ final class Session {
     private String modsSent = "";
     private float modsClock;
 
-    /** Host: a guest's room message carried its mods now (since 0.5.0). A list that does not read leaves them unknown. */
+    /** Host: a guest's room message carried its mods now. A list that does not read leaves them unknown. */
     private void guestModsSaid(Guest guest, DataInputStream in) throws IOException {
         String text = in.readUTF();
-        boolean waiting = in.available() > 0 && in.readByte() != 0;
+        boolean waiting = in.readByte() != 0;
         java.util.List<Mods.Entry> mods;
         try {
             mods = Mods.parse(text);
@@ -1422,7 +1402,7 @@ final class Session {
                 character = new byte[length];
                 in.readFully(character);
             }
-            slot = in.available() > 0 ? in.readUnsignedByte() : 1;
+            slot = in.readUnsignedByte();
         } catch (IOException unreadable) {
             main.tell("The host's answer could not be read");
             asking.close();

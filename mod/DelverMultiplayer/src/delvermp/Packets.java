@@ -25,6 +25,7 @@ final class Packets {
     }
 
     final Carrier carrier;
+    final Squeezer squeezer = new Squeezer();
     private final Arrivals arrivals;
     private final Map<String, PacketLink> links = new HashMap<String, PacketLink>();
     /** Closed links, still sending their last packets, and when each closed. */
@@ -83,6 +84,7 @@ final class Packets {
         for (PacketLink link : links.values()) {
             if (link.open()) link.flush();
         }
+        squeezer.frameOver();
     }
 
     /** For PacketLink.finish, which waits on the game's thread: packets are read and handed on, nothing else. */

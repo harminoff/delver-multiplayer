@@ -6,7 +6,7 @@
 
 Co-op for Delver, for two to eight players: you and your friends in the same dungeon, in the same run.
 
-[b]An early test release.[/b] Tested with up to eight games on one PC, and played with friends. [b]Every player needs this mod[/b] (subscribe and set it up, below), on the same version: 0.5 doesn't play with 0.4 or older. Tell us what breaks.
+[b]An early test release.[/b] Tested with up to eight games on one PC, and played with friends. [b]Every player needs this mod[/b] (subscribe and set it up, below), on the same version: 0.7.0 doesn't play with older ones. Tell us what breaks.
 
 [h2]What you get[/h2]
 [list]
@@ -50,7 +50,7 @@ The main menu and the pause menu each have a [b]Multiplayer[/b] button. Everythi
 [*][b]Join a Steam friend[/b] and [b]Find a public game[/b] list friends hosting now and runs anyone can join. Press Join beside one.
 [*][b]Join by address:[/b] type the host's address and press Join.
 [*][b]Leave[/b] (joiner) or [b]End the session[/b] (host; the run is saved, and it ends for everyone).
-[*][b]Your player:[/b] the figure the others see you as, whether names show over heads, and your name (with Steam: your Steam name).
+[*][b]Your player:[/b] the figure the others see you as, whether names show over heads, your ping while playing, and your name (with Steam: your Steam name).
 [*][b]Mods:[/b] switch your mods that change the game on or off before a run.
 [/list]
 [b]Finding each other:[/b] be Steam friends, with Steam running. One of you hosts; the others open Join a Steam friend and pick them: no addresses, no ports. The host can also invite from the waiting room or from Steam (Shift+Tab). Unless you tick Public, only your Steam friends can join your run.

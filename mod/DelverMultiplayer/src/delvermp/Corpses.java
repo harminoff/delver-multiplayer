@@ -22,8 +22,8 @@ import java.util.Map;
  * Corpses: where they lie, how battered they are and which are gone, the same in every game.
  *
  * A corpse is a thing of its own in the game, with ten health: blows, fire and explosions push it about and in the
- * end burst it. Each game makes one when a monster dies there (Fight), and before 0.5.3 each then counted only its
- * own player's blows, so a corpse burst in one game and lay whole in the others.
+ * end burst it. Each game makes one when a monster dies there (Fight), and left to itself would count only its
+ * own player's blows: a corpse would burst in one game and lie whole in the others.
  *
  * The host numbers its corpses and tells the joiners all of them when something changes, and every two seconds
  * (Link.CORPSES): number, place, health, the flame on it. A joiner's game pairs each with its own corpse of the same
@@ -32,7 +32,7 @@ import java.util.Map;
  * to the host (CORPSE_HIT), whose own corpse takes the same. A copy the host has no corpse for is taken away (one that
  * rose again), and a corpse this game has no copy of is asked for and sent whole (CORPSE_ASK, CORPSE).
  *
- * Until a host has sent its first list (0.5.2 and before never do), a joiner's corpses are its own, as before.
+ * Until the host has sent its first list, a joiner's corpses are its own, as before.
  */
 final class Corpses extends Feature {
     private static final Charset UTF8 = Charset.forName("UTF-8");

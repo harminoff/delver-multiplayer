@@ -42,7 +42,7 @@ import java.util.Set;
  * own, as Mirror does for monsters). An item that appears later (a monster's drops, what a crate gives,
  * what the host's player drops or throws) gets the next number and is sent whole (EntityBytes); one that
  * goes (picked up, smashed) is taken away in the joiners' games. Where each lies is sent twenty times a
- * second, only those that moved, and the full list once a second. A player who joins while the host is in
+ * second, only those that moved (less often to a joiner far from them), and the full list now and then (Updates). A player who joins while the host is in
  * the level gets the level alone (levelSentTo) and a manifest of the numbers as they are now, alone; the
  * others are not disturbed. What one joiner's game could not find, or asks for, goes to that joiner alone.
  *
@@ -72,14 +72,11 @@ import java.util.Set;
  * level and numbers it (PLACED); this game's copy then lies where the host has it. An item the host cannot
  * take (the party has changed level meanwhile) is sent back and goes into the inventory again.
  *
- * Gold: whoever picks it up has all of it (until 0.5.2 the host split each find evenly). GIVE still says how
- * much of it is the joiner's, which is now the whole find, so an older joiner's game does the same.
+ * Gold: whoever picks it up has all of it.
  *
  * Giving gold (giveGold, from the Multiplayer window's Give gold page): the gold leaves the giver at once. A
  * joiner sends PAY to the host (a token of its own, the slot it is for, how much); the host adds it to its own
- * player or sends it on as GOLD, and answers PAY with whether it was done; if not, the giver has it back. An
- * older host knows no PAY and never answers: the gold comes back after PAY_TIMEOUT. An older joiner who is given
- * gold takes GOLD as a find it has all of, so it has the gold, only with other words.
+ * player or sends it on as GOLD, and answers PAY with whether it was done; if not, the giver has it back.
  */
 final class Loot extends Feature {
     /** What is shared: items lying in a level, except an arrow in flight or a lit bomb (those are attacks). */
@@ -101,16 +98,14 @@ final class Loot extends Feature {
         return !(entity instanceof FusedBomb && ((FusedBomb) entity).isLit);
     }
 
-    private static final float SEND_EVERY = 0.05f, ALL_EVERY = 1f;
     /** How long the joiner waits for an answer to a pickup before it may ask again. */
     private static final float ASK_TIMEOUT = 5f;
     /** The game's own reach for using an item (Item.use). */
     private static final float USE_REACH = 1.1f;
     /** A dropped item is sent once it has lain still this long, or once it has been falling this long. */
     private static final float STILL_FOR = 0.1f, FALLING_FOR = 2f;
-    private static final byte ALL = 1;
-    /** One entry of a state message: number, x, y, z, roll. */
-    private static final int ENTRY = 4 + 16;
+    /** What a state message says of an item (Shorthand): the place, and its roll in degrees. */
+    private static final int X = 0, Y = 1, Z = 2, ROLL = 3, FIELDS = 4;
 
     /** How a pickup was asked for. LATE: this game had already taken it (a path not caught beforehand). */
     static final byte BY_USE = 0, BY_CLICK = 1, BY_TOUCH = 2, LATE = 3;
@@ -131,8 +126,7 @@ final class Loot extends Feature {
     private int levelsShared;
     /** The highest number the manifest gave out; anything after it appeared later. */
     int manifestTop;
-    private float sendClock, allClock;
-    private final IntMap<float[]> sent = new IntMap<float[]>();
+    private Updates updates;
     private final IntSet present = new IntSet();
     /** Who took each item that went in this level (by number): a slot, the host's 0. For a refusal's message. */
     private final IntMap<Integer> takenBy = new IntMap<Integer>();
@@ -161,6 +155,7 @@ final class Loot extends Feature {
     /** Where the host last said each numbered item lies: x, y, z, roll, and 1 once this game has put it there. */
     private final IntMap<float[]> target = new IntMap<float[]>();
     private final IntSet asked = new IntSet();
+    private final Shorthand.Heard heard = new Shorthand.Heard(FIELDS);
     /** Pickups waiting for the host's answer, by level and number (see key). */
     private final Map<Long, Asked> requested = new HashMap<Long, Asked>();
     /** Items this player put down, waiting for the host to take them into its level. */
@@ -224,14 +219,19 @@ final class Loot extends Feature {
     }
 
     @Override
+    void attach(Main main) {
+        super.attach(main);
+        updates = new Updates(main);
+    }
+
+    @Override
     void levelShared(Game game) {
         level = game.level;
-        sent.clear();
+        updates.clear();
         target.clear();
+        heard.clear();
         asked.clear();
         restoreTouch();
-        sendClock = 0f;
-        allClock = ALL_EVERY;
         if (main.hosting()) {
             main.send(Link.LOOT_MANIFEST, numberLevel(game));
         } else {
@@ -282,13 +282,12 @@ final class Loot extends Feature {
         if (level != game.level) {
             // Nobody had this level from Loot's side (everyone else had gone): a fresh start, for them alone.
             level = game.level;
-            sent.clear();
-            sendClock = 0f;
-            allClock = ALL_EVERY;
+            updates.clear();
             main.sendTo(peer, Link.LOOT_MANIFEST, numberLevel(game));
             Main.log("loot: the level went to " + peer + " alone, with nobody else in it: numbered afresh");
         } else {
             main.sendTo(peer, Link.LOOT_MANIFEST, describeNumbered());
+            updates.afresh(peer);
             Main.log("loot: the level went to " + peer + " alone: sent them the " + ids.size() + " item number(s) of level " + epoch + " as they are now"
                     + count(level));
         }
@@ -330,6 +329,7 @@ final class Loot extends Feature {
     /** A player went, the session going on: on the host, what was given to them and never reached them comes back. */
     @Override
     void left(Peer peer) {
+        updates.left(peer);
         Array<Promise> owed = promised.remove(peer);
         if (!main.hosting() || owed == null || owed.size == 0) return;
         Player kept = null;
@@ -368,7 +368,6 @@ final class Loot extends Feature {
         item.isActive = true;
         EntityBytes.place(level, item, promise.tag < 0 || promise.tag > 2 ? 0 : promise.tag);
         int number = ids.assign(item);
-        remember(number, item);
         takenBy.remove(promise.number);
         putBack++;
         spawn(number, item, promise.tag, "put back: it never reached " + peer, null, null);
@@ -397,8 +396,9 @@ final class Loot extends Feature {
     void stopped() {
         restoreTouch();   // this game's level is its own world again
         ids.clear();
-        sent.clear();
+        updates.clear();
         target.clear();
+        heard.clear();
         asked.clear();
         requested.clear();
         dropped.clear();
@@ -416,7 +416,6 @@ final class Loot extends Feature {
 
     @Override
     void frame(Game game, boolean together) {
-        tickPaying(game);
         if (level == null || game.level != level) return;
         if (test != null) test.frame(game, together);
         if (main.hosting()) host(game);
@@ -426,46 +425,25 @@ final class Loot extends Feature {
     // Host
 
     private void host(Game game) {
-        float delta = Gdx.graphics.getDeltaTime();
-        sendClock += delta;
-        allClock += delta;
-        boolean send = sendClock >= SEND_EVERY;
-        if (send) sendClock = 0f;
-        boolean all = send && allClock >= ALL_EVERY;
-        if (all) allClock = 0f;
-
-        ByteArrayOutputStream bytes = new ByteArrayOutputStream(1024);
-        DataOutputStream out = new DataOutputStream(bytes);
-        int count = 0;
+        boolean send = updates.begin(epoch, Gdx.graphics.getDeltaTime(), false);
         present.clear();
-        try {
-            Array<Entity>[] lists = Ids.lists(level);
-            for (int tag = 0; tag < lists.length; tag++) {
-                Array<Entity> list = lists[tag];
-                if (list == null) continue;
-                for (int i = 0; i < list.size; i++) {
-                    Entity entity = list.get(i);
-                    int number = ids.of(entity);
-                    if (number == 0) {
-                        if (!lying(entity)) continue;
-                        number = ids.assign(entity);
-                        spawn(number, entity, tag, "appeared");
-                    } else if (!entity.isActive) {
-                        continue;
-                    }
-                    present.add(number);
-                    if (!send || (!all && !changed(number, entity))) continue;
-                    remember(number, entity);
-                    out.writeInt(number);
-                    out.writeFloat(entity.x);
-                    out.writeFloat(entity.y);
-                    out.writeFloat(entity.z);
-                    out.writeFloat(entity.roll);
-                    count++;
+        Array<Entity>[] lists = Ids.lists(level);
+        for (int tag = 0; tag < lists.length; tag++) {
+            Array<Entity> list = lists[tag];
+            if (list == null) continue;
+            for (int i = 0; i < list.size; i++) {
+                Entity entity = list.get(i);
+                int number = ids.of(entity, tag, i);
+                if (number == 0) {
+                    if (!lying(entity)) continue;
+                    number = ids.assign(entity);
+                    spawn(number, entity, tag, "appeared");
+                } else if (!entity.isActive) {
+                    continue;
                 }
+                present.add(number);
+                if (send && updates.wants(number, entity.x, entity.y, entity.z)) updates.tell(number, record(entity));
             }
-        } catch (IOException impossible) {
-            throw new IllegalStateException(impossible);
         }
 
         // Gone from the level: picked up by the host's player, smashed, burnt...
@@ -475,7 +453,7 @@ final class Loot extends Feature {
             int number = numbers.get(i);
             if (present.contains(number)) continue;
             Entity gone = ids.forget(number);
-            sent.remove(number);
+            updates.gone(number);
             boolean held = gone instanceof Item && player.inventory.contains((Item) gone, true);
             if (held) takenByHost++;
             if (held || gone instanceof Gold || gone instanceof Key || gone instanceof Missile || gone instanceof ItemStack) takenBy.put(number, 0);
@@ -486,27 +464,18 @@ final class Loot extends Feature {
                     + (gone instanceof Gold ? " (" + ((Gold) gone).goldAmount + " gold)" : ""));
         }
 
-        if (send && (count > 0 || all)) {
-            ByteBuffer body = ByteBuffer.allocate(9 + bytes.size());
-            body.putInt(epoch).put(all ? ALL : 0).putInt(count).put(bytes.toByteArray());
-            main.send(Link.LOOT_STATE, body.array());
-        }
+        if (send) updates.send(Link.LOOT_STATE);
     }
 
     // Giving gold
 
     /** The most gold one gift may be: far more than a run holds, and far from where the sums would run over. */
     static final int MOST_GOLD = 1000000;
-    /** How long a joiner waits for the host's word on a gift before the gold comes back. */
-    private static final float PAY_TIMEOUT = 8f;
 
     /** Joiner: gold this player gave, not yet answered by the host. */
     private static final class Pay {
         final Peer to;
         final int amount;
-        float age;
-        /** No answer in time: the gold is back here. Kept, so that a late yes takes it away again. */
-        boolean back;
 
         Pay(Peer to, int amount) {
             this.to = to;
@@ -547,10 +516,10 @@ final class Loot extends Feature {
         goldBefore = player.gold;
     }
 
-    /** Host: gold for this joiner from the player in slot giver. The last byte says it is a gift, not a find. */
+    /** Host: gold for this joiner from the player in slot giver. */
     private void sendGift(Peer to, int amount, int giver) {
-        ByteBuffer body = ByteBuffer.allocate(10);
-        body.putInt(amount).putInt(amount).put((byte) giver).put((byte) 1);
+        ByteBuffer body = ByteBuffer.allocate(5);
+        body.putInt(amount).put((byte) giver);
         main.sendTo(to, Link.LOOT_GOLD, body.array());
     }
 
@@ -589,39 +558,22 @@ final class Loot extends Feature {
         boolean done = body.get() != 0;
         if (pay == null) return;
         if (done) {
-            if (pay.back) addGold(game.player, -pay.amount);
             main.tell("You gave " + pay.to.name() + " " + pay.amount + " gold");
         } else {
-            if (!pay.back) addGold(game.player, pay.amount);
+            addGold(game.player, pay.amount);
             main.tell(pay.to.name() + " could not take it. Your gold is back");
         }
         Main.log("loot: the host " + (done ? "passed on" : "sent back") + " " + pay.amount + " gold for " + pay.to + "; this player's gold now " + game.player.gold);
     }
 
-    private void tickPaying(Game game) {
-        if (paying.isEmpty()) return;
-        float delta = Gdx.graphics.getDeltaTime();
-        for (Pay pay : paying.values()) {
-            if (pay.back || (pay.age += delta) < PAY_TIMEOUT) continue;
-            pay.back = true;
-            addGold(game.player, pay.amount);
-            main.tell("Your gold is back: the host's game did not answer. It may need a newer version of the mod");
-        }
-    }
-
-    private boolean changed(int number, Entity entity) {
-        float[] last = sent.get(number);
-        return last == null || Math.abs(last[0] - entity.x) + Math.abs(last[1] - entity.y) + Math.abs(last[2] - entity.z) > 0.0005f
-                || Math.abs(last[3] - entity.roll) > 0.5f;
-    }
-
-    private void remember(int number, Entity entity) {
-        float[] last = sent.get(number);
-        if (last == null) sent.put(number, last = new float[4]);
-        last[0] = entity.x;
-        last[1] = entity.y;
-        last[2] = entity.z;
-        last[3] = entity.roll;
+    /** Host: how the item lies now, as a state message says it. */
+    private static int[] record(Entity entity) {
+        int[] now = new int[FIELDS];
+        now[X] = Shorthand.place(entity.x);
+        now[Y] = Shorthand.place(entity.y);
+        now[Z] = Shorthand.place(entity.z);
+        now[ROLL] = Math.round(entity.roll);
+        return now;
     }
 
     private void spawn(int number, Entity entity, int tag, String why) {
@@ -695,14 +647,9 @@ final class Loot extends Feature {
             return;
         }
         Item item = (Item) entity;
-        int share = 0;
-        if (item instanceof Gold) {
-            int amount = ((Gold) item).goldAmount;
-            share = amount;
-            Main.log("loot: " + from + " found " + amount + " gold, all theirs");
-        }
+        if (item instanceof Gold) Main.log("loot: " + from + " found " + ((Gold) item).goldAmount + " gold, all theirs");
         ids.forget(number);
-        sent.remove(number);
+        updates.gone(number);
         int tag = Ids.listOf(level, item);
         EntityBytes.remove(level, item);
         item.isActive = false;
@@ -713,8 +660,8 @@ final class Loot extends Feature {
         Array<Promise> owed = promised.get(from);
         if (owed == null) promised.put(from, owed = new Array<Promise>());
         owed.add(new Promise(epoch, number, tag, item));
-        ByteBuffer answer = ByteBuffer.allocate(13 + whole.length);
-        answer.putInt(theirs).putInt(number).put(how).putInt(share).put(whole);
+        ByteBuffer answer = ByteBuffer.allocate(9 + whole.length);
+        answer.putInt(theirs).putInt(number).put(how).put(whole);
         main.sendTo(from, Link.LOOT_GIVE, answer.array());
         // Everyone else: it is gone (their own ask for it, if any, is answered with a refusal when it comes).
         despawn(number, null, from);
@@ -751,7 +698,6 @@ final class Loot extends Feature {
         int list = tag < 0 || tag > 2 ? 0 : tag;
         EntityBytes.place(level, entity, list);
         int number = ids.assign(entity);
-        remember(number, entity);
         dropsPlaced++;
         ByteBuffer answer = ByteBuffer.allocate(12);
         answer.putInt(epoch).putInt(token).putInt(number);
@@ -824,7 +770,14 @@ final class Loot extends Feature {
 
     private void askedFor(ByteBuffer body, Peer from) {
         int theirs = body.getInt(), number = body.getInt();
-        if (theirs == epoch) resend(number, "asked for", from);
+        if (theirs != epoch) return;
+        if (number == 0) updates.afresh(from);
+        else resend(number, "asked for", from);
+    }
+
+    /** Joiner: asks for an item whole, or, with 0, for how they all lie, said afresh. */
+    private void askFor(int number) {
+        main.send(Link.LOOT_ASK, ByteBuffer.allocate(8).putInt(epoch).putInt(number).array());
     }
 
     private boolean current(Game game, int theirs) {
@@ -906,29 +859,32 @@ final class Loot extends Feature {
     }
 
     private void state(Game game, ByteBuffer body) {
-        int theirs = body.getInt();
-        boolean all = (body.get() & ALL) != 0;
-        int count = body.getInt();
-        if (!current(game, theirs) || body.remaining() < count * ENTRY) return;
+        if (!ready || game.level != level) return;
+        boolean taken = heard.read(body, epoch);
+        if (heard.lost()) {
+            Main.log("loot: a message on how the items lie was missed; asked the host to say it all afresh");
+            askFor(0);
+        }
+        if (!taken) return;
+        boolean all = heard.list;
+        int count = heard.count;
         IntSet listed = all ? new IntSet(count) : null;
         for (int i = 0; i < count; i++) {
-            int number = body.getInt();
-            float x = body.getFloat(), y = body.getFloat(), z = body.getFloat(), roll = body.getFloat();
+            int number = heard.numbers[i];
+            int[] now = heard.records[i];
             if (listed != null) listed.add(number);
             float[] at = target.get(number);
             if (ids.get(number) == null || at == null) {
                 if (!requested.containsKey(key(epoch, number)) && asked.add(number)) {
-                    ByteBuffer ask = ByteBuffer.allocate(8);
-                    ask.putInt(epoch).putInt(number);
-                    main.send(Link.LOOT_ASK, ask.array());
+                    askFor(number);
                     Main.log("loot: the host has an item " + number + " this game does not; asked for it");
                 }
                 continue;
             }
-            at[0] = x;
-            at[1] = y;
-            at[2] = z;
-            at[3] = roll;
+            at[0] = Shorthand.place(now[X]);
+            at[1] = Shorthand.place(now[Y]);
+            at[2] = Shorthand.place(now[Z]);
+            at[3] = now[ROLL];
         }
         if (!all) return;
         IntArray mine = ids.numbers().toArray();
@@ -944,7 +900,7 @@ final class Loot extends Feature {
         }
         allStates++;
         // In play every half a minute, and whenever the two games disagreed; in a test every five seconds.
-        if (stale > 0 || count != ids.size() || allStates % (test != null ? 5 : 30) == 1) {
+        if (stale > 0 || count != ids.size() || test != null || allStates % 6 == 1) {
             Main.log("loot check: level " + epoch + ", the host lists " + count + " item(s), this game has " + ids.size() + " numbered"
                     + (stale > 0 ? ", " + stale + " stale taken away" : "") + "; over the run: " + given + " given, " + refused + " refused, "
                     + dropsPlaced + " drops placed, " + strays + " strays taken away");
@@ -957,7 +913,6 @@ final class Loot extends Feature {
     private void given(Game game, ByteBuffer body) {
         int theirs = body.getInt(), number = body.getInt();
         byte how = body.get();
-        int share = body.getInt();
         byte[] whole = new byte[body.remaining()];
         body.get(whole);
         Asked asked = requested.remove(key(theirs, number));
@@ -977,13 +932,7 @@ final class Loot extends Feature {
             Main.log("loot: this game had already taken its copy of " + name(local) + " " + number + "; keeping that one");
         }
         if (how == LATE || (asked != null && asked.how == LATE)) {
-            // This game already has it; only gold needs putting right (it took the whole find).
-            int had = asked != null ? asked.amount : 0;
-            if (local instanceof Gold && had > share) {
-                player.gold -= had - share;
-                goldBefore = player.gold;
-                Main.log("loot: kept " + share + " of the " + had + " gold this game had taken; the rest is the host's (gold now " + player.gold + ")");
-            }
+            // This game already has it.
             if (local != null && level != null) EntityBytes.remove(level, local);
             given++;
             acknowledge(theirs, number);
@@ -1008,7 +957,7 @@ final class Loot extends Feature {
             item.z = player.z;
         }
         given++;
-        pickUp(game, item, how, share, number);
+        pickUp(game, item, how, number);
     }
 
     /** Joiner: tells the host this game has the item it gave (GOT), so it is not put back should this player leave. */
@@ -1031,9 +980,8 @@ final class Loot extends Feature {
     }
 
     /** Puts an item the host gave into this player's hands or pack, as the game's own pickup does. */
-    private void pickUp(Game game, Item item, byte how, int share, int number) {
+    private void pickUp(Game game, Item item, byte how, int number) {
         Player player = game.player;
-        if (item instanceof Gold) ((Gold) item).goldAmount = share;
         item.isActive = true;
         item.xa = 0f;
         item.ya = 0f;
@@ -1068,14 +1016,14 @@ final class Loot extends Feature {
             return;
         }
         Main.log("loot: picked up " + name(item) + " " + number + " (" + how(how) + ")"
-                + (item instanceof Gold ? ": " + share + " gold, now " + player.gold : "")
+                + (item instanceof Gold ? ": " + ((Gold) item).goldAmount + " gold, now " + player.gold : "")
                 + (dragged ? ", in hand on the cursor" : "") + (player.inventory.contains(item, true) ? "; it is in the pack" : ""));
     }
 
     private void refused(Game game, ByteBuffer body) {
         int theirs = body.getInt(), number = body.getInt();
         byte how = body.get(), why = body.get();
-        int taker = body.hasRemaining() ? body.get() & 0xff : 255;
+        int taker = body.get() & 0xff;
         Asked asked = requested.remove(key(theirs, number));
         refused++;
         if (asked != null && asked.how == LATE) {
@@ -1085,9 +1033,7 @@ final class Loot extends Feature {
                 ids.forget(number);
                 target.remove(number);
                 if (why == MOVING || why == UNREADABLE) {
-                    ByteBuffer ask = ByteBuffer.allocate(8);
-                    ask.putInt(epoch).putInt(number);
-                    main.send(Link.LOOT_ASK, ask.array());
+                    askFor(number);
                 }
             }
         }
@@ -1160,20 +1106,10 @@ final class Loot extends Feature {
     }
 
     private void gold(Game game, ByteBuffer body) {
-        int share = body.getInt(), found = body.getInt();
-        int finder = body.hasRemaining() ? body.get() & 0xff : 0;
-        boolean gift = body.hasRemaining() && body.get() != 0;
-        if (share < 0 || share > found) throw new IllegalArgumentException("a share of " + share + " of " + found + " gold");
-        Player player = game.player;
-        addGold(player, share);
-        Peer who = main.peer(finder);
-        if (gift) {
-            gotGold(player, who, share);
-            return;
-        }
-        // Only a host of 0.5.2 or before, which splits each find.
-        main.tell((who != null ? who.name() : "Another player") + " found " + found + " gold: " + share + " is yours");
-        Main.log("loot: " + (who != null ? who : "player " + finder) + " found " + found + " gold; this player's share is " + share + ", gold now " + player.gold);
+        int amount = body.getInt(), giver = body.get() & 0xff;
+        if (amount <= 0 || amount > MOST_GOLD) throw new IllegalArgumentException("a gift of " + amount + " gold");
+        addGold(game.player, amount);
+        gotGold(game.player, main.peer(giver), amount);
     }
 
     // Joiner, every frame

@@ -29,6 +29,9 @@ import java.util.concurrent.atomic.AtomicLong;
  * Options (in DELVERMP_TEST):
  *   standin      use this carrier instead of Steam (F9 hosts on it too; F10 joins "host" on it)
  *   refuse=P     refuse P percent of sends at random
+ *   lag=MS[:MORE]  what comes to this game takes MS milliseconds longer on the way, and up to MORE again at random; the order
+ *                is kept, so a late packet holds up those behind it, as with Steam's reliable sends. Given to both games
+ *                of a connection, the round trip is twice it. For seeing how play is at a distance
  *   goquiet=T    from T seconds after the game started, send nothing and read nothing, telling nobody (a peer
  *                that vanished without a word: only silence can show it)
  *   nofail       never report a broken connection (as if Steam never posted its session failure); without
@@ -48,25 +51,45 @@ final class StandInCarrier extends Carrier {
     private final String[] allowed;
     private final Random random = new Random(1);
     private final Map<String, Conn> conns = new ConcurrentHashMap<String, Conn>();
-    private final ConcurrentLinkedQueue<Packet> inbox = new ConcurrentLinkedQueue<Packet>();
+    private final ConcurrentLinkedQueue<Coming> inbox = new ConcurrentLinkedQueue<Coming>();
+    private final int lag, lagMore;
     private ServerSocket server;
     private boolean quiet;
     private final java.util.Set<String> refusedPeers = new java.util.HashSet<String>();
     private long quietDropped;
+
+    /** A packet on its way (lag=), and when it is here. */
+    private static final class Coming {
+        final Packet packet;
+        final long due;
+
+        Coming(Packet packet, long due) {
+            this.packet = packet;
+            this.due = due;
+        }
+    }
 
     static boolean wanted() {
         return Dev.has("standin");
     }
 
     StandInCarrier() {
-        String peer = Dev.value("peer");
+        this(Dev.value("peer"));
+    }
+
+    /** With this name as a peer (one program can be several: tools/crowd). */
+    StandInCarrier(String peer) {
         me = peer != null && !peer.isEmpty() ? peer : "joiner";
         refusePercent = number("refuse", 0);
+        String[] late = Dev.value("lag") == null ? new String[] {"0"} : Dev.value("lag").split(":");
+        lag = Integer.parseInt(late[0].trim());
+        lagMore = late.length > 1 ? Integer.parseInt(late[1].trim()) : 0;
         quietAfter = number("goquiet", -1) * 1000L;
         reportFailures = !Dev.has("nofail");
         String allow = Dev.value("allow");
         allowed = allow == null || allow.isEmpty() ? null : allow.split("\\+");
         Main.log("test stand-in carrier on: packets of at most " + PACKET + " bytes, " + refusePercent + "% of sends refused"
+                + (lag + lagMore > 0 ? ", " + lag + " to " + (lag + lagMore) + " ms on the way here" : "")
                 + (quietAfter >= 0 ? ", going quiet at " + quietAfter / 1000 + " s" : "") + (reportFailures ? "" : ", lost connections never reported")
                 + (allowed == null ? "" : ", only " + allow.replace('+', ' ') + " let in"));
     }
@@ -134,7 +157,10 @@ final class StandInCarrier extends Carrier {
                         DataOutputStream to = new DataOutputStream(s.getOutputStream());
                         while (true) {
                             byte[] packet = out.take();
-                            if (packet.length == 0) return;
+                            if (packet.length == 0) {
+                                s.close();
+                                return;
+                            }
                             to.writeInt(packet.length);
                             to.write(packet);
                             to.flush();
@@ -150,12 +176,15 @@ final class StandInCarrier extends Carrier {
                 public void run() {
                     try {
                         DataInputStream from = new DataInputStream(s.getInputStream());
+                        Random more = new Random(peer.hashCode());
+                        long due = 0L;
                         while (true) {
                             int length = from.readInt();
                             if (length < 1 || length > PACKET) throw new IOException("a packet of " + length + " bytes");
                             byte[] packet = new byte[length];
                             from.readFully(packet);
-                            if (!forgotten) inbox.add(new Packet(peer, packet, length));
+                            due = Math.max(due, PacketLink.now() + lag + (lagMore > 0 ? more.nextInt(lagMore + 1) : 0));
+                            if (!forgotten) inbox.add(new Coming(new Packet(peer, packet, length), due));
                         }
                     } catch (IOException ended) {
                         fail("reading: " + ended, 0);
@@ -169,6 +198,13 @@ final class StandInCarrier extends Carrier {
             broken = why;
             brokenAt = PacketLink.now() + sooner;
             Main.log("stand-in: the connection to " + peer + " is lost (" + why + ")" + (reportFailures ? "" : "; not reporting it (nofail)"));
+        }
+
+        /** Closed once what was sent has gone, as Steam's own closing of a session does. */
+        void finish() {
+            forgotten = true;
+            if (socket == null) close();
+            else out.add(new byte[0]);
         }
 
         void close() {
@@ -263,10 +299,23 @@ final class StandInCarrier extends Carrier {
     @Override
     Packet receive() {
         if (quietNow()) {
-            for (Packet unread; (unread = inbox.poll()) != null;) quietDropped++;
+            while (inbox.poll() != null) quietDropped++;
             return null;
         }
-        return inbox.poll();
+        // The first that is due: each peer's stay in order, and one peer's lateness is not another's.
+        long now = PacketLink.now();
+        java.util.Set<String> waiting = null;
+        for (java.util.Iterator<Coming> it = inbox.iterator(); it.hasNext(); ) {
+            Coming next = it.next();
+            if (waiting != null && waiting.contains(next.packet.from)) continue;
+            if (next.due <= now) {
+                it.remove();
+                return next.packet;
+            }
+            if (waiting == null) waiting = new java.util.HashSet<String>();
+            waiting.add(next.packet.from);
+        }
+        return null;
     }
 
     @Override
@@ -284,7 +333,7 @@ final class StandInCarrier extends Carrier {
     @Override
     void forget(String peer) {
         Conn conn = conns.remove(peer);
-        if (conn != null) conn.close();
+        if (conn != null) conn.finish();
     }
 
     @Override

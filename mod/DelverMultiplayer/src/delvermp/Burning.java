@@ -32,7 +32,7 @@ import java.nio.ByteBuffer;
  * A thing set alight in a joiner's game (a fire wand, a bomb, the player themself on fire) won its coin toss there.
  * The flame is taken off the copy and goes to the host with the blow (FIX_HIT), and the host's thing is set alight.
  *
- * Until a host has sent its first list (0.5.2 and before never do), a joiner's copies burn on their own as before.
+ * Until the host has sent its first list, a joiner's copies burn on their own as before.
  */
 final class Burning {
     private static final float EVERY = 1f;

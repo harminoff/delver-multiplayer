@@ -366,9 +366,8 @@ final class Fight {
         int before = monster.hp;
         if (damage <= 0 && stun <= 0.0001f && Math.abs(pushX) + Math.abs(pushY) < 0.0001f && carriesAll(monster, effects)) {
             // No blow, only more of what it carries already: the effect lasts on, and nothing else happens. The
-            // game's hit would play its sound and stop the monster in its tracks, and a joiner with an older
-            // version sends one every frame for a monster standing in a puddle of its game's. (An effect that is
-            // new to the monster, a thrown potion's, is a hit as before: it is alerted.)
+            // game's hit would play its sound and stop the monster in its tracks. (An effect that is new to the
+            // monster, a thrown potion's, is a hit as before: it is alerted.)
             for (StatusEffect effect : effects) monster.addStatusEffect(effect);
             return;
         }

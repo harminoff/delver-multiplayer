@@ -445,13 +445,13 @@ final class Monsters extends Feature {
 
         if (hostPaths == null) {
             hostPaths = new Paths();
-            hostPaths.InitForLevel(level);
+            hostPaths.use(Game.pathfinding, level);
             Game.pathfinding = hostPaths;
         }
         hostPaths.who = mine;
         for (Target target : targets.values()) {
             if (target.pathsLevel != level && target.peer.here()) {
-                target.paths.InitForLevel(level);
+                target.paths.use(hostPaths, level);
                 target.pathsLevel = level;
             }
         }
@@ -953,11 +953,8 @@ final class Monsters extends Feature {
         targets.clear();
         other = nobody;
         if (hostPaths == null) return;
+        Game.pathfinding = game != null && game.level != null ? hostPaths.plain(game.level) : new Pathfinding();
         hostPaths = null;
-        Pathfinding plain = new Pathfinding();
-        // A level of floors' paths are set up quickly (the game's own way takes minutes on a big one).
-        if (game != null && game.level != null && !Floors.paths(plain, game.level)) plain.InitForLevel(game.level);
-        Game.pathfinding = plain;
     }
 
     // For the test helper (HazardTest).

@@ -6,15 +6,26 @@ same dungeon, in the same run (up to eight, at the host's choice, since 0.4.0). 
 [RULES.md](RULES.md) (how a co-op run plays, and which rules are decided) and [CHANGELOG.md](CHANGELOG.md).
 Read the README section you need before changing that part; do not re-research what it already records.
 
-## Where it stands (2026-12-16)
+## Where it stands (2026-12-29)
 
-- **0.6.2 (2026-12-26), not uploaded yet**: players set up with **Harminoff's Mod Loader**, a Workshop item of its own
+- **Released: 0.7.0** (2026-12-29, uploaded when the owner asked; the commit headed "Release 0.7.0"; protocol 7). Called 0.6.3 while it was built. `Meter` (the log's `measure:` lines; `Link.PING`/`PONG`,
+  10 and 11), `Squeezer` (a message compressed once for all guests), `Updates` (each guest is sent what is near
+  them; `Mirror`, `Fixtures` and `Loot` tell it their things), `Sight` (how near each guest is to a place: `Updates`, the other
+  guests' positions and `Flight` go by it), `Shorthand` (how monsters, fixtures, items and
+  players stand, only what changed since that guest was last told; players in one message, `Link.PLACES`, 12), `Paths` (one map of ways for all players, each with only their own steps) and `Readout` ("Show ping while playing"). `MazeTest` puts up to eight games in a big maze, or each on a floor of
+  its own in a Custom Game level (`mazewalk=floor:K`: a flat level hides what stacked floors cost), `lag=MS` on the
+  stand-in delays what comes. `tools/run-crowd.sh` (2026-12-29) puts up to 254 pretend players (`tools/crowd`, one program, no
+  games, not in the package) on one test host. On a quiet PC 32 players hold 60 frames in a flat
+  and in a layered maze, and 64 do in the flat one; 64 in the layered one take 67 to 75% of the host's thread and
+  mostly hold it. For more, what comes next: what is in flight (after the monsters now the most of what is sent in a level of floors), the host's own work for each monster and
+  player (`Monsters`, `Sight` in a level of floors), movement that may be lost (Steam's unreliable sends; a new protocol). README "What a run costs" has the numbers.
+- **0.6.2 (2026-12-26, uploaded that day)**: players set up with **Harminoff's Mod Loader**, a Workshop item of its own
   (repository `C:\Programming\Repos\Delver Mod Loader`; its `PLAN.md` is the plan all our mods follow), with no launch
   line. The old line and `setup\DelverMultiplayerSetup.jar` go on working and must stay for good. The loader's item id is
   only in `workshop\loader-id.txt` (`{LOADER_ID}` in the texts); nothing uploads while that is empty. The Multiplayer
   window works with a controller (tried with made-up presses, `pad` steps; not with a real one). Steam Deck through Proton
   is what it is made for but nobody has tried it. Still protocol 6. 0.6.1 (2026-12-18) moved the pause menu's button.
-- **Released: 0.6.0** (2026-12-17, uploaded when the owner asked: the dropped orb, and Custom Game's levels of floors; the commit headed "Release 0.6.0"). Before it 0.5.3 (2026-12-16, uploaded when the owner asked; 0.5.0, 0.5.1 and 0.5.2 went up on 2026-12-14), on the Steam Workshop as item **3855135530**, which is **public** (the
+- **0.6.0** (2026-12-17, uploaded when the owner asked: the dropped orb, and Custom Game's levels of floors; the commit headed "Release 0.6.0"). Before it 0.5.3 (2026-12-16, uploaded when the owner asked; 0.5.0, 0.5.1 and 0.5.2 went up on 2026-12-14), on the Steam Workshop as item **3855135530**, which is **public** (the
   owner asked for that on 2026-12-13). 0.3.5 was uploaded from commit `f0803a7`; 0.4.0 and 0.5.0 are the
   commits headed "Release 0.4.0" and "Release 0.5.0", and 0.5.1 is `accaceb` ("Release 0.5.1: ..."). The GitHub remote `origin` is private;
   this file is on `master` (before 2026-12-13 it lived only on a local `claude-md` branch, now behind).
@@ -45,11 +56,12 @@ Read the README section you need before changing that part; do not re-research w
   five games on one PC by address; not between two PCs, not over Steam, not with a real gamepad. Left for the
   owner: typed chat (advice: only together with a per-player mute and a host "chat off"), name tags in the
   map colours, whether out players show on the map, Escape for a knocked-down player.
-- The released wire protocol is `Session.PROTOCOL = 6` (0.5.0); 0.4.0 was 5, 0.3.0 to 0.3.5 were 4, and each plays only with its own. An
-  older build ignores message types it does not know. New fields go at the end of a message, which older
-  builds never read (the waiting room's HELLO does this).
+- **No backwards compatibility** (the owner's decision, 2026-12-29): `Session.PROTOCOL` is 7 from 0.7.0 (6 from 0.5.0 to 0.6.2), games that
+  differ in it refuse each other, and nothing in the mod understands an older version's messages. A change to what is said raises the
+  number once per release; do not add fallbacks, optional fields or tests for older versions. What stays is not that: runs saved by older
+  versions, and the old launch line with `setup\` (below).
 - From 0.6.0: Custom Game's levels of floors (`Floors.java`, README "Custom Game's
-  levels of floors"). Still protocol 6: a new type (`Link.FLOORS`, 9) and a byte at the end of HELLO. Tried from Custom
+  levels of floors"; `Link.FLOORS`, 9). Tried from Custom
   Game's repository with its `tools\coop-pair.ps1`.
 - Built and tested with two games on one PC: shared level, monsters, loot, doors and traps, stairs
   together, the way out of the dungeon and the win, knock-down and revive, a co-op save of its own, things
@@ -134,7 +146,7 @@ Possible follow-ups to public games, not asked for yet: a block list, paging on 
     loaders directly (`KryoSerializer.loadLevel` falls back to an old, ungated reader; `JsonUtil.fromJson`
     builds any class). Levels go through `SafeLoad.level`, entities through `EntityBytes.read`, characters
     through `Characters.read`, and anything written into a save the game will read later is checked first.
-    A new message type checks its own length; `Main` drops a message that throws.
+    A new message type checks its own length (reading past its end throws); `Main` drops a message that throws.
 
 ## Layout
 
@@ -224,6 +236,7 @@ you started.
 powershell -NoProfile -ExecutionPolicy Bypass -File tools/make-test-copy.ps1    # build, install into test\game
 tools/run-pair.sh [--fresh | --fresh-coop | --solo | --steam | --rejoin N "opts"] "<host options>" "<join options>" [port]
 tools/run-party.sh [--fresh | --fresh-coop] "<host options>" "<join 1 options>" ["<join 2 options>" ...] [port]   # a host and N joiners
+tools/run-crowd.sh [--fresh-coop] N "<host options>" ["<crowd options>"] [port]   # a host and N pretend players (no games)
 tools/run-test.sh NAME "<options>" [port]                                      # one game; log in test/NAME.log
 tools/decoys.sh check                                                          # must say: decoys: unchanged (9 files)
 powershell -NoProfile -ExecutionPolicy Bypass -File tools/package-workshop.ps1  # checks, builds dist\

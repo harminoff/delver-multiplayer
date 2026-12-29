@@ -11,18 +11,21 @@ package delvermp;
 abstract class Link {
     /**
      * Message types. 1 to 15 are Main's and the first features'; each later feature takes a range of its
-     * own and says so here, so two never pick the same number.
+     * own and says so here, so two never pick the same number. Both games always have the same version's
+     * (Session.PROTOCOL): a change to what one says needs a new number there, and nothing else.
+     *
+     * POSITION, joiner to host: where its player is, twenty times a second: the level (the host's number for it, 0 for
+     * none), x, y, z, how they are turned, whether they wind up an attack, and how many they have made (22 bytes).
      */
     static final byte LEVEL = 1, POSITION = 2, HIT = 3;
     /**
      * FIGURE, each game of its own player: the name of the figure they chose to be drawn as (Figure), UTF-8. Sent
      * as soon as the two games are connected and again whenever the choice changes; dealt with at once, in
-     * menus too. A game that does not know FIGURE (0.3.2 and before) takes no notice and keeps showing the thief,
-     * and a name the receiving game does not offer is shown as the thief.
+     * menus too. A name the receiving game does not offer is shown as the thief.
      */
     static final byte FIGURE = 4;
     /**
-     * 8 (from protocol 6): the mod check (Mods). MODS, host to a joiner that asked to join, before the host's
+     * 8: the mod check (Mods). MODS, host to a joiner that asked to join, before the host's
      * answer (REFUSE, ROOM or WELCOME): the host's mods that change the game, in Mods' text form, UTF-8. Read by
      * Session while it asks (never by Main): checked with Mods.parse, and a list that does not read is logged and
      * left out. The joiner's own list is at the end of its HELLO.
@@ -30,11 +33,23 @@ abstract class Link {
     static final byte MODS = 8;
     /**
      * 9: FLOORS, host to a joiner, right before a LEVEL that Custom Game made one of floors (Floors): its layout,
-     * UTF-8. Sent only to a game whose HELLO said it knows FLOORS; one that never had it takes the level as a plain one.
+     * UTF-8.
      */
     static final byte FLOORS = 9;
     /**
-     * 5 to 7 (from protocol 5): more than two players. Every joiner has one connection, to the host; joiners never
+     * 10 and 11: how long a message takes there and back (Meter), between the host and each joiner, asked by either
+     * once a second in a level. PING: a long, the asker's own clock. PONG, the answer, sent at once: that long again,
+     * then how the answering game is doing since it last answered: frames a second, its slowest frame and its longest
+     * wait for the asker's position, in ms (three shorts).
+     */
+    static final byte PING = 10, PONG = 11;
+    /**
+     * 12: PLACES, host to a joiner: where the other players are, all whose word came since the last frame in one message
+     * (Main.sendPlaces, Shorthand). With nothing in it, joiner to host: one was missed, say it all afresh.
+     */
+    static final byte PLACES = 12;
+    /**
+     * 5 to 7: more than two players. Every joiner has one connection, to the host; joiners never
      * talk to each other directly, the host passes on what one says to the others.
      *
      * ROSTER, host to every joiner: who is in the session, sent whenever that changes (someone comes or goes,
@@ -52,7 +67,11 @@ abstract class Link {
      * as FROM. Only types direct() names are let through; anything else is dropped.
      */
     static final byte ROSTER = 5, FROM = 6, TO = 7;
-    /** 16 to 39: Mirror, the host's monsters (and later its other entities) shown in the joiner's game. */
+    /**
+     * 16 to 39: Mirror, the host's monsters (and later its other entities) shown in the joiner's game. STATE, here and for
+     * Fixtures and Loot, is Shorthand's message. ASK, here and there: a level and a number, for that thing whole; number 0 when
+     * a STATE was missed, for all of it afresh.
+     */
     static final byte MIRROR_MANIFEST = 16, MIRROR_REPORT = 17, MIRROR_SPAWN = 18, MIRROR_DESPAWN = 19, MIRROR_STATE = 20,
             MIRROR_ASK = 21;
     /**
@@ -62,20 +81,20 @@ abstract class Link {
      */
     static final byte MIRROR_HURT = 22, MIRROR_DIED = 23, MIRROR_LOOT = 24;
     /**
-     * 25: AILMENTS, host to joiner (from 0.3.5): the status effects the host's monsters carry (burning,
-     * poisoned, ...), so the joiner's game shows them (Ailments). A game that does not know it shows none.
+     * 25: AILMENTS, host to joiner: the status effects the host's monsters carry (burning,
+     * poisoned, ...), so the joiner's game shows them (Ailments).
      */
     static final byte MIRROR_AILMENTS = 25;
     /**
-     * 26: VOICES, host to joiner (from 0.5.1): the host's monsters were alerted, swung, called out or fled this
-     * frame, so the joiner's copies make the same sound (Voices). A game that does not know it hears none.
+     * 26: VOICES, host to joiner: the host's monsters were alerted, swung, called out or fled this
+     * frame, so the joiner's copies make the same sound (Voices).
      */
     static final byte MIRROR_VOICES = 26;
     /**
-     * 27 to 30: corpses (Corpses, from 0.5.3). CORPSES, host to joiner: every corpse in the level, its number, place,
+     * 27 to 30: corpses (Corpses). CORPSES, host to joiner: every corpse in the level, its number, place,
      * health and flame. CORPSE_HIT, joiner to host: what this player did to one. CORPSE_ASK, joiner to host: this
      * game has no such corpse; CORPSE, the answer, the corpse whole. Each starts with the host's count of levels
-     * shared (Mirror's). A game that does not know these takes no notice, and its corpses are its own.
+     * shared (Mirror's).
      */
     static final byte CORPSES = 27, CORPSE_HIT = 28, CORPSE_ASK = 29, CORPSE = 30;
     /**
@@ -84,35 +103,35 @@ abstract class Link {
      * player in slot S says N (two bytes; S 0 for the host's own player). The host takes a joiner's SAY, checks
      * the number and how often that player speaks, and passes it on as SAID to every other joiner: never
      * through relayed(), so the limit holds before anything goes on. 34 and 35 are kept for quick messages
-     * too. A game that does not know these takes no notice.
+     * too.
      */
     static final byte SAY = 32, SAID = 33;
     /**
      * 48 to 63: the stairs rule (PartyStairs) and knocked-down players (Downed). DOWNED, each game of its own
      * player: up, knocked down or out, the seconds left and allowed, the knock-downs this run, and whether a
-     * revive has stopped the countdown. READY, each game: what its player is at (kind, x, y), then (from 0.3.4)
+     * revive has stopped the countdown. READY, each game: what its player is at (kind, x, y), then
      * a byte for the orb: in the pack (1), the escape has begun (2), the stairs up are the way out (4, the host's
-     * word), this game knows the door out of the dungeon (8, from 0.5.3). REVIVING, reviver to knocked-down: the seconds Use has been held (0
+     * word). REVIVING, reviver to knocked-down: the seconds Use has been held (0
      * when let go). REVIVE, reviver to knocked-down: held long enough, get up. ALL_DOWN, host to joiner:
      * nobody is left standing. AT, host to joiner: a warp at x, y fired with the joiner where it is set off,
-     * so the joiner is at it (a game that does not know AT takes no notice).
+     * so the joiner is at it. The host passes a joiner's READY or DOWNED on when it says something new, or every five
+     * seconds (Main.news).
      */
     static final byte READY = 48, GO = 49, RESEND = 50, REVIVING = 51, DOWNED = 52, REVIVE = 53, ALL_DOWN = 54, AT = 55;
-    /** 56: Victory. This game has come to its win screen (no body): a joiner to the host, the host to every joiner. From 0.5.3. */
+    /** 56: Victory. This game has come to its win screen (no body): a joiner to the host, the host to every joiner. */
     static final byte WON = 56;
     /**
-     * 40 to 47: Monsters. HURT is damage already decided (a monster's arrow or spell, an explosion). From
-     * 0.3.6, host to joiner: PUSH, what the host's world did to move the joiner (a monster's knockback, the
+     * 40 to 47: Monsters. HURT is damage already decided (a monster's arrow or spell, an explosion).
+     * Host to joiner: PUSH, what the host's world did to move the joiner (a monster's knockback, the
      * push of an explosion); AFFLICT, a status effect put on the joiner (an explosion that slows or poisons);
-     * MOVED, a teleport trap sent the joiner elsewhere. A game that does not know these takes no notice.
+     * MOVED, a teleport trap sent the joiner elsewhere.
      */
     static final byte HURT = 40, PUSH = 41, AFFLICT = 42, MOVED = 43;
     /**
      * 96 to 111: Loot, the items lying in the shared level. TAKE is the joiner asking for one, GIVE and
      * REFUSE the host's answer; DROP is an item the joiner put down, PLACED and RETURNED the host's answer.
-     * GOLD, host to joiner: gold for this player, from 0.5.3 only a gift from another player. PAY (from 0.5.3),
-     * joiner to host: gold this player gives another; host to joiner: whether it was done. A host that does not
-     * know PAY never answers, and the giver has the gold back.
+     * GOLD, host to joiner: gold for this player, a gift from another. PAY, joiner to host: gold this player gives
+     * another; host to joiner: whether it was done.
      */
     static final byte LOOT_MANIFEST = 96, LOOT_REPORT = 97, LOOT_SPAWN = 98, LOOT_DESPAWN = 99, LOOT_STATE = 100, LOOT_ASK = 101,
             LOOT_TAKE = 102, LOOT_GIVE = 103, LOOT_REFUSE = 104, LOOT_DROP = 105, LOOT_PLACED = 106, LOOT_RETURNED = 107,
@@ -121,29 +140,25 @@ abstract class Link {
      * 64 to 79: things in flight (Flight), each game of its own side's: arrows, spells, monsters' missiles, lit
      * bombs, the joiner's thrown items. SPAWN, the thing whole as it first flies; STATE, where each is and its
      * speed, twenty times a second; GONE, it ended (a hit, a burst) or came to rest; BOOM, an explosion that no
-     * flight ended in, as a place and a colour (and from 0.5.3, when it was a player's bomb in the hand or a potion
+     * flight ended in, as a place and a colour (and, when it was a player's bomb in the hand or a potion
      * that broke at once, its damage, reach, push, kind and potion type: 14 bytes at the end). Each starts with the host's count of levels shared (Mirror's).
-     * A game that does not know these (0.3.3 and before) takes no notice and shows nothing in flight. FLAMES (from
-     * 0.5.3), the flames a Fire Bomb of that side's left on the floor, all of them each time; an older game takes
-     * no notice, and an older host does not pass it on.
+     * FLAMES, the flames a Fire Bomb of that side's left on the floor, all of them each time.
      */
     static final byte FLY_SPAWN = 64, FLY_STATE = 65, FLY_GONE = 66, FLY_BOOM = 67, FLY_FLAMES = 68;
     /** 80 to 95: Fixtures, the level's doors, buttons, movers, spikes and breakables (the host's in both games). */
     static final byte FIX_MANIFEST = 80, FIX_REPORT = 81, FIX_SPAWN = 82, FIX_GONE = 83, FIX_STATE = 84, FIX_ASK = 85,
             FIX_USE = 86, FIX_HIT = 87, FIX_USED = 88;
     /**
-     * 93: FIX_FIRE, host to joiner (from 0.5.3): every flame on the level's numbered doors and breakables (Burning).
-     * A game that does not know it takes no notice. From 0.5.3 FIX_HIT ends with a byte, how many flames the blow
-     * lit in the joiner's game, which an older host never reads.
+     * 93: FIX_FIRE, host to joiner: every flame on the level's numbered doors and breakables (Burning). FIX_HIT ends with
+     * a byte, how many flames the blow lit in the joiner's game.
      */
     static final byte FIX_FIRE = 93;
     /**
-     * 89 to 92: Echoes, host to joiner (from 0.3.5): what the host's level did that the joiner's game holds
+     * 89 to 92: Echoes, host to joiner: what the host's level did that the joiner's game holds
      * back and so would never see or hear. FIRED, a numbered button or trigger went off (its sound, its
      * message, and the one-shot particle emitters it sets off); MOVER, a numbered mover started or stopped
      * (its sounds); SOUND, a sound of the level's own at a place (a trap clicking); LIGHT, a linked light or
-     * repeating particle emitter is now on or off (whatever switched it). A game that does not know these
-     * takes no notice.
+     * repeating particle emitter is now on or off (whatever switched it).
      */
     static final byte ECHO_FIRED = 89, ECHO_MOVER = 90, ECHO_SOUND = 91, ECHO_LIGHT = 92;
     /**
@@ -151,10 +166,10 @@ abstract class Link {
      * WELCOME and REFUSE, the host's answer (with the joiner's character if the run has one). CHARACTER,
      * joiner to host: the joiner's character as the game would save it; SAVED, the host's word that it is
      * kept. BYE, joiner to host: leaving on purpose. END, host to joiner: the session is over, and why.
-     * These are dealt with at once, in menus too, not held until a level is being played. ROOM (from 0.3.5),
+     * These are dealt with at once, in menus too, not held until a level is being played. ROOM,
      * both ways while the host's waiting room is open, before any WELCOME: host to joiner, what the room shows
      * (the host's name and figure, the run, whether the joiner is ready and in the run already); joiner to
-     * host, whether they are ready and their figure. A joiner is sent ROOM only if its HELLO says it knows it.
+     * host, whether they are ready, their figure and their mods.
      */
     static final byte HELLO = 112, WELCOME = 113, REFUSE = 114, CHARACTER = 115, SAVED = 116, BYE = 117, END = 118, ROOM = 119;
     /**
@@ -175,14 +190,14 @@ abstract class Link {
      * that player, which every other game wants to hear. The host's own are sent to every joiner by Main.send as
      * any message is.
      *
-     *   POSITION   where the player is, how they look and attack (Main shows every player)
      *   DOWNED     the player is up, knocked down or out, and their countdown (everyone may revive anyone)
      *   READY      what the player waits at, and the orb (the stairs wait for everyone)
      *   FLY_SPAWN, FLY_STATE, FLY_GONE, FLY_BOOM, FLY_FLAMES   what the player has in flight (everyone sees it)
      *
      * Not passed on, by what they mean:
+     *   POSITION   the host puts where everyone is in one message for each joiner (PLACES)
      *   FIGURE     the host takes it into the ROSTER instead, which goes to everyone
-     *   LEVEL, FLOORS, HIT, HURT, PUSH, AFFLICT, MOVED, MIRROR_*, FIX_* (but those below), ECHO_*, LOOT_* (but those below),
+     *   LEVEL, FLOORS, PLACES, HIT, HURT, PUSH, AFFLICT, MOVED, MIRROR_*, FIX_* (but those below), ECHO_*, LOOT_* (but those below),
      *              GO, AT, ALL_DOWN: the host's world, host to joiner only
      *   WON        the host's game wins too, and then says so itself
      *   MIRROR_REPORT, MIRROR_ASK, MIRROR_HURT, MIRROR_LOOT, FIX_REPORT, FIX_ASK, FIX_USE, FIX_HIT, LOOT_REPORT,
@@ -194,7 +209,7 @@ abstract class Link {
      *   ROSTER, FROM, TO, the packet types: Main's and PacketLink's own
      */
     static boolean relayed(byte type) {
-        return type == POSITION || type == DOWNED || type == READY || (type >= FLY_SPAWN && type <= FLY_FLAMES);
+        return type == DOWNED || type == READY || (type >= FLY_SPAWN && type <= FLY_FLAMES);
     }
 
     /**
@@ -212,9 +227,7 @@ abstract class Link {
     /** Whether the host may pass on a message of this type and length, as relayed or direct. */
     static boolean passable(byte type, int length) {
         if (!relayed(type) && !direct(type)) return false;
-        if (length < 0 || length > RELAY_LARGEST) return false;
-        if (type == POSITION) return length >= 20 && length <= 64;
-        return true;
+        return length >= 0 && length <= RELAY_LARGEST;
     }
 
     /** Levels run to a few megabytes; anything far past that is not ours. */
@@ -236,6 +249,20 @@ abstract class Link {
             this.sent = sent;
         }
     }
+
+    /** For Meter: bytes of messages sent by this game on any connection, by type, before compression. Game thread only. */
+    static final long[] SENT = new long[128];
+
+    static void count(byte type, int length) {
+        if (type >= 0) SENT[type] += length;
+    }
+
+    /** For Meter and the log: bytes sent and received on this connection, and sends the carrier refused for a while. */
+    volatile long wireOut, wireIn;
+    long refusals;
+
+    /** How many messages (or packets) are queued and not yet handed on. */
+    abstract int waiting();
 
     /** Queues a message to send; quietly does nothing once closed. Game thread only. */
     abstract void send(byte type, byte[] body);

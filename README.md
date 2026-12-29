@@ -137,7 +137,8 @@ host chooses, from two to eight (four until it chooses): one host and up to seve
   room page shows the host's number, which the host sends at the end of its room message.
 - In the code: the ceiling is one constant, `Session.MAX_PLAYERS` (8), and `Session.partySize()` is the one
   answer to how many players a host's room and run take (the setting, or the test option `party=N`). Nothing
-  else assumes a number. The wire protocol is 5: a 0.3.x game and a 0.4 game refuse each other.
+  else assumes a number. Everyone in a run needs the same version
+  of the mod: the wire protocol is 7 (0.7.0), and a game that says another number is refused.
 - **Tougher monsters.** A monster's health, and the most health it can have, is multiplied by 1 + 0.5 for
   each player beyond the first: x1.5 with two players, x2.5 with four, x4.5 with eight. Its damage and the
   number of monsters stay as the game makes them, and bosses get the same as the rest. The host's game gives a
@@ -251,9 +252,7 @@ game its host began from the menu was a Custom Game (Delver: Expeditions 0.3.1; 
 Custom Game's menu), a new co-op run is played in one such level (from 0.6.0 and Custom Game 0.2.0), for any
 number of players. `Floors.java` is this mod's side, found by name; without Custom Game, or with it off, nothing changes.
 
-- **Sending it.** The host sends the level as any other, and just before it the layout (`Link.FLOORS`, 9), only to a
-  game whose HELLO ends with a byte saying it knows that message. A game that doesn't (0.5.3, or the test option
-  `nofloors`) is sent away with a line saying why. No new protocol number: an older game never reads the byte.
+- **Sending it.** The host sends the level as any other, and just before it the layout (`Link.FLOORS`, 9).
 - **Monsters.** Distances between a monster and a player are taken as if the floors were stacked, so a monster goes for
   the nearest player it can see, on its floor or through a hole; a turn against a player on another floor is Custom
   Game's (with the player's stand-in moved to the stacked spot). Custom Game gives every other monster off the host's
@@ -399,7 +398,10 @@ own menu parts, with everything the keys below do and what used to be set in tex
 - **End the session** (host) or **Leave** (joiner), once a session is on.
 - **Give gold**, in a run with others (0.5.3): choose how much with Less and More, then press the player's button.
 - **Your player**: your name (when Steam does not give one), the figure your partner sees you as, with its
-  picture, whether names are shown over heads, and whether quick messages are on (0.5.1).
+  picture, whether names are shown over heads, whether quick messages are on (0.5.1), and **Show ping while playing**
+  (0.7.0): a small panel under the small map with this game's frames a second, the round trip to each player (green,
+  yellow from 150 ms, red from 300; a guest sees only the host's), "late" and how long when what they say was held up in
+  the last second, and the kilobytes a second going up and down. It is off unless ticked.
 
 Escape in the window goes back a page, and closes the window from its main page or the waiting room (0.5.1).
 It never leaves a room or a run.
@@ -490,6 +492,7 @@ the test joiner does) keeps its settings in a file named after it: `multiplayer-
   Find a public game, and talks only to its owner. Packets from anyone else are dropped unread.
 - Everything the mod does is written to `multiplayer-log.txt` beside `delver.jar` (the run before it is
   kept as `multiplayer-log-previous.txt`). Send it, with `modloader-log.txt`, when something fails.
+  Its lines beginning `measure:` (0.7.0) say every half a minute how well a shared run is running: send it for lag too.
 
 ### Co-op runs
 
@@ -500,7 +503,9 @@ the test joiner does) keeps its settings in a file named after it: `multiplayer-
 - The joiner's character belongs to the run. The joiner's game sends it to the host after every level
   change, within a second or so of a change to its pack, gold, experience or equipment, every ten seconds
   anyway, and on leaving. A player who drops out keeps what the host last received.
-- A player who was in the run can rejoin at any time and appears beside the host. A new player can join
+- A player who was in the run can rejoin at any time and appears beside the host. (Until 0.7.0, one who joined on the same floor
+  after every guest had left was not told of its doors, breakables and corpses: the features had stopped, but the level still
+  counted as shared. Now it is sent as a new one: `Main.dropPeer`.) A new player can join
   until the party goes below the camp; after that the host refuses, and the joiner is told why.
 - Over Steam a player is their SteamID and is named by their Steam name. Without Steam, a game knows itself
   by a random id and a name in `multiplayer-id.txt` beside `delver.jar`. A player recorded in a run under
@@ -555,16 +560,20 @@ Each feature's own test options are listed at the top of its test class:
 | `CorpseTest` (0.5.3) | host `corpses=T:N`, `corpseburn`, `corpsequick`, `corpserise=T`; either `corpselog`, `corpsehit=T:D+...`, `corpsehack=T:S` (real swings), `corpsepush=T`, `corpseboom=T`. Host `tough,dungeon,arena,clear,corpses=3:5,corpseburn,corpselog,corpsehit=22:6,corpsepush=26,quit=75`, guest `arena,tough,corpselog,corpsehit=24:5+30:4+33:4+36:4,corpsepush=28,corpseboom=40,quit=67`: the `corpselog` lines of both games should agree |
 | `BacksTest` | `backart=DIR`, `backhash`, `look`, `watch`, `shift=T:D`, `shiftturn=A`, `snap=DIR` | `"tough,dungeon,arena,clear,spawn=SKELETON,spawntoward,look,backart=../backart,snap=../snaps,quit=85" "arena,tough,beside=5,look,shift=28:4,snap=../snaps,quit=78"` |
 | `Dev` (figures) | `figure=NAME` (`_` for a space), `figurekey=T[:S]`, `mainmenu=T`, `tags=on\|off`; host `plaza` (stands at the edge of an open floor; joiners with `spot=DX:DY` stand in view: the Workshop's party picture, see `workshop\UPLOAD.md`) | `--fresh-coop "tough,dungeon,arena,figure=GOBLIN_WARRIOR,quit=75" "arena,tough,figure=MAGE,figurekey=55,quit=67"` |
-| `MenuTest` | `menu=T:STEP+T:STEP...`: at T seconds do STEP, as a player's clicks would. Steps: `mainmenu`, `open`, `pause`, `close`, `address TEXT`, `name TEXT`, `shot NAME` (a picture in `test\menu`), or the text of a button or tick box (`Host a co-op run`, `Join address`, `Your player`, `Next figure`, `Names over heads`, `Leave`, `Back`; in the waiting room `Start the run`, `Remove`, `Close the room`, `Invite a Steam friend`, `Ready`, `Leave the room`). A host given menu steps is not sent F9 either. `oldhello` (joiner): say only what 0.3.4 says on joining | `tools/run-test.sh host "size=1280:720,menu=4:mainmenu+6:open+8:Host a co-op run,quit=60" 47805` (started by hand: `run-pair.sh` presses the keys; a joiner given `menu=` steps is not sent F10, so `run-pair.sh --steam "steamself,lobby=invisible,quit=66" "steamself,size=1280:720,menu=6:mainmenu+24:open+25:Join a Steam friend+29:shot friends+30:Join friend 1,quit=46"` shows the friends list with the host in it) |
+| `MenuTest` | `menu=T:STEP+T:STEP...`: at T seconds do STEP, as a player's clicks would. Steps: `mainmenu`, `open`, `pause`, `close`, `address TEXT`, `name TEXT`, `shot NAME` (a picture in `test\menu`), or the text of a button or tick box (`Host a co-op run`, `Join address`, `Your player`, `Next figure`, `Names over heads`, `Leave`, `Back`; in the waiting room `Start the run`, `Remove`, `Close the room`, `Invite a Steam friend`, `Ready`, `Leave the room`). A host given menu steps is not sent F9 either. | `tools/run-test.sh host "size=1280:720,menu=4:mainmenu+6:open+8:Host a co-op run,quit=60" 47805` (started by hand: `run-pair.sh` presses the keys; a joiner given `menu=` steps is not sent F10, so `run-pair.sh --steam "steamself,lobby=invisible,quit=66" "steamself,size=1280:720,menu=6:mainmenu+24:open+25:Join a Steam friend+29:shot friends+30:Join friend 1,quit=46"` shows the friends list with the host in it) |
+| `Meter`, `Dev` (0.7.0) | `measure=N` (the `measure:` lines every N seconds, not 30), host `crowd=N[+N...]:T:S` (T seconds after another player is shown, fill the level until N monsters live in it, the next number every S seconds), `unhurt` (this player takes no damage) | four games, from a co-op run already in a dungeon: `tools/run-party.sh --standin "unhurt,measure=10,crowd=50+100+200:22:22,quit=108" "unhurt,spot=2:0,measure=10,quit=95" "unhurt,spot=0:2,measure=10,quit=91" "unhurt,spot=-2:0,measure=10,quit=87"` |
+| `MazeTest` (0.7.0) | host `maze=P:T:SIZE:MONSTERS` (T seconds after P other players are there, everyone goes to a maze of SIZE by SIZE tiles with that many skeletons, crates, pots and gold; the same maze every time), every game `mazewalk=apart\|together\|still` (stand in a part of its own, or all in the middle, and walk the passages); `mazewalk=floor:K` in a Custom Game level of floors (stand on floor K, 0 the top one, -1 the lowest, and walk its ramps up and down; Custom Game's built mod goes in `test\game\mods` and `style=maze`, `maze=6`, `floors=8`, `seed=9`, `seedFixed=true`, `start=custom`, a line each, in `test\game\save\delverfloors-menu.txt`, the host has `newrun`, and both are taken out after). `lag=MS[:MORE]` with `standin`: what comes to this game takes that much longer. `connection=on\|off`: the ping panel. `DELVERMP_HOST_JAVA` (`run-test.sh`): more Java options for the host, such as a recording | eight games: host `"party=8,unhurt,measure=10,maze=7:4:101:300,mazewalk=apart,quit=110"`, each of seven guests `"unhurt,measure=10,mazewalk=apart,quit=80"`, with `tools/run-party.sh --standin --fresh-coop --gap 3` |
 | `MapMarksTest` (0.5.1) | `mapat=T:T...` (open the whole map as the map key does, for 5 s), `mapshots=DIR` (pictures of the small map before and the whole map after), `mapsay=S`, `mapgo=T:D` (stand about D tiles away, on a tile the player could walk to) | `"tough,dungeon,arena,clear,deep,size=1280:720,mapat=12:22,mapshots=../mapshots2,quit=85" "arena,tough,deep,mapgo=5:16,down=15,size=1280:720,mapat=13:23,mapshots=../mapshots2,quit=80"` |
 | `QuickTest` (0.5.1) | `say=T:N[+T:N]`, `sayburst=T:N:K`, `sayhold=T:N:S`, `sayflood=T:N`, `saybad=T`, `barkey=T:N`, `quick=on\|off`, `sayshots=DIR` | `--fresh-coop "face=0,size=960:540,sayshots=../quick,say=6:1+14:2,quit=62" "spot=2:0,face=180,size=960:540,sayshots=../quick,say=9:3+20:9,sayburst=26:4:6,quit=54"` |
 | `CoopTest` (stairs, 0.5.1) | `padstairs=T` (Use as a gamepad's button), `sneak=T` (the stairs set off as a trigger does), `stepaway=T`; the old faults by `noopeners`, `nogate`, `nopadhold`. At the camp `stairs=` aims at the button | `--fresh-coop "tough,warp=12,stairs=30,quit=80" "tough,warp=16,stairs=48,quit=74"` |
+| Pretend players (`tools/crowd/delvermp/Crowd.java`, 0.7.0) | `tools/run-crowd.sh [--fresh-coop] [--attach] N "<host options>" ["<crowd options>"] [port]`: one real host and N guests that are one small program with no game: they join, take the level, walk about, say where they are, answer pings, send a character and wait at the stairs with the host. Their options are at the top of `Crowd.java` (`walk=apart\|groups:N\|together\|still`, `hit=N`, `shoot=S`, `gap=S`, `load=S`, `socket`, `lag=MS`). A test host takes up to 255 players with `party=N` (set by the script); players' games stay at eight. Output: `test\crowd.log`, whose `crowd:` lines say what the guests saw. They show what the host's processor, memory and upload bear, not whether a guest's game copes or looks right | `tools/run-crowd.sh --fresh-coop 31 "unhurt,maze=31:4:101:300,mazewalk=apart,quit=110" "" 48100`; to play among them: `tools/run-crowd.sh --fresh-coop 15 "unhurt,size=1280:720" "walk=together" 48100` |
 | `MenuTest` (a controller, 0.6.2) | step `pad BUTTON` (`up`, `down`, `left`, `right`, `a`, `b`), through the game's own `GamepadManager`; the log says what the window has chosen after each. `padtwice` brings back the press that counted twice in a connected game | two games by `run-test.sh`: down to Multiplayer on the main menu, `a`, and on through the room, `Ready`, `Start the run`, the pause menu and Give gold with nothing but `pad` steps and an `address` |
+| `MenuTest` (giving gold, 0.7.0) | the option `gold=N` gives the player N gold as the first level begins; then the steps `pause`, `open`, `Give gold`, `More`, `Give to Ben` | `run-party.sh`, or by hand: a host and two joiners in the waiting room, gold given from host to guest, guest to guest and guest to host |
 | `MenuTest` (Escape, 0.5.1) | steps `esc` (`esc N` holds it N frames), `key NAME`, `look`, `options`, `levelup`; the option `noescape` (the old fault); keys are pressed through LWJGL's own buffers (`TestKeys`) | `tools/test-escape.sh [--old] [port]` |
 | `NameTagTest` | `tagtour=T`, `tagshots=DIR`, `figurecycle=S` | `--fresh-coop "tough,dungeon,arena,size=960:540,tagtour=4,tagshots=../tagshots,quit=150" "arena,tough,spin,figurecycle=4,at=1000:40,quit=145"` |
 | `SaveTest` | `census`, `mark=N:T`, `checkmarks`, `wear=T`, `win=T`, `restart=T`, `guardcheck` | `--fresh-coop "tough,dungeon,arena,clear,loot,census,mark=2:20,quit=185" "arena,tough,loot,census,quit=175"`, then `"census,checkmarks,quit=50" "census,quit=42"` |
 | `Toughness`, `Dev` | `toughlog` (host: each monster as it is given its toughness, with its health before and after, the factor and the players; and on each level the host enters, every monster there marked "(before)" if it had its toughness already or "(now)"). Without it the host still logs one line a level: how many monsters had it before and how many got it then | `--fresh-coop "tough,dungeon,arena,clear,spawn=SKELETON,toughlog,quit=80" "arena,tough,arm=Iron sword,fight=6,reach,quit=70"`; a level come back to: `"tough,toughlog,stairs=20:60,upstairs=40,quit=95" "tough,stairs=21:61,upstairs=41,quit=90"` from a run already in a dungeon |
-| `Mods`, `Dev` (0.5.0) | `modsoff=A+B` (those mod folders off in this game's memory only, never saved), `modsgone=A+B` (as if not there), `modsoffat=T:A+B` (as modsoff, T seconds after the start), `modsquiet` (a guest does not re-send its mods from the room), `modsgarbage` (joiner: a broken list in its HELLO; host: a broken `MODS`), `protocol=N` (say protocol N: 5 is 0.4.0's). `tools/stand-in-mods.sh make` puts six stand-in mods of made-up text in the test copy (`remove` takes them away): StandInArt (only for you), StandInRules and StandInExtra (local), StandInWorkshop and StandInWorkshopNew (Workshop id 1000000001, two versions), StandInCode (a code mod whose `main.txt` starts nothing, with a source file that is not counted) | refused for mods, with the page: `--fresh-coop "modsoff=StandInWorkshopNew+StandInExtra,quit=50" "size=1280:720,modsgone=StandInWorkshop+StandInRules,menu=5:mainmenu+9:open+11:address 127.0.0.1:48722+12:Join address+22:shot mods-joiner-1,quit=30" 48722`; the host's page: `--solo "size=1280:720,modsoff=StandInWorkshopNew,menu=4:mainmenu+8:open+10:Mods+13:shot mods-host-1+14:StandInExtra+16:shot mods-host-2,quit=20" x` |
+| `Mods`, `Dev` (0.5.0) | `modsoff=A+B` (those mod folders off in this game's memory only, never saved), `modsgone=A+B` (as if not there), `modsoffat=T:A+B` (as modsoff, T seconds after the start), `modsquiet` (a guest does not re-send its mods from the room), `modsgarbage` (joiner: a broken list in its HELLO; host: a broken `MODS`), `protocol=N` (say protocol N, as another version would). `tools/stand-in-mods.sh make` puts six stand-in mods of made-up text in the test copy (`remove` takes them away): StandInArt (only for you), StandInRules and StandInExtra (local), StandInWorkshop and StandInWorkshopNew (Workshop id 1000000001, two versions), StandInCode (a code mod whose `main.txt` starts nothing, with a source file that is not counted) | refused for mods, with the page: `--fresh-coop "modsoff=StandInWorkshopNew+StandInExtra,quit=50" "size=1280:720,modsgone=StandInWorkshop+StandInRules,menu=5:mainmenu+9:open+11:address 127.0.0.1:48722+12:Join address+22:shot mods-joiner-1,quit=30" 48722`; the host's page: `--solo "size=1280:720,modsoff=StandInWorkshopNew,menu=4:mainmenu+8:open+10:Mods+13:shot mods-host-1+14:StandInExtra+16:shot mods-host-2,quit=20" x` |
 | `SafeLoadTest`, `Dev` | `gatecheck` (check the gate on a sword, a `java.util.Date`, this player's character and the same with an item said to be a date); `garbage=T:N` (at T, once connected, send N pairs of broken messages: a short monster state and a level of noise) | `--solo --fresh-coop "tough,gatecheck,quit=30" x`; `--fresh-coop "tough,dungeon,arena,garbage=30:3,quit=55" "arena,tough,quit=50"` |
 
 The joiner's log has a "mirror check" line comparing where it draws each monster with where the host has
@@ -602,7 +611,7 @@ play is a new `Feature` on the list in `Main`, with message types from a range o
 | `Figure` (in `Main`) | how the other player looks: the monster they chose (sent as `Link.FIGURE`), with the game's own frames for standing, walking, winding up, attacking and lying |
 | `NameTag` (in `Main`) | the other player's name over their head: the game's own `Text`, turned to this game's camera every frame |
 | `Menus` | open menus don't stop the game while connected (`Overlay.pausesGame` cleared, and put back when the connection ends); first on the list. While Escape is held over a menu the flag goes back for that frame and `Menus.escapeCheck` (last in `Main`'s frame) runs the world's turn itself |
-| `Flight` | things in flight: each game sends what its own side has flying, the other shows a harmless copy; the joiner's arrows that land become drops |
+| `Flight` | things in flight: each game sends what its own side has flying, the other shows a harmless copy; the joiner's arrows that land become drops. The host tells each joiner only of what they could see or hear (`Sight`) |
 | `Downed` | knocked down, crawling, revive, out until the next floor; last on the list, so it sees a fall to zero health before the game does. `Ears` (0.5.3) is what an out player hears. An out player's attack goes on to the next player to watch (`nextToWatch`, no message to anyone); the view keeps clear of walls but not of things standing in the level |
 | `Backs` (with `ShippedBacks` and `BackPainter`; not on the list: `Main` calls it every frame of the co-op game, joined or not) | monsters seen from behind: a back sheet for each monster sheet (the shipped one, else painted), which way each monster faces, front or back in each game |
 
@@ -618,6 +627,41 @@ hash), gives this game's list (`Mods.counted`), compares lists, switches a mod t
 when a switch waits for a restart. `Session` sends and checks the lists (the end of `HELLO`, and `Link.MODS`
 before the host's answer), `Steam` puts the host's in its lobby, `CoopSave` keeps the run's, and `Menu` shows
 the Mods page.
+
+`Meter` (0.7.0) measures how well a shared run is running and changes nothing in it: `Main` calls it at the start and
+end of its frame, the host and each joiner ask each other for a round trip once a second (`Link.PING`, `Link.PONG`),
+and the log gets the `measure:` lines. The class comment says what each number is. `Squeezer` compresses a message once
+for all the `PacketLink`s it goes to, so an array must not be changed between sending it to one player and the next.
+`Readout` (a `Feature`) shows the ping panel from `Meter`'s numbers.
+
+`Sight` (0.7.0, host) says how near each joiner is to a place: near (18 tiles), in the distance (as far as the level is drawn,
+and 3 tiles more) or far. Three things go by it: `Updates`, below; the other joiners' positions (`Main.relayPosition`: all
+twenty a second near, one in three in the distance, two a second far off, for the maps and for who is in the level); and
+things in flight (`Flight`), told only to those who could see them, which in a level of floors means near, or on the same
+floor. A thing that flies into a joiner's sight is sent to them then, and one that leaves it ends for them. The host's own
+position still goes to everyone twenty times a second: how evenly it comes is how a guest's game measures the connection.
+
+`Updates` (0.7.0) decides what each joiner is told of the level's monsters (`Mirror`), fixtures (`Fixtures`) and items
+(`Loot`): each of them hands it every thing as it is now, twenty times a second, and it sends each player the near ones that
+changed (18 tiles) and those again about once a second; what changed further off, up to 3 tiles past what the level draws,
+four times a second; and the whole list every five seconds, or up to twenty where there are more than 500 things. In a level
+of floors a tile up or down counts as three along, so a few floors off is in the distance. A player who is out is near whatever is near anyone, as they may be watching anyone. The messages are `Shorthand`'s.
+
+`Shorthand` (0.7.0) is how the host tells of everything that changes all the time: monsters, fixtures, items and where the
+players are. Each thing has a number and a row of whole numbers (a place in 512ths of a tile, an angle in 1024ths of a turn).
+The host keeps what it last told each joiner of each thing, and sends only the steps from that: which numbers changed, and by
+how much, most in one byte. The joiner's game keeps the same, so both always go on from the same word. A thing in the whole
+list that is as it was takes two bytes. The messages go round a count: a joiner that misses one takes nothing more and asks to
+be told everything afresh (`MIRROR_ASK`, `FIX_ASK` and `LOOT_ASK` with number 0, an empty `PLACES`).
+
+`Main.sendPlaces` puts where everyone is in one message to each guest (`Link.PLACES`, 12), all whose word came since the last
+frame; before, each player's went to each other in a message of its own. READY and DOWNED, which each game says once a second
+whether or not anything changed, are passed on when they say something new, and otherwise every five seconds.
+
+No older version. Since protocol 7 (0.7.0) nothing in the mod understands another version's messages, and none needs to: a
+change to what is said raises `Session.PROTOCOL`, and games that differ in it do not play together. What stays is that they are
+told so (a Steam lobby says its number; by address the host answers in words; try it with `protocol=6`). Runs saved by older
+versions are still read, and the launch line and setup program from before 0.6.2 still work.
 
 Shared helpers: `Use` (the player's Use press, seen and taken before the game acts on it), `Ids` (numbers
 both games know a level's entities by), `EntityBytes` (one entity as the game would save it), `SafeLoad`
@@ -636,8 +680,7 @@ game, exactly as the key would do it (`Session.hostKey`, `Session.join`, `Sessio
 
 The waiting room is `Session`'s (states `ROOM` for the host, `IN_ROOM` for the joiner), shown by `Menu`. Opening
 it listens and makes the Steam lobby as hosting does, and reads the saved run's records (who is in it, whether
-it has gone below the camp) to let a joiner in by the same rules as a run being played. The joiner's HELLO
-gains two fields at its end (that it knows the room, and its figure), which older hosts never read. Instead of
+it has gone below the camp) to let a joiner in by the same rules as a run being played. Instead of
 WELCOME, a room answers with `Link.ROOM`, and the two games send each other `ROOM` while the room is open (the
 host: its name, figure, the run, whether the joiner is ready and in the run; the joiner: ready, figure). Start
 does what F9 does without ending what the room has (the listening, the lobby, the joiner's connection) and
@@ -864,16 +907,80 @@ not (they live outside it); a monster or frame they did not cover keeps the pain
     their character back on Start.
   - Remove: the joiner was told, and their second try was refused ("removed from this waiting room").
   - Leave the room, then join again: let in again. Close the room with the joiner in it: they were told.
-  - A joiner saying only what 0.3.4 says (`oldhello`) was refused with the message to update.
   - The joiner changed figure in the room; the host's room showed the new one.
   - F9 still hosts at once: the stairs-and-revive test passed. Decoy saves unchanged.
   - Found while testing: after the joiner left, the host's room read one more message from a player who was
     gone; the error that followed stopped the host listening. Fixed before the runs above.
   - Not tested: the invite list and invites (they need Steam and a real friend, and a test game never sends
-    one); joining a room over Steam; opening the room from the pause menu of a game being played; a joiner on
-    a real 0.3.4.
+    one); joining a room over Steam; opening the room from the pause menu of a game being played.
 - A level is 0.8 to 2 MB as the game saves it and about a ninth of that deflated, in a few milliseconds.
   Over packets, large messages are sent deflated, in packets of at most 64 KB.
+- What a run costs, measured on 2026-12-28 (`Meter`): four games on one PC over the stand-in, all standing still in one
+  Dungeon 1 and taking no damage, a host with 26, 50, 100 and 200 monsters. The host drew 60 frames a second throughout
+  and its thread was at most 26% busy, so the processor was not the limit. It sent about 6, 18, 27 and 42 KB a second to
+  each guest in the ten seconds after each crowd appeared (26: standing still), and less once the monsters settled; since
+  `Updates`, about 3, 11, 19 and 31. The host's memory used up fell from 9 to 18 MB a second to 1 to 5 when each message was
+  compressed once and buffers were used again.
+- A party that splits up, measured the same day (`MazeTest`): eight games, everyone walking about in a part of their own of a
+  maze of 101 by 101 tiles with 300 monsters and some 700 other things. Every game drew 60 frames a second, before and after,
+  with the host's thread about a fifth busy. What was not good, and is since 0.7.0:
+  - The host stood still for 2.3 and then 8 seconds after its own loading. The game finds which places in a level are one by
+    comparing each with every other, and the mod had it do that once more for each player (`Pathfinding.InitForLevel`; a
+    recording showed nearly all of the time there). Everyone's `Paths` now uses the first one, and both stops are gone. What is left is
+    the game's own once, about a second and a half on a level of this size, in every game, as in single player.
+  - The host sent about 400 KB a second, 57 to each guest, most of it monsters nobody near could see. By distance
+    (`Updates`), and with small messages compressed too (from 160 bytes, once 1024): about 100, and 14. With all eight in the
+    middle of the maze: 175 before, 90 after.
+  - With a made-up delay (round trips of 90, 200 and 500 ms) the frames, and the lists the games compare, stayed as they were.
+- The same party on eight floors of a Custom Game Layered Maze (`mazewalk=floor:K`; 8 floors in its menu, 16 thin layers on a
+  map of 272 by 272 tiles, 299 monsters, about 1,370 items and 950 fixtures), walking up and down its ramps the whole time:
+  - Every game had every monster, item and fixture the host had, through some 1,700 changes of floor by the guests.
+  - It showed what the flat maze could not. Such a level is drawn 32 tiles far and is 68 wide, and everything above and
+    below counted as near, so the host sent about 500 KB a second, up to 90 to each guest. With height counted and the
+    distance told less often: about 185, and 27. Three players, at the top, in the middle and at the bottom: 110, then 43.
+    With everything in `Shorthand` the eight games' 185 became 40 to 43, some 5 to each guest.
+  - 60 frames a second in all eight games once everyone was in, with the host's thread about two thirds busy (a fifth in the
+    flat maze): there is less room here for more players. Where the PC itself was at 100% all the games stuttered.
+  - As each guest comes in, the host stands still for a fifth to half a second: it packs the whole level (15 MB, 1.3 sent)
+    for that guest. That is not changed.
+  Not measured: players who fight, more than one PC, Steam.
+- Parties past eight, measured on 2026-12-29 with pretend players (`tools/run-crowd.sh`), everyone walking about in a part of
+  their own, 300 monsters. Seven of them cost the host what seven real games do in the same maze (busy 18 to 21% against 21 to
+  23%; it sent 78 KB a second against 92 then, as they stand further into the corners). "Busy" is the host's thread, and what it sends is
+  for all guests together, compressed:
+
+  | Players | Flat maze (101 by 101) | Layered maze (16 thin floors) |
+  |---|---|---|
+  | 8 | 60 frames, 22% busy, 14 KB a second (57) | 60 frames, 41% busy, 36 KB a second (120) |
+  | 16 | 60 frames, 22% busy, 41 KB (150) | 60 frames, 46% busy, 81 KB (300) |
+  | 32 | 60 frames, 29% busy, 104 KB (410) | 58 to 60 frames, 54 to 62% busy, 220 KB (770) |
+  | 64 | 60 frames, 37% busy, 290 KB (1.1 MB) | 57 to 60 frames, 67 to 75% busy, 590 KB (2.1 MB) |
+
+  In brackets, what was sent before anything was told in `Shorthand` (the monsters alone made it 35, 97, 270 and 800 in the flat
+  maze, 71, 180, 470 and 1,400 in the layered one). Each time one is told of, a monster takes 4 to 7 bytes, a fixture or an
+  item 2 to 3 and another player 5 to 8. For each guest that is 2 to 4 KB a second in the flat maze and 5 to 9 in the
+  layered one. Of 64 players' traffic in the layered maze, before compression, 375 of some 720 KB a second are monsters, 150
+  what is in flight, 83 the other players' places (460 before), 30 to 80 items and 25 fixtures (400 before). The PC was in
+  use at times during the runs with 32 and 64 in the layered maze: one stop of half a second with 64.
+  Before the two changes below, the same day: 32 took 780 KB in the flat maze, and in the layered one 45 to 50 frames, a
+  quarter of the time spent on cleaning up memory, and 1.2 MB; 64 took 50 to 57 frames, 80% busy and 2.7 MB in the flat one,
+  and ran out of memory in the layered one (given 3 GB: 44 frames, 95% busy, 4.2 MB).
+
+  - Memory was the first wall in a big level: every player had a copy of the map of ways (`Paths`), some 14 MB each on the
+    layered maze (24 players: 595,000 `PathNode`s), and the game is given 884 MB. Now there is one (24,790), and a player's own
+    part is how many steps away each of some hundred places is. The steps are the ones the game itself would write
+    (`pathcheck`: the same on every place, every five seconds for eight players), counted in 0.01 ms where its way takes 1.4.
+    With one map, a way a lift has shut should now be shut for the monsters after a guest too, not only for the host's (read
+    in the code, not tried).
+  - What was sent grew with the square of the party: everyone's place and everything in flight went to everyone. By distance
+    (`Sight`), of 64 players' traffic in the layered maze places fell from 1,600 to 460 KB a second and things in flight from
+    some 2,000 to 150 (before compression). What was left was mostly monsters (`Shorthand`, above).
+  - With `shoot=3`, each pretend player shooting an arrow every three seconds, every arrow anyone was shown was told of from
+    its beginning to its end. The exception was a run in which the PC held the pretend players up for four seconds.
+  - A long run used to fill the memory: the game's list of spare vectors (`CachePools.vector3Pool`) takes back many of them
+    twice and only grows, by 150 MB in three minutes with 32 players. `Main.emptySpares` empties it when it is long. After
+    that the memory in use stayed level for four minutes with 64.
+  - Nobody was lost and no monster was missing or left over in any guest's list, in every run that had memory enough.
 - One Steam account cannot test Steam play with itself. A second game on the same account found the first
   one's lobby in a search and entered it (the member count stayed 1), and the join began; then each packet
   sent to one's own SteamID arrived in only one of the two games, not predictably which, and the connection

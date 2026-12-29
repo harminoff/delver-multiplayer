@@ -80,15 +80,19 @@ final class Toughness {
 
     // What a monster carries
 
+    /** Which numbers are a factor for two players and up, in hundredths. */
+    private static final boolean[] PERCENTS = new boolean[Math.round(factor(Session.mostPlayers()) * 100f) + 1];
+
+    static {
+        for (int players = 2; players <= Session.mostPlayers(); players++) PERCENTS[Math.round(factor(players) * 100f)] = true;
+    }
+
     /** The factor a monster was given, in hundredths (150 for x1.5), or 0 if it has not been given one. */
     static int percent(Monster monster) {
         if ((monster.exp & MARK_MASK) != MARK) return 0;
         // Only a factor this game could have given: anything else is not a mark (and is never paid for).
         int percent = monster.exp & FACTOR_MASK;
-        for (int players = 2; players <= Session.MAX_PLAYERS; players++) {
-            if (percent == Math.round(factor(players) * 100f)) return percent;
-        }
-        return 0;
+        return percent < PERCENTS.length && PERCENTS[percent] ? percent : 0;
     }
 
     /** The factor a monster was given (1 for one that has none). */

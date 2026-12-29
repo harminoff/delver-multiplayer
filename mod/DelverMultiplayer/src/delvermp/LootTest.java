@@ -1074,7 +1074,7 @@ final class LootTest {
             body.get();   // the script
             int levelIndex = body.get(), joiners = body.get();
             float x = body.getFloat(), y = body.getFloat();
-            run = body.hasRemaining() ? body.get() & 0xff : 0;
+            run = body.get() & 0xff;
             runTag = " #" + run;
             int slot = loot.main.mySlot();
             home = new float[] {x + 4.2f, y + 0.25f * (slot - 2)};

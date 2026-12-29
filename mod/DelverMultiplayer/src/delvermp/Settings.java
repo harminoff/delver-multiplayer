@@ -33,6 +33,9 @@ final class Settings {
     /** The letter that opens the quick message list (T unless the game uses that key; QuickMessages.key). */
     static final String QUICK_KEY = "quickkey";
 
+    /** How the connection is doing, on the screen while playing (Readout): "on" or "off" (the default). */
+    static final String READOUT = "connection";
+
     private static Map<String, String> values;
 
     private Settings() {

@@ -1,5 +1,6 @@
 package delvermp;
 
+import java.io.BufferedOutputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
@@ -21,7 +22,8 @@ final class SocketLink extends Link {
         this.socket = socket;
         socket.setTcpNoDelay(true);
         final DataInputStream in = new DataInputStream(socket.getInputStream());
-        final DataOutputStream out = new DataOutputStream(socket.getOutputStream());
+        // Buffered, so a message goes as one piece: unbuffered, each byte of its length went as a packet of its own.
+        final DataOutputStream out = new DataOutputStream(new BufferedOutputStream(socket.getOutputStream()));
         start("reader", new Runnable() {
             @Override
             public void run() {
@@ -32,6 +34,7 @@ final class SocketLink extends Link {
                         byte type = in.readByte();
                         byte[] body = new byte[length - 1];
                         in.readFully(body);
+                        wireIn += 4 + length;
                         received.add(new Message(type, body));
                     }
                 } catch (IOException ended) {
@@ -54,6 +57,7 @@ final class SocketLink extends Link {
                         out.writeByte(next.type);
                         out.write(next.body);
                         out.flush();
+                        wireOut += 5 + next.body.length;
                     }
                 } catch (IOException ended) {
                     close();
@@ -72,7 +76,14 @@ final class SocketLink extends Link {
 
     @Override
     void send(byte type, byte[] body) {
-        if (open) toSend.add(new Message(type, body));
+        if (!open) return;
+        count(type, body.length);
+        toSend.add(new Message(type, body));
+    }
+
+    @Override
+    int waiting() {
+        return toSend.size();
     }
 
     @Override

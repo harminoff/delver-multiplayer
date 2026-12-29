@@ -48,7 +48,7 @@ import java.util.TreeMap;
  * of a pressure trap, the temple's falling floors), spikes, and breakables (crates, barrels, furniture).
  *
  * Each gets a number both games agree on (Ids, with a manifest of its own, as Mirror does for monsters).
- * The host's game runs them; it sends what changed twenty times a second, everything once a second, and
+ * The host's game runs them; it sends what changed twenty times a second (less often to a joiner far from it), everything now and then (Updates), and
  * at once after it has done something for the joiner. The joiner's game shows what the host says:
  *
  *   Door        its own tick still runs (it only animates); it is opened and closed as the host's is
@@ -108,10 +108,14 @@ final class Fixtures extends Feature {
     /** Health the joiner's doors and breakables carry over the host's, so they never break there first. */
     static final int BUFFER = 1000;
 
-    private static final float SEND_EVERY = 0.05f, ALL_EVERY = 1f, PRUNE_EVERY = 0.5f;
-    private static final byte ALL = 1;
-    /** One state record after its number: kind, x y z, rx ry rz, i1, i2, f1, flags. */
-    private static final int RECORD = 1 + 24 + 8 + 4 + 1;
+    private static final float PRUNE_EVERY = 0.5f;
+    /**
+     * What a state message says of one (Shorthand), what changes most first: its time (a button's, the spikes', a door's
+     * shaking), its height, its state, flags, where it is, its other number (health, a button's look), how it is turned, and
+     * what it is. Places are in 4096ths of a tile, finer than the monsters': these stand flush with the walls and floors.
+     */
+    private static final int F1 = 0, Z = 1, I1 = 2, FLAGS = 3, X = 4, Y = 5, I2 = 6, RX = 7, RY = 8, RZ = 9, WHAT = 10, FIELDS = 11;
+    private static final float PLACES = 4096f, TURNS = 8192f / 360f, TIMES = 256f;
     private static final byte LOCKED = 1, HIDDEN = 2, REVERSED = 4;
     /** How a numbered entity left the host's level. */
     private static final byte REMOVED = 0, BROKEN = 1;
@@ -126,11 +130,11 @@ final class Fixtures extends Feature {
 
     // Host
     private int levelsShared;
-    private float sendClock, allClock;
+    private Updates updates;
     private boolean urgent;
-    private final IntMap<byte[]> sent = new IntMap<byte[]>();
+    /** Host: how each was when it was last looked at, for the log. */
+    private final IntMap<int[]> last = new IntMap<int[]>();
     private final IntSet present = new IntSet();
-    private final ByteBuffer record = ByteBuffer.allocate(RECORD);
     /** Stands in for a joiner when the host's game does a use for them (keys, position). */
     private RemotePlayer user;
     private final Array<Entity> finished = new Array<Entity>();
@@ -145,6 +149,7 @@ final class Fixtures extends Feature {
     private boolean awaitingManifest, ready;
     private final IntMap<Shown> shown = new IntMap<Shown>();
     private final IntSet asked = new IntSet();
+    private final Shorthand.Heard heard = new Shorthand.Heard(FIELDS);
     /** Doors and breakables carrying BUFFER, with the health to give back when multiplayer stops. */
     private final IdentityHashMap<Entity, Integer> buffered = new IdentityHashMap<Entity, Integer>();
     /**
@@ -237,18 +242,24 @@ final class Fixtures extends Feature {
     // Feature
 
     @Override
+    void attach(Main main) {
+        super.attach(main);
+        updates = new Updates(main);
+    }
+
+    @Override
     void levelShared(Game game) {
         level = game.level;
-        sent.clear();
+        updates.clear();
+        last.clear();
         moving.clear();
         shown.clear();
+        heard.clear();
         asked.clear();
         buffered.clear();
         unbreaking.clear();
         quietened.clear();
         burning.clear();
-        sendClock = 0f;
-        allClock = ALL_EVERY;
         lastAt.clear();
         if (main.hosting()) {
             epoch = ++levelsShared;
@@ -271,7 +282,7 @@ final class Fixtures extends Feature {
     /**
      * Host: the level went to this player alone (they joined late, or their game asked for it again); the others
      * keep theirs, and the numbers stay as they are. They get the list of the numbers as they are now, alone, and
-     * everyone gets the whole state at once (the whole state is sent to all once a second anyway).
+     * the whole state at once.
      */
     @Override
     void levelSentTo(Game game, Peer peer) {
@@ -280,7 +291,7 @@ final class Fixtures extends Feature {
         main.sendTo(peer, Link.FIX_MANIFEST, manifest);
         lastAt.remove(peer);
         burning.tellNow();
-        allClock = ALL_EVERY;
+        updates.afresh(peer);
         urgent = true;
         Main.log("fixtures: level " + epoch + " (" + level.levelName + ") sent to " + peer + " alone; told them the " + ids.size()
                 + " numbers as they are");
@@ -325,6 +336,7 @@ final class Fixtures extends Feature {
     /** A player went; the others play on. */
     @Override
     void left(Peer peer) {
+        updates.left(peer);
         lastAt.remove(peer);
     }
 
@@ -346,8 +358,10 @@ final class Fixtures extends Feature {
         lastAt.clear();
         meeting.clear();
         ids.clear();
-        sent.clear();
+        updates.clear();
+        last.clear();
         shown.clear();
+        heard.clear();
         asked.clear();
         level = null;
         ready = false;
@@ -484,51 +498,36 @@ final class Fixtures extends Feature {
     private void host(Game game) {
         float delta = Gdx.graphics.getDeltaTime();
         clock += delta;
-        sendClock += delta;
-        allClock += delta;
-        if (sendClock < SEND_EVERY && !urgent) return;
-        sendClock = 0f;
+        if (!updates.begin(epoch, delta, urgent)) return;
         urgent = false;
-        boolean all = allClock >= ALL_EVERY;
-        if (all) allClock = 0f;
-
-        ByteArrayOutputStream bytes = new ByteArrayOutputStream(2048);
-        DataOutputStream out = new DataOutputStream(bytes);
-        int count = 0;
         present.clear();
-        try {
-            Array<Entity>[] lists = Ids.lists(level);
-            for (int tag = 0; tag < lists.length; tag++) {
-                Array<Entity> list = lists[tag];
-                if (list == null) continue;
-                for (int i = 0; i < list.size; i++) {
-                    Entity entity = list.get(i);
-                    if (!entity.isActive || !KIND.is(entity)) continue;
-                    int number = ids.of(entity);
-                    if (number == 0) {
-                        number = ids.assign(entity);
-                        spawn(number, entity, tag, "appeared");
-                    }
-                    present.add(number);
-                    byte[] now = describe(entity);
-                    byte[] before = sent.get(number);
-                    if (Arrays.equals(now, before)) {
-                        float[] from = moving.remove(number);
-                        if (from != null && Math.abs(entity.x - from[0]) + Math.abs(entity.y - from[1]) + Math.abs(entity.z - from[2]) > 0.01f) {
-                            Main.log("fixtures: " + name(entity) + " " + number + " moved from height " + round(from[2]) + " to "
-                                    + round(entity.z) + " at " + round(entity.x) + ", " + round(entity.y) + " in " + round(clock - from[3]) + "s");
-                        }
-                        if (!all) continue;
-                    }
-                    if (before != null && !Arrays.equals(now, before)) logChange(number, entity, before, now);
-                    sent.put(number, now);
-                    out.writeInt(number);
-                    out.write(now);
-                    count++;
+        Array<Entity>[] lists = Ids.lists(level);
+        for (int tag = 0; tag < lists.length; tag++) {
+            Array<Entity> list = lists[tag];
+            if (list == null) continue;
+            for (int i = 0; i < list.size; i++) {
+                Entity entity = list.get(i);
+                if (!entity.isActive || !KIND.is(entity)) continue;
+                int number = ids.of(entity);
+                if (number == 0) {
+                    number = ids.assign(entity);
+                    spawn(number, entity, tag, "appeared");
                 }
+                present.add(number);
+                int[] now = describe(entity);
+                int[] before = last.get(number);
+                if (Arrays.equals(now, before)) {
+                    float[] from = moving.remove(number);
+                    if (from != null && Math.abs(entity.x - from[0]) + Math.abs(entity.y - from[1]) + Math.abs(entity.z - from[2]) > 0.01f) {
+                        Main.log("fixtures: " + name(entity) + " " + number + " moved from height " + round(from[2]) + " to "
+                                + round(entity.z) + " at " + round(entity.x) + ", " + round(entity.y) + " in " + round(clock - from[3]) + "s");
+                    }
+                } else {
+                    if (before != null) logChange(number, entity, before, now);
+                    last.put(number, now);
+                }
+                if (updates.wants(number, entity.x, entity.y, entity.z)) updates.tell(number, now);
             }
-        } catch (IOException impossible) {
-            throw new IllegalStateException(impossible);
         }
 
         IntArray numbers = ids.numbers().toArray();
@@ -536,7 +535,8 @@ final class Fixtures extends Feature {
             int number = numbers.get(i);
             if (present.contains(number)) continue;
             Entity gone = ids.forget(number);
-            sent.remove(number);
+            updates.gone(number);
+            last.remove(number);
             byte how = broken(gone) ? BROKEN : REMOVED;
             ByteBuffer body = ByteBuffer.allocate(9);
             body.putInt(epoch).putInt(number).put(how);
@@ -544,10 +544,7 @@ final class Fixtures extends Feature {
             Main.log("fixtures: " + name(gone) + " " + number + (how == BROKEN ? " broke" : " is gone") + " in the host's level");
         }
 
-        if (count == 0 && !all) return;
-        ByteBuffer body = ByteBuffer.allocate(9 + bytes.size());
-        body.putInt(epoch).put(all ? ALL : 0).putInt(count).put(bytes.toByteArray());
-        main.send(Link.FIX_STATE, body.array());
+        updates.send(Link.FIX_STATE);
     }
 
     private static boolean broken(Entity entity) {
@@ -557,9 +554,7 @@ final class Fixtures extends Feature {
     }
 
     /** What the joiner's game needs to show the entity as it is here. */
-    private byte[] describe(Entity entity) {
-        ByteBuffer r = record;
-        r.clear();
+    private int[] describe(Entity entity) {
         byte kind = kindOf(entity);
         float x = 0f, y = 0f, z = 0f, rx = 0f, ry = 0f, rz = 0f, f1 = 0f;
         int i1 = 0, i2 = 0;
@@ -612,20 +607,29 @@ final class Fixtures extends Feature {
             default:
                 break;
         }
-        r.put(kind).putFloat(x).putFloat(y).putFloat(z).putFloat(rx).putFloat(ry).putFloat(rz).putInt(i1).putInt(i2).putFloat(f1).put(flags);
-        return Arrays.copyOf(r.array(), RECORD);
+        int[] now = new int[FIELDS];
+        now[WHAT] = kind;
+        now[X] = Math.round(x * PLACES);
+        now[Y] = Math.round(y * PLACES);
+        now[Z] = Math.round(z * PLACES);
+        now[RX] = Math.round(rx * TURNS);
+        now[RY] = Math.round(ry * TURNS);
+        now[RZ] = Math.round(rz * TURNS);
+        now[I1] = i1;
+        now[I2] = i2;
+        now[F1] = Math.round(f1 * TIMES);
+        now[FLAGS] = flags;
+        return now;
     }
 
     /** For the logs: what changed, for the kinds whose changes mean something (not spikes going round). */
-    private void logChange(int number, Entity entity, byte[] before, byte[] now) {
-        ByteBuffer a = ByteBuffer.wrap(before), b = ByteBuffer.wrap(now);
-        byte kind = b.get(0);
-        int i1a = a.getInt(25), i1b = b.getInt(25), i2a = a.getInt(29), i2b = b.getInt(29);
+    private void logChange(int number, Entity entity, int[] before, int[] now) {
+        int kind = now[WHAT], i1a = before[I1], i1b = now[I1], i2a = before[I2], i2b = now[I2];
         String what = null;
         if (kind == DOOR && i1a != i1b) {
             what = "now " + Door.DoorState.values()[i1b] + " (was " + Door.DoorState.values()[i1a] + ")";
-        } else if (kind == DOOR && (a.get(37) & LOCKED) != (b.get(37) & LOCKED)) {
-            what = (b.get(37) & LOCKED) != 0 ? "locked" : "unlocked";
+        } else if (kind == DOOR && (before[FLAGS] & LOCKED) != (now[FLAGS] & LOCKED)) {
+            what = (now[FLAGS] & LOCKED) != 0 ? "locked" : "unlocked";
         } else if ((kind == DOOR || kind == BREAKABLE) && i2a != i2b) {
             what = "health " + i2a + " to " + i2b;
         } else if ((kind == BUTTON || kind == TRIGGER) && i1a != i1b && i1b != WAITING) {
@@ -634,7 +638,7 @@ final class Fixtures extends Feature {
             what = "button state " + i2a + " to " + i2b;
         } else if (kind == MOVER && !moving.containsKey(number)) {
             // Logged when it stops, if it went anywhere (a pressure plate under someone trembles in place).
-            moving.put(number, new float[] {a.getFloat(1), a.getFloat(5), a.getFloat(9), clock});
+            moving.put(number, new float[] {before[X] / PLACES, before[Y] / PLACES, before[Z] / PLACES, clock});
         }
         if (what != null) Main.log("fixtures: " + name(entity) + " " + number + " " + what);
     }
@@ -754,8 +758,8 @@ final class Fixtures extends Feature {
         stand.y = from.y();
         stand.z = from.z();
         entity.hit(projx, projy, damage, 0f, Weapon.DamageType.PHYSICAL, stand);
-        // From 0.5.3 a joiner says whether the blow set the thing alight (in its game: the toss is made once).
-        int flames = body.hasRemaining() ? Math.max(0, Math.min(3, body.get())) : 0;
+        // Whether the blow set the thing alight is the joiner's word (the toss is made once, in its game).
+        int flames = Math.max(0, Math.min(3, body.get()));
         if (flames > 0 && entity.isActive) {
             burning.light(entity, flames, level);
             Main.log("fixtures: " + from + " set " + name(entity) + " " + number + " alight");
@@ -823,7 +827,14 @@ final class Fixtures extends Feature {
 
     private void asked(ByteBuffer body, Peer from) {
         int theirs = body.getInt(), number = body.getInt();
-        if (theirs == epoch) resend(number, "asked for", from);
+        if (theirs != epoch) return;
+        if (number == 0) updates.afresh(from);
+        else resend(number, "asked for", from);
+    }
+
+    /** Joiner: asks for one whole, or, with 0, for how they all are, said afresh. */
+    private void ask(int number) {
+        main.send(Link.FIX_ASK, ByteBuffer.allocate(8).putInt(epoch).putInt(number).array());
     }
 
     private boolean current(Game game, int theirs) {
@@ -986,30 +997,29 @@ final class Fixtures extends Feature {
     }
 
     private void state(Game game, ByteBuffer body) {
-        int theirs = body.getInt();
-        boolean all = (body.get() & ALL) != 0;
-        int count = body.getInt();
-        if (!current(game, theirs) || body.remaining() < count * (4 + RECORD)) return;
+        if (!ready || game.level != level) return;
+        boolean taken = heard.read(body, epoch);
+        if (heard.lost()) {
+            Main.log("fixtures: a message on how they stand was missed; asked the host to say it all afresh");
+            ask(0);
+        }
+        if (!taken) return;
+        boolean all = heard.list;
+        int count = heard.count;
         IntSet listed = all ? new IntSet(count) : null;
         int mismatches = 0;
         StringBuilder off = new StringBuilder();
         for (int i = 0; i < count; i++) {
-            int number = body.getInt();
-            byte kind = body.get();
-            float x = body.getFloat(), y = body.getFloat(), z = body.getFloat();
-            float rx = body.getFloat(), ry = body.getFloat(), rz = body.getFloat();
-            int i1 = body.getInt(), i2 = body.getInt();
-            float f1 = body.getFloat();
-            byte flags = body.get();
+            int number = heard.numbers[i];
+            int[] now = heard.records[i];
+            int kind = now[WHAT];
             if (listed != null) listed.add(number);
             Entity entity = ids.get(number);
             Shown s = shown.get(number);
             if (entity == null || s == null || s.kind != kind) {
                 if (asked.add(number)) {
                     check.unknown++;
-                    ByteBuffer ask = ByteBuffer.allocate(8);
-                    ask.putInt(epoch).putInt(number);
-                    main.send(Link.FIX_ASK, ask.array());
+                    ask(number);
                     Main.log("fixtures: the host has a " + KIND_NAMES[kind < KIND_NAMES.length && kind >= 0 ? kind : 0] + " " + number
                             + " this game does not; asked for it");
                 }
@@ -1025,7 +1035,7 @@ final class Fixtures extends Feature {
                     if (off.length() < 600) off.append("; ").append(name(entity)).append(' ').append(number).append(' ').append(wrong);
                 }
             }
-            apply(game, number, entity, s, x, y, z, rx, ry, rz, i1, i2, f1, flags);
+            apply(number, entity, s, now);
         }
         if (!all) return;
         check.states++;
@@ -1046,7 +1056,7 @@ final class Fixtures extends Feature {
         check.mismatches += mismatches;
         check.worstMismatches = Math.max(check.worstMismatches, mismatches);
         allStates++;
-        boolean say = FixturesTest.ON ? allStates % 5 == 1 || mismatches > 0 : allStates % 30 == 1 || mismatches > 0;
+        boolean say = FixturesTest.ON || allStates % 6 == 1 || mismatches > 0;
         if (say) {
             Main.log("fixtures check: level " + epoch + ", host lists " + count + ", this game has " + ids.size() + " (" + census(ids) + "); "
                     + mismatches + " showing something else now" + off + "; over the run " + check.states + " full lists, "
@@ -1089,8 +1099,10 @@ final class Fixtures extends Feature {
     }
 
     /** Joiner: shows what the host said. */
-    private void apply(Game game, int number, Entity entity, Shown s, float x, float y, float z, float rx, float ry, float rz,
-                       int i1, int i2, float f1, byte flags) {
+    private void apply(int number, Entity entity, Shown s, int[] now) {
+        float x = now[X] / PLACES, y = now[Y] / PLACES, z = now[Z] / PLACES, f1 = now[F1] / TIMES;
+        int i1 = now[I1], i2 = now[I2];
+        byte flags = (byte) now[FLAGS];
         switch (s.kind) {
             case DOOR: {
                 Door door = (Door) entity;
@@ -1140,9 +1152,9 @@ final class Fixtures extends Feature {
                 s.x = x;
                 s.y = y;
                 s.z = z;
-                s.rx = rx;
-                s.ry = ry;
-                s.rz = rz;
+                s.rx = now[RX] / TURNS;
+                s.ry = now[RY] / TURNS;
+                s.rz = now[RZ] / TURNS;
                 break;
             case BUTTON:
                 set(buttonStatus(), entity, Trigger.TriggerStatus.values()[i1]);

@@ -15,9 +15,8 @@ The more of you there are, the tougher the monsters: half as much health again f
 the first (x1.5 for two, x2.5 for four, x4.5 for eight), and experience to match. They hit as hard as
 ever, and there are as many as ever. A host playing the run alone meets them as in single player.
 
-An early test release: EVERY player needs this mod, on the same version. 0.5 and 0.6 do not
-play with 0.4 or older: if a friend cannot join, check that Steam has updated the mod for both of you.
-0.5.0 to 0.6.2 play together, but most of 0.5.3's fixes need 0.5.3 in every game.
+An early test release: EVERY player needs this mod, on the same version: 0.7.0 does not
+play with 0.6.2 or older. If a friend cannot join, check that Steam has updated the mod for both of you.
 
 SETTING IT UP (every player)
 
@@ -72,7 +71,9 @@ The main menu and the pause menu each have a Multiplayer button. Everything is d
                          window says so), and those only for you (pictures, sound)
   Your player            the figure the others see you as (nine of the game's own, from the thief to
                          the skeleton), whether names show over heads, whether quick messages are
-                         on, and your name (your Steam name when Steam is running)
+                         on, Show ping while playing (a small panel with frames a second, the round
+                         trip to each player and what goes up and down), and your name (your Steam
+                         name when Steam is running)
 
 The waiting room shows everyone in it, how each looks, and a line such as "3 of 4 players". The host sets
 the number of players with Fewer and More (never fewer than are already in; the choice is remembered), and
@@ -161,7 +162,7 @@ KNOWN LIMITS
   the Linux Delver.
 - Tested with up to eight games on one PC. More than four players have only stood together at the camp
   and on the first floor in tests.
-- What is new in 0.5.3 has been tested on one PC only. If something fails, send us multiplayer-log.txt
+- What is new in 0.7.0 has been tested on one PC only. If something fails, send us multiplayer-log.txt
   and modloader-log.txt from Delver's folder.
 - How much tougher the monsters get is a first guess. Their numbers and the loot are as in single player.
 - The run is saved on the host's PC. When the host leaves, the session ends for everyone.
