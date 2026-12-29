@@ -95,13 +95,11 @@ final class Session {
         return PROTOCOL;
     }
     /**
-     * The most players the mod lets a session hold, the host among them: the ceiling of the host's choice
-     * (partySize). Everything else goes by the list of players (Main.peers()) or by partySize. A slot is a byte,
-     * so it could go to 256.
+     * The most players a session can hold, the host among them. The mod sets no limit of its own: a Steam lobby has room
+     * for 250 (and a slot is a byte, 255 being nobody). What the host's PC and connection can carry comes long before.
+     * Everything else goes by the list of players (Main.peers()) or by partySize.
      */
-    static final int MAX_PLAYERS = 8;
-    /** The most a test game takes when party=N asks for more than MAX_PLAYERS (pretend players: tools/crowd). Slots are a byte. */
-    private static final int MOST_IN_A_TEST = 255;
+    static final int MAX_PLAYERS = 250;
     /** The fewest players a host can choose, and how many a host takes until it chooses (Settings.PLAYERS). */
     static final int MIN_PLAYERS = 2, DEFAULT_PLAYERS = 4;
     /** The camp's level number. A first run begins above it, in the wilderness (-1); the dungeon is below. */
@@ -183,8 +181,6 @@ final class Session {
 
     /** ROOM's flags for each player listed: ready, in the run already, the game it is sent to, the host. */
     private static final int ROW_READY = 1, ROW_IN_RUN = 2, ROW_YOU = 4, ROW_HOST = 8;
-    /** The most rows a joiner takes from a ROOM message (far more than any room holds). */
-    private static final int ROWS_READ = 16;
 
     // Joiner in a host's waiting room
     private String roomHost = "", roomHostFigure = Figure.DEFAULT, roomRunText = "";
@@ -243,10 +239,14 @@ final class Session {
         return names(names);
     }
 
-    /** "Ava", "Ava and Ben", "Ava, Ben and Cy"; null for none. */
+    /** "Ava", "Ava and Ben", "Ava, Ben and Cy"; null for none. Of more than seven, five and how many more there are. */
     static String names(java.util.List<String> names) {
         if (names.isEmpty()) return null;
         StringBuilder out = new StringBuilder();
+        if (names.size() > 7) {
+            for (int i = 0; i < 5; i++) out.append(i > 0 ? ", " : "").append(names.get(i));
+            return out.append(" and ").append(names.size() - 5).append(" more").toString();
+        }
         for (int i = 0; i < names.size(); i++) {
             if (i > 0) out.append(i == names.size() - 1 ? " and " : ", ");
             out.append(names.get(i));
@@ -264,15 +264,14 @@ final class Session {
      * How many players this game's session takes when it hosts, the host among them: the host's choice, kept in
      * its settings (Settings.PLAYERS, MIN_PLAYERS to MAX_PLAYERS, DEFAULT_PLAYERS until chosen). The one answer
      * for the waiting room and for a run being played alike: who is let in, the refusal, the free places shown and
-     * the Steam lobby's full mark all go by it. A test game may set it with party=N, which wins over the setting and may
-     * go past MAX_PLAYERS (mostPlayers).
+     * the Steam lobby's full mark all go by it. A test game may set it with party=N, which wins over the setting.
      */
     static int partySize() {
         String asked = Dev.value("party");
         if (asked != null) {
             try {
                 int wanted = Integer.parseInt(asked.trim());
-                if (wanted >= MIN_PLAYERS && wanted <= mostPlayers()) return wanted;
+                if (wanted >= MIN_PLAYERS && wanted <= MAX_PLAYERS) return wanted;
             } catch (NumberFormatException notANumber) {
                 // the setting
             }
@@ -280,9 +279,15 @@ final class Session {
         return Settings.number(Settings.PLAYERS, DEFAULT_PLAYERS, MIN_PLAYERS, MAX_PLAYERS);
     }
 
-    /** The most players a session here can ever have: MAX_PLAYERS, but in a test game with party=N. */
-    static int mostPlayers() {
-        return Dev.value("party") != null ? MOST_IN_A_TEST : MAX_PLAYERS;
+    /**
+     * The next party size up or down from this one, for the buttons: one at a time to eight, then in larger steps (by 2 to 16,
+     * by 4 to 32, by 8 to 64, then by 32), so that a big party is not a hundred presses away.
+     */
+    static int nextSize(int size, boolean up) {
+        int from = up ? size : size - 1;
+        int step = from < 8 ? 1 : from < 16 ? 2 : from < 32 ? 4 : from < 64 ? 8 : 32;
+        int next = up ? (size / step + 1) * step : from / step * step;
+        return Math.max(MIN_PLAYERS, Math.min(MAX_PLAYERS, next));
     }
 
     /** How many players are in this host's session now, the host among them: its room's, or its run's. */
@@ -1182,7 +1187,6 @@ final class Session {
                 String name = Identity.cleanName(in.readUTF());
                 String figure = shownAs(in.readUTF());
                 int said = in.readUnsignedByte();
-                if (rows.size() >= ROWS_READ) continue;
                 boolean host = (said & ROW_HOST) != 0;
                 rows.add(new RoomRow(name.isEmpty() ? (host ? "The host" : "A player") : name, figure, host, (said & ROW_READY) != 0, (said & ROW_IN_RUN) != 0,
                         (said & ROW_YOU) != 0));
@@ -1512,6 +1516,14 @@ final class Session {
                 + "): " + Characters.describe(down ? Characters.read(json) : player));
     }
 
+    /** How many tiles round the host are looked at for a place for a joiner. */
+    private static final int PLACES_TRIED = 1500;
+
+    private static boolean open(Level level, int x, int y) {
+        Tile tile = level.getTile(x, y);
+        return tile != null && tile.IsFree();
+    }
+
     /** For Main.takeLevel: put the joiner beside the host the first time, not on top of them. */
     void placeJoiner(Game game) {
         if (!besideWanted) return;
@@ -1522,16 +1534,37 @@ final class Session {
         Tile here = level.getTile(px, py);
         if (here == null) return;
         int[][] steps = {{1, 0}, {0, 1}, {-1, 0}, {0, -1}, {1, 1}, {-1, 1}, {1, -1}, {-1, -1}};
-        for (int[] step : steps) {
-            Tile tile = level.getTile(px + step[0], py + step[1]);
-            if (tile == null || !tile.IsFree() || tile.isWater() || Math.abs(tile.floorHeight - here.floorHeight) > 0.3f) continue;
-            if (level.checkEntityCollision(px + step[0] + 0.5f, py + step[1] + 0.5f, tile.floorHeight + 0.5f, 0.3f) != null) continue;
-            player.x = px + step[0] + 0.5f;
-            player.y = py + step[1] + 0.5f;
-            player.z = tile.floorHeight + 0.5f;
-            Main.log("standing beside the host at " + player.x + ", " + player.y);
-            return;
+        // The tiles round the host first, then those round them, only over open floor, so nobody is put behind a wall. The level
+        // as it came does not say where the other guests stand, or will: each takes the place that is its own by its number.
+        int place = Math.max(1, main.mySlot());
+        Tile found = null;
+        java.util.ArrayDeque<int[]> from = new java.util.ArrayDeque<int[]>();
+        java.util.Set<Integer> seen = new java.util.HashSet<Integer>();
+        from.add(new int[] {px, py});
+        seen.add(px + py * level.width);
+        while (!from.isEmpty() && seen.size() < PLACES_TRIED) {
+            int[] at = from.poll();
+            Tile under = level.getTile(at[0], at[1]);
+            for (int[] step : steps) {
+                int x = at[0] + step[0], y = at[1] + step[1];
+                if (x < 0 || y < 0 || x >= level.width || y >= level.height || !seen.add(x + y * level.width)) continue;
+                Tile tile = level.getTile(x, y);
+                if (tile == null || !tile.IsFree() || tile.isWater() || Math.abs(tile.floorHeight - under.floorHeight) > 0.3f) continue;
+                if (step[0] != 0 && step[1] != 0 && !open(level, x, at[1]) && !open(level, at[0], y)) continue;   // not through a corner
+                from.add(new int[] {x, y});
+                if (level.checkEntityCollision(x + 0.5f, y + 0.5f, tile.floorHeight + 0.5f, 0.3f) != null) continue;
+                found = tile;
+                player.x = x + 0.5f;
+                player.y = y + 0.5f;
+                player.z = tile.floorHeight + 0.5f;
+                if (--place == 0) {
+                    Main.log("standing beside the host at " + player.x + ", " + player.y);
+                    return;
+                }
+            }
         }
+        // Fewer places than players: the furthest one found, which another may have too (players do not block each other).
+        if (found != null) Main.log("standing by the host at " + player.x + ", " + player.y + ", the last place there is");
     }
 
     // Messages on Main's connections, at once, wherever the game is

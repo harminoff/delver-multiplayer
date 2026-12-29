@@ -27,7 +27,7 @@ while [ $# -gt 0 ]; do
         *) break ;;
     esac
 done
-[[ "$1" =~ ^[0-9]+$ ]] && [ "$1" -ge 1 ] && [ "$1" -le 254 ] || { echo "run-crowd: say how many pretend players (1 to 254)"; exit 1; }
+[[ "$1" =~ ^[0-9]+$ ]] && [ "$1" -ge 1 ] && [ "$1" -le 249 ] || { echo "run-crowd: say how many pretend players (1 to 249)"; exit 1; }
 n="$1"
 hostopts="$2"
 crowdopts="$3"

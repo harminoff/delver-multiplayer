@@ -1,5 +1,7 @@
 [b]0.7.0[/b]
 
+[b]No more limit of eight players.[/b] The host chooses how many the run takes, with Fewer and More as before (four to begin with), and the mod sets no limit of its own: a Steam lobby holds 250. How many play well depends on the host's PC and internet connection. Monsters get tougher with every player, so a very big party meets very tough ones.
+
 [b]Everyone in a run needs 0.7.0:[/b] it does not play with older versions. Steam updates it by itself; if a friend can't join, both of you close Delver and let Steam finish updating. Saved runs and your setup stay as they are.
 
 [list]
@@ -11,4 +13,4 @@
 [*]multiplayer-log.txt now says how well a run is going (lines beginning "measure:"). Send it to us if a run lags.
 [/list]
 
-Tested with up to eight games on one PC, not yet between two PCs: tell us how it goes.
+Tested on one PC, with ten games and with up to 160 pretend players, not yet between two PCs or with that many people: tell us how it goes.

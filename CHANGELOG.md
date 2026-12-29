@@ -6,8 +6,14 @@ For each upload, add a heading here and write the change notes for Steam in `wor
 ## 0.7.0 (2026-12-29)
 
 **Everyone needs 0.7.0**: it does not play with 0.6.2 or older (protocol 7). Saved runs, and how each player set the mod up,
-stay as they are.
+stay as they are. (Uploaded twice that day: the first upload still had the limit of eight.)
 
+- **No limit of eight players any more.** The host chooses how many a run takes (four until it does), and the mod sets no
+  limit of its own: 250 is what a Steam lobby has room for (`Session.MAX_PLAYERS`). Fewer and More go one at a time to eight,
+  then in larger steps. The waiting room and the Give gold page show eight players at a time, with Next for more; long
+  lists of names say how many more there are; the ping panel shows the eight slowest. The rule for monsters is as it was:
+  half as much health again for each player beyond the first, so x8.5 with 16 and x32.5 with 64.
+- Fixed: with several guests, those who came to the host's side all stood on one tile. Each now gets one of their own.
 - The log says how well a shared run is running: every half a minute, lines beginning "measure:" with frames a second,
   each player's round trip, the longest wait for a player's position, and what was sent and what it was about. Players
   are named there by number only.
@@ -42,7 +48,7 @@ stay as they are.
 - A long run with a lot in flight no longer fills the memory: the game keeps a list of spare numbers for its sums that only
   ever grew, and while playing with others it is now emptied when it gets long.
 - By address, a message goes out in one piece: before, its length went one byte at a time.
-- Tested with two to eight games on one PC, some with a made-up delay on the way: not between two PCs.
+- Tested with two to ten games on one PC, a waiting room of 21 and a maze with 161 (pretend players but for the host), some with a made-up delay on the way: not between two PCs.
   Over Steam only as far as one PC goes: the lobby is made, and another game finds it in its lists.
 
 ## 0.6.2 (2026-12-26)

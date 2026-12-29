@@ -1,12 +1,12 @@
 # Delver Multiplayer
 
-A code mod for [Delver](https://store.steampowered.com/app/249630/Delver/) 1.08 that puts two to eight players in the
+A code mod for [Delver](https://store.steampowered.com/app/249630/Delver/) 1.08 that puts two or more players in the
 same dungeon (see [More than two players](#more-than-two-players)). The host's game runs the world: its monsters, items, doors and traps are the ones both players
 see, fight, pick up and use. The first co-op rules (stairs, downed and revive, shared loot and experience)
 are in. Most of it has been tested with games on one PC; one game has been played between two PCs, over Steam, with two
 players (0.5.0).
-The rules it is being built towards are in [RULES.md](RULES.md). The current version is **0.6.2**, for up to
-eight players with a mod check (see [Mods](#mods)), on the Steam Workshop (see [Getting it](#getting-it-steam-workshop)); what changed in each version is in
+The rules it is being built towards are in [RULES.md](RULES.md). The current version is **0.7.0**, for as many players
+as the host chooses, with a mod check (see [Mods](#mods)), on the Steam Workshop (see [Getting it](#getting-it-steam-workshop)); what changed in each version is in
 [CHANGELOG.md](CHANGELOG.md).
 
 ## What it does
@@ -121,7 +121,7 @@ eight players with a mod check (see [Mods](#mods)), on the Steam Workshop (see [
 ## More than two players
 
 Version 0.4.0, released on 2026-12-13, takes a run from two players to as many as the
-host chooses, from two to eight (four until it chooses): one host and up to seven who join. The rest of this file still describes play between two ("the other player",
+host chooses (four until it chooses; up to eight until 0.7.0, which has no limit of its own): one host and all who join. The rest of this file still describes play between two ("the other player",
 "the joiner"); read it as "each other player" and "each joiner". What is different with more than two:
 
 - The host stays in the middle. Each joiner is connected only to the host; what one joiner's game says about
@@ -131,11 +131,17 @@ host chooses, from two to eight (four until it chooses): one host and up to seve
 - **How many players.** The host sets it in its waiting room: a line "2 of 4 players" with **Fewer** and
   **More** buttons. The same line, with the buttons, is on the Multiplayer page of the pause menu while the
   host plays the run, so it can be changed during a run too. It never goes below the players already in, nor
-  outside two to eight, and takes effect at once: who is let in, the free places every game in the room
+  below two, and takes effect at once: who is let in, the free places every game in the room
   shows, and the Steam lobby's full mark. It is kept in the host's settings (`players`) for the next session.
   A player beyond it is told "The party is full (N players)", in the room and in the run alike. Every guest's
   room page shows the host's number, which the host sends at the end of its room message.
-- In the code: the ceiling is one constant, `Session.MAX_PLAYERS` (8), and `Session.partySize()` is the one
+- **Past eight** (0.7.0): Fewer and More go in larger steps (`Session.nextSize`: 10, 12, 14, 16, 20 ... 32, 40 ... 64, 96 ...).
+  The waiting room and the Give gold page show eight players at a time, with **Next**; `Session.names` names five of more
+  than seven and says how many more; the ping panel shows the eight with the longest round trips. A guest who comes to the host's
+  side stands on the free tile that is theirs by their number (`Session.placeJoiner`; before, all took the same one). In the
+  wilderness, where a run begins, no tile counts as free and everyone stands where the host does. Colours on the map repeat
+  after eight players.
+- In the code: the ceiling is one constant, `Session.MAX_PLAYERS` (250, what a Steam lobby has room for), and `Session.partySize()` is the one
   answer to how many players a host's room and run take (the setting, or the test option `party=N`). Nothing
   else assumes a number. Everyone in a run needs the same version
   of the mod: the wire protocol is 7 (0.7.0), and a game that says another number is refused.
@@ -183,6 +189,11 @@ host chooses, from two to eight (four until it chooses): one host and up to seve
   all, against about 20% before the games started, peaking near 60% while the games loaded the level, and the
   games together about 4 GB; no timeouts or dropped connections. The room's page with eight rows is shrunk to about 85% in a 1280 by 720
   window and stays readable. Played further than the camp with more than four: nothing.
+- Past eight, tested on 2026-12-29 on one PC: ten real games together in the wilderness and, all nine guests coming back at once,
+  in Dungeon 1, each on a tile of its own; a waiting room of 21 opened, filled and started by the menu, the size chosen with More
+  (pretend players, `run-crowd.sh --attach`); 161 in a flat maze with 100 monsters, player numbers past 127 among them (60 frames a
+  second, 800 KB a second from the host, no monster missing or left over); a Steam lobby made with room for 250. Not tested: more than ten real
+  games, monsters' health with a big party in a fight, a big party on a real internet connection.
 - Not tested: anything over Steam with more than one joiner (the lobby's "full" mark, who the host lets
   connect, invites); warps and the way out with three or more; a gold split while someone is down or out;
   two PCs, as before.
@@ -311,8 +322,8 @@ what was tried. Not over Steam.
   But a hostile or broken partner can still make your game use a lot of memory or stop (a level that says
   it holds a huge list), and can cheat: their own character, and the items they drop into the host's
   level, are theirs to make up.
-- As many players as the host chooses, up to eight, but only up to four have played past the camp in tests
-  of shared play (eight have stood together on the first floor, for the Workshop picture). Made for Windows, and to run on a
+- As many players as the host chooses, but only up to four have played past the camp in tests
+  of shared play (ten have stood together on the first floor). Made for Windows, and to run on a
   Steam Deck through Proton, where nobody has tried it yet; the native Linux Delver has no `delver.exe` and is not
   supported. Every player needs the mod, on 0.5 or later (0.4 and 0.5 refuse each other). Everyone plays the game's one
   character; its unused classes (rogue, archer, wizard) are not offered.
@@ -432,7 +443,7 @@ ticks **Ready**, or presses **Leave the room**. The host has:
 - **Start the run**: starts the run for both games at once (once the joiner is ready; alone, at any time).
 - **Invite a Steam friend**: your online Steam friends, six at a time, each with an Invite button. Steam
   shows them a message with a button to join; it is sent only when you press it.
-- **Fewer** and **More** (0.4.0) beside "N of M players": how many players the run takes, two to eight, never
+- **Fewer** and **More** (0.4.0) beside "N of M players": how many players the run takes, never
   fewer than are in the room. Every guest sees the number. It is remembered, and can be changed while
   hosting the run from the pause menu's Multiplayer page.
 - **Remove** the player in the room: they are told, and cannot come back into this room.

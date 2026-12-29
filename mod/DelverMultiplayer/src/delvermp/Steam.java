@@ -27,7 +27,7 @@ import java.util.concurrent.ConcurrentLinkedQueue;
  * interfaces. Without Steam the mod works as before, by socket.
  *
  * Hosting: while a co-op run is hosted, it has a lobby: public (a search finds it), with room for more members
- * than the party (LOBBY_ROOM, twice Session.MAX_PLAYERS and at least eight), so that someone who enters it and
+ * than the party (LOBBY_ROOM, the most Steam gives), so that someone who enters it and
  * never plays cannot keep a friend out: who plays is the mod's to say (Session), not the lobby's. Its data says
  * it is this mod's ("mod" = "delvermp"), the protocol, the host's Steam name and SteamID, and whether the party
  * is full ("full"). It is marked full and not joinable
@@ -67,8 +67,8 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 final class Steam {
     private static final String MOD_KEY = "mod", MOD = "delvermp", PROTOCOL_KEY = "protocol", HOST_KEY = "host", OWNER_KEY = "owner",
             SINCE_KEY = "since", FULL_KEY = "full", OPEN_KEY = "open", STAGE_KEY = "stage", MODS_KEY = "mods", MODLIST_KEY = "modlist";
-    /** Members a hosted lobby has room for: more than the party, so a stranger sitting in it keeps no one out. */
-    private static final int LOBBY_ROOM = Math.max(8, 2 * Session.MAX_PLAYERS);
+    /** Members a hosted lobby has room for, the most Steam gives: more than the party, so a stranger sitting in it keeps no one out. */
+    private static final int LOBBY_ROOM = 250;
     /** A member who left the lobby counts as gone this long after, so their last packets are read first. */
     private static final long LEFT_GRACE = 3000;
     private static final long SEARCH_TIMEOUT = 20000, ENTER_TIMEOUT = 20000, REQUEST_PATIENCE = 15000, CREATE_TIMEOUT = 20000;

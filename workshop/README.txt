@@ -3,7 +3,7 @@
 Delver Multiplayer
 ==================
 
-Co-op for Delver, for two to eight players: you and your friends in the same dungeon, in the same run.
+Co-op for Delver, for two players or many: you and your friends in the same dungeon, in the same run.
 The host's game runs the world; all of you fight the same monsters, share the loot (first come; gold
 is its finder's, and you can give each other some; experience for your own kills), take the stairs together, and revive each other. At zero
 health you are knocked down with 16 seconds on the clock (2 less each further time) and can crawl; another
@@ -14,6 +14,9 @@ host's PC in save slots of its own. Your single-player saves are never touched.
 The more of you there are, the tougher the monsters: half as much health again for each player beyond
 the first (x1.5 for two, x2.5 for four, x4.5 for eight), and experience to match. They hit as hard as
 ever, and there are as many as ever. A host playing the run alone meets them as in single player.
+
+NEW IN 0.7.0: no more limit of eight players. The host chooses how many the run takes, and the mod sets
+no limit of its own (a Steam lobby holds 250). How many play well depends on the host's PC and connection.
 
 An early test release: EVERY player needs this mod, on the same version: 0.7.0 does not
 play with 0.6.2 or older. If a friend cannot join, check that Steam has updated the mod for both of you.
@@ -64,7 +67,7 @@ The main menu and the pause menu each have a Multiplayer button. Everything is d
   Join (by address)      type the host's address and press Join; it is remembered for next time
   Leave / End the session  a joiner leaves (the others play on), or the host ends the session for
                          everyone and the run is saved; both go back to the main menu
-  Fewer / More           host: how many players the run takes, from two to eight (four to begin with);
+  Fewer / More           host: how many players the run takes (four to begin with; larger steps past eight);
                          in the waiting room, and on this page from the pause menu while hosting a run
   Mods                   your mods: those that change the game with a tick box each, to switch them on
                          or off before a run (some take effect only when Delver starts again, and the
@@ -156,12 +159,12 @@ friends.
 
 KNOWN LIMITS
 
-- Up to eight players, co-op only, and the whole party is always on one floor. Bombs and thrown potions
+- Co-op only, and the whole party is always on one floor. Bombs and thrown potions
   hurt the other players; swords, arrows and spells do not.
 - Made for Windows, and to run on a Steam Deck through Proton, which has not been tried yet. It does not run on
   the Linux Delver.
-- Tested with up to eight games on one PC. More than four players have only stood together at the camp
-  and on the first floor in tests.
+- Tested on one PC with up to ten games, and with up to 160 pretend players that only walk about. More
+  than four people have not played a whole run together that we know of.
 - What is new in 0.7.0 has been tested on one PC only. If something fails, send us multiplayer-log.txt
   and modloader-log.txt from Delver's folder.
 - How much tougher the monsters get is a first guess. Their numbers and the loot are as in single player.

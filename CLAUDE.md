@@ -1,20 +1,20 @@
 # Delver Multiplayer
 
 A code mod that adds co-op to **Delver 1.08** (Java 8, libGDX, Steam app 249630): several people in the
-same dungeon, in the same run (up to eight, at the host's choice, since 0.4.0). This file is the orientation for a new session. The depth is in
+same dungeon, in the same run (as many as the host chooses: up to eight from 0.4.0, no limit of the mod's own from 0.7.0). This file is the orientation for a new session. The depth is in
 [README.md](README.md) (what is built, how the code is laid out, what was found along the way),
 [RULES.md](RULES.md) (how a co-op run plays, and which rules are decided) and [CHANGELOG.md](CHANGELOG.md).
 Read the README section you need before changing that part; do not re-research what it already records.
 
 ## Where it stands (2026-12-29)
 
-- **Released: 0.7.0** (2026-12-29, uploaded when the owner asked; the commit headed "Release 0.7.0"; protocol 7). Called 0.6.3 while it was built. `Meter` (the log's `measure:` lines; `Link.PING`/`PONG`,
+- **Released: 0.7.0** (2026-12-29, uploaded when the owner asked; the commit headed "Release 0.7.0"; protocol 7). Called 0.6.3 while it was built. Uploaded a second time that day without the limit of eight players (the owner asked; the commit headed "0.7.0 again"): `Session.MAX_PLAYERS` is 250, what a Steam lobby holds. `Meter` (the log's `measure:` lines; `Link.PING`/`PONG`,
   10 and 11), `Squeezer` (a message compressed once for all guests), `Updates` (each guest is sent what is near
   them; `Mirror`, `Fixtures` and `Loot` tell it their things), `Sight` (how near each guest is to a place: `Updates`, the other
   guests' positions and `Flight` go by it), `Shorthand` (how monsters, fixtures, items and
   players stand, only what changed since that guest was last told; players in one message, `Link.PLACES`, 12), `Paths` (one map of ways for all players, each with only their own steps) and `Readout` ("Show ping while playing"). `MazeTest` puts up to eight games in a big maze, or each on a floor of
   its own in a Custom Game level (`mazewalk=floor:K`: a flat level hides what stacked floors cost), `lag=MS` on the
-  stand-in delays what comes. `tools/run-crowd.sh` (2026-12-29) puts up to 254 pretend players (`tools/crowd`, one program, no
+  stand-in delays what comes. `tools/run-crowd.sh` (2026-12-29) puts up to 249 pretend players (`tools/crowd`, one program, no
   games, not in the package) on one test host. On a quiet PC 32 players hold 60 frames in a flat
   and in a layered maze, and 64 do in the flat one; 64 in the layered one take 67 to 75% of the host's thread and
   mostly hold it. For more, what comes next: what is in flight (after the monsters now the most of what is sent in a level of floors), the host's own work for each monster and
@@ -89,8 +89,7 @@ Read the README section you need before changing that part; do not re-research w
   game's `options.txt`; without Delver HD the game draws through a magenta stand-in shader (its own
   behaviour). `LostFilter` drops a filter whose files are missing, in memory only, at the start. The
   mod's own launch line has now been used on the owner's real game (`multiplayer-setup-log.txt` is there).
-- Current limits, in full: "What it does not do yet" in the README. The main ones: up to eight players
-  (two in the released version); co-op only, no other way of playing yet; players hurt each other only with bombs and
+- Current limits, in full: "What it does not do yet" in the README. The main ones: co-op only, no other way of playing yet; players hurt each other only with bombs and
   thrown potions (0.5.3);
   the whole party is always in one level; Windows, and Steam Deck through Proton untried; no classes; only monsters' health (and their
   experience) is tuned for the number of players, by a first guess (0.4.0; nothing in 0.3.5); the run lives on the host's PC and ends for all when the host leaves; an item can exist twice after a host crash; a partner can still crash
@@ -193,7 +192,7 @@ It runs on the game's bundled Java 8, so the mod is compiled with `--release 8`.
   `Feature`: `Main` calls it every frame the host plays the run, joined or not) makes monsters tougher for the
   number of players and marks each in its unused `Actor.exp` so it is done once. A new piece of shared play is a new `Feature` on that
   list with message types from a range of its own (`Link`).
-- `Steam` holds the lobby (room for twice the ceiling, sixteen, marked full by its data at the host's party size; `open` and `stage` for public games),
+- `Steam` holds the lobby (room for 250, marked full by its data at the host's party size; `open` and `stage` for public games),
   the friends and public lists, invites and who is let in: a friend in the lobby, or any member when the
   host chose Public.
 - `SafeLoad` is the gate on every class named in what the other game sends (rule 10).
@@ -217,8 +216,8 @@ It runs on the game's bundled Java 8, so the mod is compiled with `--release 8`.
   them.
 - From 0.4.0 there is no single "other player": `Main` keeps a list of `Peer`s (`main.peers()`), each
   with a slot number (host 0). Every joiner talks only to the host, which passes on what a joiner's game
-  says about its own player (`Link.relayed`, `Link.FROM`/`TO`). `Session.MAX_PLAYERS` (8) is the ceiling the
-  mod allows; `Session.partySize()` is the one answer to how many players a host's room and run take (the
+  says about its own player (`Link.relayed`, `Link.FROM`/`TO`). `Session.MAX_PLAYERS` (250) is a Steam lobby's room, not a
+  limit of the mod's; `Session.partySize()` is the one answer to how many players a host's room and run take (the
   host's `players` setting, default 4; the test option `party=N` wins over it). A `Feature` is told who sent a message and who joined or left; keep per-player
   state in a map keyed by the `Peer` and clear it in `left(peer)`.
 
@@ -311,8 +310,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/upload-workshop.ps1 -C
   - The advice given: the race first, with a scoreboard, since it needs no fighting between players and
     builds the mode choice in the waiting room that later modes would use. To decide before building: what
     "does not make it" means, and whether a mode's run is kept apart from the saved co-op run.
-- **More players than eight.** No ceiling is decided. Past eight the costs are sending every game everything
-  (a player's position goes to every other twenty times a second) and the room page's rows.
+- **Monsters' health in a very big party**: x(1 + 0.5 per extra player) goes on without end (x8.5 with 16, x32.5 with 64). Left as
+  it was when the limit of eight went; the owner may want it to level off.
 - **Classes** (the game has unused Rogue, Archer and Wizard definitions) as a step after figure choice.
 - **Removing the F-keys** now that the menu exists. The tests still press them.
 - Local `master` is checked out in the worktree `kind-jennings-5089f7`, so it is brought level there with
