@@ -23,10 +23,15 @@ Plays with 0.5.0 to 0.6.2 (protocol 6).
 - In Custom Game's levels of floors height counts too: what is more than a few floors above or below, or further off than 18
   tiles, is sent four times a second and not twenty. With eight players on eight floors of a Layered Maze (16 floors, some
   300 monsters and 3,400 things) the host sends about 185 KB a second and each guest gets about 27; before this, 500 and
-  up to 90.
+  up to 90. (With the monsters said short, below: some 86, and 12.)
 - Where the other players are and what they shoot goes by distance too: a player further off than 18 tiles is told to you
   some seven times a second, one further than you can see twice (the map shows them so), and arrows, spells and explosions
   only when you could see or hear them. One that flies into your sight appears then.
+- How the monsters stand is said in far fewer bytes: only what changed since that player was last told, five to seven bytes
+  for a monster where it was 35. With players spread over a big maze the host sends a quarter to 40% less in all. A
+  player on 0.6.2 or before is told in the old way.
+- Fixed: when the last guest had left and someone joined again on the same floor (the same friend after a lost connection,
+  say), doors, breakables, buttons, traps and corpses were no longer shared with them until the next floor.
 - No long stop as a big level begins: the host's game worked out the ways through the level again for every player, and now
   works them out once, for all of them. That also takes far less memory: 14 MB less for each player in that Layered Maze.
   In the big maze the host stood still for 10 seconds more after loading, and now does not; in a Dungeon 1 with four

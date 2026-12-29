@@ -27,7 +27,8 @@ import java.util.Map;
  *
  * On the joiner's side this is nothing new: their games have always been told only of what changed, with the whole list now
  * and then, so this plays with every version of the same protocol. The messages are the feature's own: the level's number,
- * flags (ALL for the whole list), how many, then for each its number and its record.
+ * flags (ALL for the whole list), how many, then for each its number and its record. The monsters are told in Shorthand to
+ * a joiner whose game knows it.
  */
 final class Updates {
     static final float EVERY = 0.05f;
@@ -40,6 +41,8 @@ final class Updates {
     private static final int SELDOM = 5;
 
     private final Main main;
+    /** The type of the messages in Shorthand, or 0 for none. */
+    private final byte shorthand;
     private final Map<Peer, View> views = new IdentityHashMap<Peer, View>();
     private float clock;
     private int turn;
@@ -53,14 +56,24 @@ final class Updates {
         float sinceWhole = WHOLE_AT_LEAST;
         boolean whole, wants, again;
         int count;
+        /** Told in Shorthand: how many messages since the last whole list, and the thing last put into this one. */
+        final boolean brief;
+        int since, last;
 
-        View(Peer peer) {
+        View(Peer peer, boolean brief) {
             this.peer = peer;
+            this.brief = brief;
         }
     }
 
     Updates(Main main) {
+        this(main, (byte) 0);
+    }
+
+    /** For the monsters: a joiner whose game knows Shorthand is told in that, in messages of this type. */
+    Updates(Main main, byte shorthand) {
         this.main = main;
+        this.shorthand = shorthand;
     }
 
     /** A new level, or none: nobody has been told anything. */
@@ -96,12 +109,13 @@ final class Updates {
         }
         for (Peer peer : main.peers()) {
             View view = views.get(peer);
-            if (view == null) views.put(peer, view = new View(peer));
+            if (view == null) views.put(peer, view = new View(peer, shorthand != 0 && main.session.knowsShorthand(peer)));
             view.whole = view.sinceWhole >= Math.min(WHOLE_AT_LEAST, WHOLE_EVERY * Math.max(1f, view.told.size / WHOLE_THINGS));
             // Not everyone's whole list in the same frame, after the first.
             if (view.whole) view.sinceWhole = view.told.size == 0 ? -0.3f * (peer.slot % 8) : 0f;
             view.out.reset();
             view.count = 0;
+            view.last = 0;
         }
         return true;
     }
@@ -122,14 +136,21 @@ final class Updates {
     /** The thing just asked about, as it is now. The record is kept: a new one each time. */
     void tell(int number, byte[] record) {
         for (View view : views.values()) {
-            if (!view.wants || !view.again && Arrays.equals(record, view.told.get(number))) continue;
+            if (!view.wants) continue;
+            byte[] before = view.told.get(number);
+            if (!view.again && Arrays.equals(record, before)) continue;
             view.told.put(number, record);
+            view.count++;
+            if (view.brief) {
+                Shorthand.write(view.out, number - view.last, view.whole ? null : before, record);
+                view.last = number;
+                continue;
+            }
             view.out.write(number >>> 24);
             view.out.write(number >>> 16);
             view.out.write(number >>> 8);
             view.out.write(number);
             view.out.write(record, 0, record.length);
-            view.count++;
         }
     }
 
@@ -137,6 +158,15 @@ final class Updates {
     void send(byte type, int epoch) {
         for (View view : views.values()) {
             if (view.count == 0 && !view.whole) continue;
+            if (view.brief) {
+                ByteArrayOutputStream brief = new ByteArrayOutputStream(6 + view.out.size());
+                Shorthand.begin(brief, epoch, view.whole, view.since);
+                byte[] things = view.out.toByteArray();
+                brief.write(things, 0, things.length);
+                view.since = view.whole ? 0 : view.since + 1;
+                main.sendTo(view.peer, shorthand, brief.toByteArray());
+                continue;
+            }
             ByteBuffer body = ByteBuffer.allocate(9 + view.out.size());
             body.putInt(epoch).put(view.whole ? ALL : 0).putInt(view.count).put(view.out.toByteArray());
             main.sendTo(view.peer, type, body.array());

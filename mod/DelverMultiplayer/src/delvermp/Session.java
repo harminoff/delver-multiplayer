@@ -22,7 +22,9 @@ import java.io.DataOutputStream;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -83,12 +85,26 @@ final class Session {
     static final int PROTOCOL = 6;
     /** The byte at the end of a HELLO (after the mods): this game can take a Custom Game level of floors (Link.FLOORS). */
     private static final byte FLOORS_AWARE = 1;
-    /** Host: the players whose HELLO said they can take a level of floors, by identity. */
-    private final Set<String> knowFloors = new HashSet<String>();
+    /** Another bit of that byte (from 0.6.3): this game can read how the monsters stand said short (Shorthand). */
+    private static final byte SHORTHAND_AWARE = 2;
+    /** What this version says there. */
+    static final byte AWARE = FLOORS_AWARE | SHORTHAND_AWARE;
+    /** Host: what each player's HELLO said there, by identity. */
+    private final Map<String, Byte> aware = new HashMap<String, Byte>();
 
     /** Host: whether this player's game can take a Custom Game level of floors (Link.FLOORS). */
     boolean knowsFloors(Peer peer) {
-        return peer != null && peer.id != null && knowFloors.contains(peer.id);
+        return knows(peer, FLOORS_AWARE);
+    }
+
+    /** Host: whether this player's game reads Link.MIRROR_SHORT. */
+    boolean knowsShorthand(Peer peer) {
+        return knows(peer, SHORTHAND_AWARE);
+    }
+
+    private boolean knows(Peer peer, byte what) {
+        Byte said = peer == null || peer.id == null ? null : aware.get(peer.id);
+        return said != null && (said & what) != 0;
     }
 
     /** PROTOCOL, or in a test game the number protocol=N says (to see how an older or newer game is refused). */
@@ -758,9 +774,10 @@ final class Session {
                     java.util.List<Mods.Entry> mine = Mods.counted();
                     out.writeUTF(Dev.has("modsgarbage") ? Mods.garbage() : Mods.text(mine));
                     Main.log("asking to join with these mods: " + Mods.describe(mine) + (Dev.has("modsgarbage") ? " (test: a broken list is sent instead)" : ""));
-                    // After the mods: this game can take a Custom Game level of floors (Link.FLOORS). Older hosts read no
-                    // further. (Test option nofloors: say nothing of it, as 0.5.3 does.)
-                    if (!Dev.has("nofloors")) out.writeByte(FLOORS_AWARE);
+                    // After the mods: this game can take a Custom Game level of floors (Link.FLOORS), and reads
+                    // Link.MIRROR_SHORT. Older hosts read no further, or only the bits they know. (Test options nofloors: say
+                    // nothing of either, as 0.5.3 does; noshort: only of floors, as 0.6.2 does.)
+                    if (!Dev.has("nofloors")) out.writeByte(Dev.has("noshort") ? FLOORS_AWARE : AWARE);
                 }
                 link.send(Link.HELLO, bytes.toByteArray());
             } catch (IOException impossible) {
@@ -799,7 +816,8 @@ final class Session {
     private void answer(Link link, byte[] hello) {
         int protocol = -1;
         String id = null, name = "", alias = "", figure = Figure.DEFAULT, modsText = null;
-        boolean roomAware = false, floorsAware = false;
+        boolean roomAware = false;
+        byte knows = 0;
         try {
             DataInputStream in = new DataInputStream(new ByteArrayInputStream(hello));
             protocol = in.readInt();
@@ -812,8 +830,8 @@ final class Session {
             }
             // From protocol 6: the joiner's mods (checked below, as text, by Mods.parse).
             if (in.available() > 0) modsText = in.readUTF();
-            // Then whether it can take a Custom Game level of floors (Floors); 0.5.3 and before say nothing.
-            if (in.available() > 0) floorsAware = (in.readByte() & FLOORS_AWARE) != 0;
+            // Then what else it knows (AWARE); 0.5.3 and before say nothing.
+            if (in.available() > 0) knows = in.readByte();
         } catch (IOException unreadable) {
             // refused below (a hello cut short after its first four parts is from an older game: no room)
         }
@@ -824,10 +842,7 @@ final class Session {
         Game game = Game.instance;
         boolean returning = false;
         String knownAs = null;
-        if (id != null) {
-            if (floorsAware) knowFloors.add(id);
-            else knowFloors.remove(id);
-        }
+        if (id != null) aware.put(id, knows);
         if (protocol != protocol()) refusal = "The host has a different version of the multiplayer mod";
         else if (!Identity.valid(id)) refusal = "Your game did not say who you are";
         else if (vouched != null && Identity.isSteam(id) && !id.equals(vouched)) refusal = "Your game said it was another Steam player";

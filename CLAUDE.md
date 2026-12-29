@@ -11,12 +11,13 @@ Read the README section you need before changing that part; do not re-research w
 - **0.6.3, built on 2026-12-28 (branch `t3/review-purrnet-match-support`), not uploaded**: `Meter` (the log's `measure:` lines; `Link.PING`/`PONG`,
   10 and 11, still protocol 6), `Squeezer` (a message compressed once for all guests), `Updates` (each guest is sent what is near
   them; `Mirror`, `Fixtures` and `Loot` tell it their things), `Sight` (how near each guest is to a place: `Updates`, the other
-  guests' positions and `Flight` go by it), `Paths` (one map of ways for all players, each with only their own steps) and `Readout` ("Show ping while playing"). `MazeTest` puts up to eight games in a big maze, or each on a floor of
+  guests' positions and `Flight` go by it), `Shorthand` (how monsters stand, only
+  what changed, to games that know it: `Link.MIRROR_SHORT`, 31), `Paths` (one map of ways for all players, each with only their own steps) and `Readout` ("Show ping while playing"). `MazeTest` puts up to eight games in a big maze, or each on a floor of
   its own in a Custom Game level (`mazewalk=floor:K`: a flat level hides what stacked floors cost), `lag=MS` on the
   stand-in delays what comes. `tools/run-crowd.sh` (2026-12-29) puts up to 254 pretend players (`tools/crowd`, one program, no
   games, not in the package) on one test host. On a quiet PC 32 players hold 60 frames in a flat
-  and in a layered maze, and 64 do in the flat one; 64 in the layered one leave the host's thread nothing to spare (84 to 95%
-  busy). For more, what comes next: smaller monster records (now most of what is sent), the host's own work for each monster and
+  and in a layered maze, and 64 do in the flat one; 64 in the layered one leave the host's thread nothing to spare (82 to 95%
+  busy). For more, what comes next: the other players' places and the fixtures (now most of what is sent), the host's own work for each monster and
   player (`Monsters`, `Sight` in a level of floors), movement that may be lost (Steam's unreliable sends; a new protocol). README "What a run costs" has the numbers.
 - **0.6.2 (2026-12-26), not uploaded yet**: players set up with **Harminoff's Mod Loader**, a Workshop item of its own
   (repository `C:\Programming\Repos\Delver Mod Loader`; its `PLAN.md` is the plan all our mods follow), with no launch

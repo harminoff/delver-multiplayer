@@ -56,6 +56,7 @@ import java.util.concurrent.FutureTask;
  *                groups:N  the same in groups of N; together: all round the host, going where it goes; still: apart, not moving
  *   reach=N      how far from its own place one walks, in tiles (default 10)
  *   hit=N        once a second each hits the nearest monster within two tiles for N health (default: no fighting)
+ *   noshort      they do not say they read Shorthand (Link.MIRROR_SHORT), as a 0.6.2 game does not
  *   shoot=S      every S seconds each shoots an arrow the way it is going, eighteen tiles through whatever is there, for the
  *                others to be shown (default: no shooting)
  *   load=S       how long one takes to load a level, hearing and saying nothing meanwhile (default 2)
@@ -192,8 +193,8 @@ final class Crowd {
 
     /** One line for them all, over the time since the last. */
     private static void report(List<Guest> guests, double seconds) {
-        int in = 0, here = 0, welcomed = 0, unknown = 0, stale = 0, monsters = 0, hits = 0, flown = 0, lost = 0, hung = 0, frames = Integer.MAX_VALUE, slowest = 0;
-        long trips = 0L, answers = 0L, worstTrip = 0L, bytesIn = 0L, bytesOut = 0L, most = 0L;
+        int in = 0, here = 0, welcomed = 0, unknown = 0, stale = 0, monsters = 0, hits = 0, missed = 0, flown = 0, lost = 0, hung = 0, frames = Integer.MAX_VALUE, slowest = 0;
+        long trips = 0L, answers = 0L, worstTrip = 0L, bytesIn = 0L, bytesOut = 0L, most = 0L, told = 0L, toldIn = 0L;
         List<Long> waits = new ArrayList<Long>(), others = new ArrayList<Long>();
         int level = 0;
         for (Guest guest : guests) {
@@ -223,6 +224,10 @@ final class Crowd {
                 if (guest.hostFrames >= 0) frames = Math.min(frames, guest.hostFrames);
                 slowest = Math.max(slowest, guest.hostSlowest);
                 unknown += guest.unknown;
+                missed += guest.shorthand.missed;
+                told += guest.shorthand.told;
+                toldIn += guest.shorthand.bytes;
+                guest.shorthand.told = guest.shorthand.bytes = 0L;
                 stale += guest.stale;
                 hits += guest.hits;
                 flown += guest.flown;
@@ -244,7 +249,7 @@ final class Crowd {
                 + "; longest wait for the host's place: " + middle(waits) + "; for another player's: " + middle(others)
                 + "; got " + tenths(bytesIn / kb / in) + " KB a second each, most " + tenths(most / kb) + ", " + tenths(bytesIn / kb) + " in all; sent " + tenths(bytesOut / kb) + " in all"
                 + (frames == Integer.MAX_VALUE ? "" : "; the host: " + frames + " frames a second at the least, slowest " + slowest + " ms")
-                + "; " + monsters + " monsters known, " + unknown + " unknown, " + stale + " stale" + (hit > 0 ? "; " + hits + " hits" : "")
+                + "; " + monsters + " monsters known, " + unknown + " unknown, " + stale + " stale" + (told == 0L ? "" : ", " + tenths(toldIn / (double) told) + " bytes for each time one was told" + (missed > 0 ? ", " + missed + " messages missed" : "")) + (hit > 0 ? "; " + hits + " hits" : "")
                 + "; " + flown + " things shown in flight, " + lost + " never begun, " + hung + " never ended");
     }
 
@@ -534,7 +539,8 @@ final class Crowd {
             out.writeByte(1);   // it can wait in a waiting room
             out.writeUTF(figure());
             out.writeUTF(modsSaid);
-            out.writeByte(1);   // and takes a Custom Game level of floors
+            // And what this version knows, or 0.6.2 does.
+            out.writeByte(Dev.has("noshort") ? 1 : Session.AWARE);
             link.send(Link.HELLO, bytes.toByteArray());
         }
 
@@ -700,6 +706,10 @@ final class Crowd {
                 case Link.MIRROR_STATE:
                     state(body);
                     return;
+                case Link.MIRROR_SHORT:
+                    ByteBuffer full = shorthand.read(body, epoch);
+                    if (full != null) state(full);
+                    return;
                 default:
                     // The rest changes only what a real game shows.
             }
@@ -755,12 +765,16 @@ final class Crowd {
             }
         }
 
+        /** What it was last told of each monster. */
+        final Shorthand shorthand = new Shorthand();
+
         /** The list of the level's monsters, as Ids writes it. */
         private void manifest(ByteBuffer body) {
             monsters.clear();
             flying.clear();
             inAir = false;
             epoch = body.getInt();
+            shorthand.clear();
             int count = body.getInt();
             for (int i = 0; i < count; i++) {
                 int number = body.getInt();

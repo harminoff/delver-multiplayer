@@ -87,6 +87,11 @@ abstract class Link {
      */
     static final byte CORPSES = 27, CORPSE_HIT = 28, CORPSE_ASK = 29, CORPSE = 30;
     /**
+     * 31: SHORT, host to joiner (from 0.6.3): what MIRROR_STATE says, in far fewer bytes (Shorthand). Sent in its place,
+     * and only to a game whose HELLO says it knows it.
+     */
+    static final byte MIRROR_SHORT = 31;
+    /**
      * 32 to 35: quick messages (QuickMessages), a number from a short fixed list, never text: each game shows its
      * own words for it. SAY, joiner to host: this player says number N (a byte). SAID, host to joiners: the
      * player in slot S says N (two bytes; S 0 for the host's own player). The host takes a joiner's SAY, checks

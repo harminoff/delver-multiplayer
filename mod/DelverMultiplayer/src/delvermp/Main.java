@@ -651,6 +651,8 @@ public final class Main implements Runnable {
         rosterDirty = true;
         if (peers.isEmpty()) {
             for (Feature feature : features) feature.stopped();
+            // They have forgotten the level: whoever comes next is sent it as a new one, so that every feature starts over.
+            levelToAll = true;
         }
         steam.partyFull(partyFull());
     }

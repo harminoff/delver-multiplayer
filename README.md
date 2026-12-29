@@ -504,7 +504,9 @@ the test joiner does) keeps its settings in a file named after it: `multiplayer-
 - The joiner's character belongs to the run. The joiner's game sends it to the host after every level
   change, within a second or so of a change to its pack, gold, experience or equipment, every ten seconds
   anyway, and on leaving. A player who drops out keeps what the host last received.
-- A player who was in the run can rejoin at any time and appears beside the host. A new player can join
+- A player who was in the run can rejoin at any time and appears beside the host. (Until 0.6.3, one who joined on the same floor
+  after every guest had left was not told of its doors, breakables and corpses: the features had stopped, but the level still
+  counted as shared. Now it is sent as a new one: `Main.dropPeer`.) A new player can join
   until the party goes below the camp; after that the host refuses, and the joiner is told why.
 - Over Steam a player is their SteamID and is named by their Steam name. Without Steam, a game knows itself
   by a random id and a name in `multiplayer-id.txt` beside `delver.jar`. A player recorded in a run under
@@ -644,7 +646,14 @@ position still goes to everyone twenty times a second: how evenly it comes is ho
 changed (18 tiles) and those again about once a second; what changed further off, up to 3 tiles past what the level draws,
 four times a second; and the whole list every five seconds, or up to twenty where there are more than 500 things. In a level
 of floors a tile up or down counts as three along, so a few floors off is in the distance. A player who is out is near whatever is near anyone, as they may be watching anyone. The messages
-are the ones there were, so older versions of protocol 6 take them.
+are the ones there were, so older versions of protocol 6 take them, but for the monsters:
+
+`Shorthand` (0.6.3) is how the monsters are told to a game that knows it (`Link.MIRROR_SHORT`, 31; a second bit in the byte
+at the end of HELLO says so; the test option `noshort` leaves it out). The host keeps what it last told each joiner of each
+monster anyway, so it sends only the steps from that: which fields changed, and by how much, most in one byte. The joiner's
+game keeps the same and makes the old `MIRROR_STATE` message out of it, which goes on as ever. The whole list has everything
+in full. A count in each message shows a joiner that it missed one; it then waits for the next whole list. An older game,
+as host or guest, uses the old message.
 
 Shared helpers: `Use` (the player's Use press, seen and taken before the game acts on it), `Ids` (numbers
 both games know a level's entities by), `EntityBytes` (one entity as the game would save it), `SafeLoad`
@@ -923,7 +932,8 @@ not (they live outside it); a monster or frame they did not cover keeps the pain
   - Every game had every monster, item and fixture the host had, through some 1,700 changes of floor by the guests.
   - It showed what the flat maze could not. Such a level is drawn 32 tiles far and is 68 wide, and everything above and
     below counted as near, so the host sent about 500 KB a second, up to 90 to each guest. With height counted and the
-    distance told less often: about 185, and 27. Three players, at the top, in the middle and at the bottom: 110, now 43.
+    distance told less often: about 185, and 27. Three players, at the top, in the middle and at the bottom: 110, then 43.
+    With the monsters in `Shorthand` the eight games' 185 became 86, some 12 to each guest.
   - 60 frames a second in all eight games once everyone was in, with the host's thread about two thirds busy (a fifth in the
     flat maze): there is less room here for more players. Where the PC itself was at 100% all the games stuttered.
   - As each guest comes in, the host stands still for a fifth to half a second: it packs the whole level (15 MB, 1.3 sent)
@@ -936,11 +946,16 @@ not (they live outside it); a monster or frame they did not cover keeps the pain
 
   | Players | Flat maze (101 by 101) | Layered maze (16 thin floors) |
   |---|---|---|
-  | 8 | 60 frames, 20% busy, 57 KB a second | 60 frames, 42% busy, 120 KB a second |
-  | 16 | 60 frames, 22% busy, 150 KB | 60 frames, 47% busy, 300 KB |
-  | 32 | 60 frames, 28% busy, 410 KB | 60 frames, 56% busy, 770 KB |
-  | 64 | 60 frames, 40% busy, 1.1 MB | 52 to 60 frames, 84 to 95% busy, 2.1 MB (2.3 when everyone shoots every three seconds) |
+  | 8 | 60 frames, 19% busy, 35 KB a second (57) | 60 frames, 46% busy, 71 KB a second (120) |
+  | 16 | 60 frames, 20% busy, 97 KB (150) | 60 frames, 50% busy, 180 KB (300) |
+  | 32 | 60 frames, 28% busy, 270 KB (410) | 60 frames, 57% busy, 470 KB (770) |
+  | 64 | 60 frames, 40% busy, 0.8 MB (1.1) | 60 frames, 82 to 88% busy, 1.4 MB (2.1) |
 
+  In brackets, what was sent before the monsters were told in `Shorthand`: they were over half of it, and are now a fifth to a
+  quarter (of 64 players' in the layered maze, before compression, 400 of 1,650 KB a second and 1,500 of 2,800 before). A
+  monster takes five bytes each time it is told in the flat maze and seven in the layered one, not 35. What is left there is
+  first the other players' places (460), then doors and fixtures (400). The old way and the new, two runs each in turn with 32
+  players in the layered maze: 740 KB a second and 5.4 ms of this mod's work a frame, and 470 KB and 5.0 ms.
   Before the two changes below, the same day: 32 took 780 KB in the flat maze, and in the layered one 45 to 50 frames, a
   quarter of the time spent on cleaning up memory, and 1.2 MB; 64 took 50 to 57 frames, 80% busy and 2.7 MB in the flat one,
   and ran out of memory in the layered one (given 3 GB: 44 frames, 95% busy, 4.2 MB).
@@ -953,7 +968,7 @@ not (they live outside it); a monster or frame they did not cover keeps the pain
     in the code, not tried).
   - What was sent grew with the square of the party: everyone's place and everything in flight went to everyone. By distance
     (`Sight`), of 64 players' traffic in the layered maze places fell from 1,600 to 460 KB a second and things in flight from
-    some 2,000 to 150 (before compression). What is left is mostly monsters (1,500 of 2,800).
+    some 2,000 to 150 (before compression). What was left was mostly monsters (`Shorthand`, above).
   - With `shoot=3`, each pretend player shooting an arrow every three seconds, every arrow anyone was shown was told of from
     its beginning to its end. The exception was a run in which the PC held the pretend players up for four seconds.
   - A long run used to fill the memory: the game's list of spare vectors (`CachePools.vector3Pool`) takes back many of them
