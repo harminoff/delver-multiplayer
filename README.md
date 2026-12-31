@@ -61,9 +61,11 @@ tools/run-pair.sh --fresh-coop "quit=60" "quit=50"                   # two games
 
 ## Licence
 
-There is no open-source licence on this repository yet, so ordinary copyright applies: read it, build it and play it, but ask before
-putting any of it in something you publish.
+[MIT](LICENSE): use it, change it and share it, and keep the notice.
 
-The back views of monsters in `mod/DelverMultiplayer/backs` are drawn after the pictures in Delver, whose art stays Priority Interrupt's.
+The licence covers what was made for this mod, not what is other people's:
 
-Delver is by Priority Interrupt; this is an unofficial fan mod, and needs your own copy of the game. No game code is in here.
+- Delver, its art and its data are Priority Interrupt's, also where they show in pictures and in the back views of monsters
+  in `mod/DelverMultiplayer/backs`, which are drawn after its own.
+
+This is an unofficial fan mod, and needs your own copy of the game. No game code is in here.
