@@ -170,15 +170,16 @@ foreach ($name in $expected.Keys) {
         $warnings.Add("$name is not byte for byte the class Delver HD installs (sha256 $($loaderHashes[$name])); Delver HD's setup would put its own in place of it. A different javac? See setup\loader\FROM.txt.")
     }
 }
-$hdLoader = 'C:\Programming\Repos\Delver Texture Mods\tools\modloader\src\delvermods\loader'
-if (Test-Path -LiteralPath $hdLoader) {
+$hdLoader = & (Join-Path $PSScriptRoot 'find-repo.ps1') 'delver-texture-mods', 'Delver Texture Mods'
+if ($hdLoader) { $hdLoader = Join-Path $hdLoader 'tools\modloader\src\delvermods\loader' }
+if ($hdLoader -and (Test-Path -LiteralPath $hdLoader)) {
     foreach ($name in @('Boot.java', 'Loader.java')) {
         $ours = ([IO.File]::ReadAllText((Join-Path $repo "setup\loader\src\delvermods\loader\$name"))) -replace "`r`n", "`n"
         $theirs = ([IO.File]::ReadAllText((Join-Path $hdLoader $name))) -replace "`r`n", "`n"
         if ($ours -ne $theirs) { $problems.Add("setup\loader\src\delvermods\loader\$name is not the same as the Delver HD project's ($hdLoader): they must stay identical") }
     }
 } else {
-    $warnings.Add("the Delver HD project is not on this PC, so the loader's source was not compared with it")
+    $warnings.Add("the Delver HD project (delver-texture-mods) is not beside this repository, so the loader's source was not compared with it")
 }
 
 # The back sheets: a picture for every line of backs.txt, and a line for every picture (one without is never used).

@@ -2,7 +2,7 @@
 # run-test.sh <name> "<DELVERMP_TEST options>" [port]: starts one game from the test copy in test/game,
 # with its output in test/<name>.log, and waits for it to close. The game's Windows process id is in
 # test/<name>.pid while it runs (run-pair.sh's --kill-join uses it). DELVERMP_ID_FILE, if set, names the
-# identity file the game uses (see Identity.java). See "Testing without two people" in the README.
+# identity file the game uses (see Identity.java). See "Testing without two people" in docs/HOW-IT-WORKS.md.
 #
 # Each game gets a temp folder of its own (test/tmp-<name>): with Steam on, two games sharing one would
 # collide on the Steam library steamworks4j unpacks there. The mod's own log file is

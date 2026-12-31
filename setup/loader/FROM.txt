@@ -1,6 +1,6 @@
 The code mod loader: src\delvermods\loader\Boot.java and Loader.java
 
-These two files are copied unchanged from the Delver HD project (C:\Programming\Repos\Delver Texture Mods,
+These two files are copied unchanged from the Delver HD project (github.com/harminoff/delver-texture-mods,
 tools\modloader\src\delvermods\loader), whose setup puts the same loader into delver.jar for the Delver HD
 mod (Steam Workshop item 3848328436). They must stay identical to that project's copy, line for line:
 
@@ -14,4 +14,4 @@ mod (Steam Workshop item 3848328436). They must stay identical to that project's
 
 A change to the loader is made in the Delver HD project first and copied here. Nothing (not even a comment)
 is added to these files here: a moved line changes the class files. tools\package-workshop.ps1 compares them
-with the Delver HD project's copy when that is on this PC, and the class files with the hashes above.
+with the Delver HD project's copy when that is beside this one, and the class files with the hashes above.

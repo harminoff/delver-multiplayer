@@ -2,7 +2,7 @@
 
 How a co-op run of Delver plays. "Decided" rules were chosen on 2026-12-12; "proposed" ones are defaults
 nobody has confirmed yet. Rules marked "built" are in the mod and tested with two games on one PC; the rest
-are not built (see the README for where the mod stands).
+are not built (see [STATUS.md](STATUS.md) for where the mod stands).
 
 ## Decided
 
@@ -147,7 +147,7 @@ Defaults chosen on 2026-12-13 while building; the owner can change any of them.
 ## Build order
 
 1. Spike: the host's monsters notice and attack a second player. Done 2026-12-12; it works (see "Found along
-   the way" in the README).
+   the way" in [HOW-IT-WORKS.md](HOW-IT-WORKS.md)).
 2. Host-run world: the joiner mirrors the host's monsters, doors and items. Done 2026-12-12; things in flight
    (arrows, spells, bombs, monster missiles, thrown items) shown in both games 2026-12-13; knockback, status
    effects, teleport traps, and the sounds and lights of the level's moving parts reach the joiner 2026-12-13.
