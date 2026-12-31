@@ -545,7 +545,7 @@ final class Downed extends Feature {
         Game game = Game.instance;
         if (game != null && game.input != null) giveBackHands(game.input);
         // Nobody is left to revive this player or to follow, and a player who leaves keeps their character
-        // (RULES.md, "Leaving"), so this game's player is not left lying there for good: they get up.
+        // (docs/RULES.md, "Leaving"), so this game's player is not left lying there for good: they get up.
         if (state != UP && !ending && game != null && game.player != null && !game.gameOver) {
             getUp(game, state == OUT ? "Nobody is left to follow: you get up" : "Nobody is left to revive you: you get up");
         }

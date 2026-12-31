@@ -15,7 +15,7 @@ import java.nio.ByteBuffer;
  *
  * Called from the mod's frame, which runs before the game takes in that frame's keys, as a real key arrives:
  * a press put straight into the game's own input from inside the frame would be acted on in an order no real
- * key has (CLAUDE.md, "Things that cost time once"). Only in test games (MenuTest).
+ * key has (docs/LESSONS.md). Only in test games (MenuTest).
  */
 final class TestKeys {
     /** LWJGL's key event: key (int), down (byte), character (int), time (long), repeat (byte). */

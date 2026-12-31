@@ -35,7 +35,7 @@ import java.util.Map;
  * While the list is open the number keys are kept from the game, so the hotbar does not change. Both keys are
  * caught as they reach the game's list of key events (Use.KeyCatcher), outside this mod's frame: the mod's frame
  * runs before the game takes in a frame's keys, and the game acts on a key and clears it in the same frame, so a
- * frame would never see the press (CLAUDE.md, "Things that cost time once"). The quick key is a letter the game
+ * frame would never see the press (docs/LESSONS.md). The quick key is a letter the game
  * does not use: T, or the settings' quickkey, unless the player has bound it to one of the game's actions, in
  * which case the first free one of FALLBACK.
  *
